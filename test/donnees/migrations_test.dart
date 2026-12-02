@@ -20,8 +20,8 @@ void main() {
     await base.close();
   });
 
-  test('la version du schéma est 15 et correspond à la base ouverte', () async {
-    expect(versionSchema, 15);
+  test('la version du schéma est 16 et correspond à la base ouverte', () async {
+    expect(versionSchema, 16);
     expect(await base.getVersion(), versionSchema);
   });
 
@@ -2220,6 +2220,135 @@ void main() {
       }
     },
   );
+
+  test('la migration 15 → 16 ne perd rien et crée progressions_importees '
+      'vide, liée aux titres en cascade', () async {
+    final dossier = await Directory.systemTemp.createTemp('migration16_test_');
+    final chemin = p.join(dossier.path, 'version15.db');
+    try {
+      final version15 = await databaseFactoryFfi.openDatabase(
+        chemin,
+        options: OpenDatabaseOptions(
+          version: 15,
+          onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
+          onCreate: (db, version) => appliquerMigrations(db, 0, 15),
+        ),
+      );
+      final idSource = await version15.insert('sources', <String, Object?>{
+        'nom': 'MangaDex',
+        'url_base': 'https://mangadex.org',
+        'type_source': 'mangaDex',
+      });
+      final idTitre = await version15.insert('titres', <String, Object?>{
+        'id_source': idSource,
+        'url_titre': 'https://mangadex.org/title/abc',
+        'nom': 'Titre',
+        'type_titre': 'manga',
+      });
+      await version15.insert('chapitres', <String, Object?>{
+        'id_titre': idTitre,
+        'url_chapitre': 'https://mangadex.org/chapter/1',
+        'nom': 'Chapitre 1',
+        'numero': 1.5,
+        'est_lu': 1,
+      });
+      const tables = <String>[
+        'sources',
+        'titres',
+        'titres_sources',
+        'chapitres',
+        'listes',
+      ];
+      final avant = <String, List<Map<String, Object?>>>{
+        for (final table in tables)
+          table: await version15.query(table, orderBy: 'rowid'),
+      };
+      expect(await version15.getVersion(), 15);
+      await version15.close();
+
+      final version16 = await ouvrirBaseDeDonnees(
+        chemin: chemin,
+        fabrique: databaseFactoryFfi,
+      );
+      try {
+        expect(await version16.getVersion(), versionSchema);
+        for (final table in tables) {
+          expect(
+            await version16.query(table, orderBy: 'rowid'),
+            avant[table],
+            reason: 'table $table',
+          );
+        }
+        expect(await version16.query('progressions_importees'), isEmpty);
+        final colonnes = <Object?, Object?>{
+          for (final colonne in await version16.rawQuery(
+            'PRAGMA table_info(progressions_importees)',
+          ))
+            colonne['name']: colonne['type'],
+        };
+        // numero : même type que chapitres.numero.
+        expect(colonnes, <Object?, Object?>{
+          'id_titre': 'INTEGER',
+          'numero': 'REAL',
+          'langue': 'TEXT',
+          'date_import': 'INTEGER',
+        });
+
+        await version16.insert('progressions_importees', <String, Object?>{
+          'id_titre': idTitre,
+          'numero': 12.5,
+          'langue': 'fr',
+          'date_import': 1,
+        });
+        // Une seule progression par titre.
+        await expectLater(
+          version16.insert('progressions_importees', <String, Object?>{
+            'id_titre': idTitre,
+            'numero': 3.0,
+            'date_import': 2,
+          }),
+          throwsA(isA<DatabaseException>()),
+        );
+        // Langue vide refusée (NULL = langue inconnue).
+        await version16.delete('progressions_importees');
+        await expectLater(
+          version16.insert('progressions_importees', <String, Object?>{
+            'id_titre': idTitre,
+            'numero': 3.0,
+            'langue': '',
+            'date_import': 2,
+          }),
+          throwsA(isA<DatabaseException>()),
+        );
+        // Titre inexistant refusé.
+        await expectLater(
+          version16.insert('progressions_importees', <String, Object?>{
+            'id_titre': 999,
+            'numero': 3.0,
+            'date_import': 2,
+          }),
+          throwsA(isA<DatabaseException>()),
+        );
+        // Supprimer le titre supprime sa progression.
+        await version16.insert('progressions_importees', <String, Object?>{
+          'id_titre': idTitre,
+          'numero': 3.0,
+          'date_import': 2,
+        });
+        await version16.delete(
+          'titres',
+          where: 'id = ?',
+          whereArgs: <Object?>[idTitre],
+        );
+        expect(await version16.query('progressions_importees'), isEmpty);
+        expect(await version16.rawQuery('PRAGMA foreign_key_check'), isEmpty);
+      } finally {
+        await version16.close();
+      }
+    } finally {
+      await dossier.delete(recursive: true);
+    }
+  });
 }
 
 /// Annule, dans les [lignes] de [table] lues après toutes les migrations,

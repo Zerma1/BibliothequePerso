@@ -2055,9 +2055,16 @@ class FauxServiceExport implements ServiceExport {
   @override
   String get dossierExports => 'C:/exports';
 
+  /// Valeurs de `inclureProgression` reçues par [exporter], dans l'ordre.
+  final List<bool> inclureProgressionRecus = <bool>[];
+
   @override
-  Future<ResultatExport> exporter({DateTime? date}) async {
+  Future<ResultatExport> exporter({
+    DateTime? date,
+    bool inclureProgression = true,
+  }) async {
     nombreExports++;
+    inclureProgressionRecus.add(inclureProgression);
     final attente = retenue;
     if (attente != null) await attente.future;
     final panne = erreur;
@@ -2094,12 +2101,18 @@ class FauxServiceImport implements ServiceImport {
     titresIgnores: 1,
   );
 
+  /// Valeurs de `reprendreProgression` reçues par [importerFichier] et
+  /// [importerTexte], dans l'ordre.
+  final List<bool> reprendreProgressionRecus = <bool>[];
+
   @override
   Future<ResultatImport> importerFichier(
     String chemin, {
     bool? appliquerReglagesGeneraux,
+    bool reprendreProgression = true,
   }) async {
     chemins.add(chemin);
+    reprendreProgressionRecus.add(reprendreProgression);
     final attente = retenue;
     if (attente != null) await attente.future;
     final panne = erreur;
@@ -2111,7 +2124,12 @@ class FauxServiceImport implements ServiceImport {
   Future<ResultatImport> importerTexte(
     String texte, {
     bool? appliquerReglagesGeneraux,
-  }) => importerFichier('<texte>');
+    bool reprendreProgression = true,
+  }) => importerFichier(
+    '<texte>',
+    appliquerReglagesGeneraux: appliquerReglagesGeneraux,
+    reprendreProgression: reprendreProgression,
+  );
 }
 
 /// Faux `ServiceCategories` en mémoire, branché sur les catégories et les

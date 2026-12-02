@@ -988,6 +988,31 @@ abstract final class Textes {
   /// Titre de la boîte affichée après un import.
   static const String importTermine = 'Import terminé';
 
+  /// Case de l'export (ticket #2) : écrire la progression de lecture.
+  static const String inclureProgressionLecture =
+      'Inclure la progression de lecture';
+
+  /// Aide de la case « Inclure la progression de lecture ».
+  static const String aideInclureProgressionLecture =
+      "Ajoute à l'export le dernier chapitre lu de chaque titre, pour le "
+      'reprendre sur un autre appareil.';
+
+  /// Case du dialogue d'import (ticket #2) : reprendre la progression.
+  static const String reprendreProgressionLecture =
+      'Reprendre la progression de lecture';
+
+  /// Aide de la case « Reprendre la progression de lecture ».
+  static const String aideReprendreProgressionLecture =
+      "Marque comme lus les chapitres jusqu'au dernier chapitre lu du "
+      'fichier, seulement si vous êtes moins avancé sur cet appareil.';
+
+  /// Bilan d'import : progressions gardées pour des titres encore sans
+  /// chapitre (non mentionnées par le résumé du service).
+  static String progressionsEnAttente(int nombre) =>
+      'Progression de lecture gardée pour '
+      "${nombre <= 1 ? '$nombre titre encore sans chapitre' : '$nombre titres encore sans chapitre'}"
+      " : elle sera appliquée à l'arrivée de leurs chapitres.";
+
   /// Intertitre des lignes non importées.
   static String erreursImport(int nombre) => nombre <= 1
       ? '$nombre ligne non importée :'
@@ -1267,6 +1292,30 @@ abstract final class Textes {
   static const String descriptionApplication =
       'Application personnelle, sans publicité, qui regroupe les titres '
       'suivis sur plusieurs sites de lecture.';
+
+  /// Entrée de « À propos » et titre de l'écran des notes de mise à jour.
+  static const String notesDeMiseAJour = 'Notes de mise à jour';
+
+  /// Sous-titre de l'entrée « Notes de mise à jour ».
+  static const String aideNotesDeMiseAJour =
+      'Les nouveautés et corrections de chaque version';
+
+  /// Notes de mise à jour illisibles (fichier absent ou abîmé).
+  static const String notesIndisponibles =
+      'Les notes de mise à jour ne peuvent pas être lues.';
+
+  /// Fichier des notes lu mais sans aucune version.
+  static const String aucuneNoteDeMiseAJour =
+      'Aucune note de mise à jour pour le moment.';
+
+  /// Titre d'une version dans les notes de mise à jour.
+  static String titreNoteDeVersion(String version, DateTime? date) =>
+      date == null
+      ? 'Version $version'
+      : 'Version $version du ${formaterDate(date)}';
+
+  /// Pastille de la version installée dans les notes de mise à jour.
+  static const String versionInstallee = 'Installée';
 
   // ------------------------------------------------- Étape 6 : Mises à jour
 

@@ -718,12 +718,16 @@ class DepotChapitres {
   /// concernés que si [numero] vaut 0 : « jusqu'au chapitre 5 » ne marque pas
   /// un oneshot.
   ///
-  /// Toutes les langues et tous les sites du titre sont concernés, chapitres
-  /// externes ([Chapitre.urlExterne]) compris. Comme [marquerLus], seule la
-  /// colonne `est_lu` est écrite, et les chapitres déjà dans l'état demandé
-  /// ne sont ni réécrits ni comptés. Une seule requête `UPDATE … WHERE`,
-  /// servie par `index_chapitres_titre_lu` (id_titre, est_lu) ; la
-  /// comparaison du numéro est faite sur les lignes du titre seulement.
+  /// Tous les sites du titre sont concernés, chapitres externes
+  /// ([Chapitre.urlExterne]) compris, et toutes les langues si [langue] est
+  /// `null` (ou vide). Avec [langue], seuls les chapitres de cette langue
+  /// sont concernés (comparaison sans tenir compte de la casse ni des
+  /// espaces autour). Comme [marquerLus], seule la colonne `est_lu` est
+  /// écrite, et les chapitres déjà dans l'état demandé ne sont ni réécrits
+  /// ni comptés : avec `lu: true` (par défaut), un chapitre lu n'est donc
+  /// jamais repassé en non lu. Une seule requête `UPDATE … WHERE`, servie
+  /// par `index_chapitres_titre_lu` (id_titre, est_lu) ; la comparaison du
+  /// numéro et de la langue est faite sur les lignes du titre seulement.
   ///
   /// [executeur] : transaction en cours (voir `GestionnaireTransactions`) ;
   /// `null` : transaction propre à cet appel. Lève une
@@ -733,12 +737,14 @@ class DepotChapitres {
     int idTitre,
     double numero, {
     bool lu = true,
+    String? langue,
     DatabaseExecutor? executeur,
   }) async {
     if (!numero.isFinite) {
       throw ArgumentError.value(numero, 'numero', 'doit être un nombre fini');
     }
     final valeur = booleenVersEntier(lu);
+    final code = _normaliserLangue(langue);
     try {
       return await GestionnaireTransactions.executerAtomiquement(
         _baseDeDonnees,
@@ -746,11 +752,14 @@ class DepotChapitres {
         // Numéro 0 = oneshot ou chapitre sans numéro : il n'est pas « avant »
         // le chapitre 1, donc exclu quand numero > 0. Avec numero == 0 (ou
         // négatif), la borne basse 0 n'exclut rien de plus que `numero <= ?`.
+        // Langue : `? IS NULL` désactive le filtre sans changer la requête
+        // (une seule forme de requête, toujours paramétrée).
         (txn) => txn.rawUpdate(
           'UPDATE chapitres SET est_lu = ? '
           'WHERE id_titre = ? AND est_lu != ? AND numero <= ? '
-          'AND (? <= 0 OR numero > 0)',
-          <Object?>[valeur, idTitre, valeur, numero, numero],
+          'AND (? <= 0 OR numero > 0) '
+          'AND (? IS NULL OR lower(trim(langue)) = ?)',
+          <Object?>[valeur, idTitre, valeur, numero, numero, code, code],
         ),
       );
     } on DatabaseException catch (erreur) {
@@ -1092,6 +1101,55 @@ class DepotChapitres {
     return codes.length > tailleMaxLotParametresSql
         ? codes.sublist(0, tailleMaxLotParametresSql)
         : codes;
+  }
+
+  /// Code de langue en minuscules sans espaces autour, ou `null` si
+  /// [langue] est `null` ou vide (aucun filtre de langue).
+  static String? _normaliserLangue(String? langue) {
+    final code = langue?.trim().toLowerCase();
+    return code == null || code.isEmpty ? null : code;
+  }
+
+  /// Plus grand numéro parmi les chapitres **lus** du titre [idTitre], ou
+  /// `null` si aucun chapitre n'est lu (ou si le titre n'existe pas).
+  ///
+  /// Sert à comparer la progression locale à une progression importée
+  /// (ticket #2). Avec [langue], seuls les chapitres de cette langue sont
+  /// pris en compte (même comparaison que [marquerLusJusqua]). Un oneshot
+  /// (numéro 0) lu compte comme les autres : seul, il donne 0. Requête
+  /// servie par `index_chapitres_titre_lu` (id_titre, est_lu).
+  ///
+  /// [executeur] : transaction en cours, pour lire dans la même transaction
+  /// qu'une écriture ; `null` : la base.
+  Future<double?> chargerNumeroMaxLu(
+    int idTitre, {
+    String? langue,
+    DatabaseExecutor? executeur,
+  }) async {
+    final code = _normaliserLangue(langue);
+    final lignes = await (executeur ?? _baseDeDonnees).rawQuery(
+      'SELECT MAX(numero) AS numero_max FROM chapitres '
+      'WHERE id_titre = ? AND est_lu = ? '
+      'AND (? IS NULL OR lower(trim(langue)) = ?)',
+      <Object?>[idTitre, valeurSqlVrai, code, code],
+    );
+    final valeur = lignes.isEmpty ? null : lignes.first['numero_max'];
+    return valeur is num ? valeur.toDouble() : null;
+  }
+
+  /// Compte les chapitres d'un titre (lus ou non), toutes langues et tous
+  /// sites confondus ; 0 si le titre n'existe pas.
+  ///
+  /// [executeur] : transaction en cours ; `null` : la base.
+  Future<int> compterChapitres(
+    int idTitre, {
+    DatabaseExecutor? executeur,
+  }) async {
+    final lignes = await (executeur ?? _baseDeDonnees).rawQuery(
+      'SELECT COUNT(*) FROM chapitres WHERE id_titre = ?',
+      <Object?>[idTitre],
+    );
+    return Sqflite.firstIntValue(lignes) ?? 0;
   }
 
   /// Compte les chapitres non lus d'un titre.

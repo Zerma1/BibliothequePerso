@@ -153,6 +153,87 @@ void main() {
     expect(importation.chemins, hasLength(1));
   });
 
+  group('« Reprendre la progression de lecture » (ticket #2)', () {
+    Finder caseProgression() => find.widgetWithText(
+      CheckboxListTile,
+      Textes.reprendreProgressionLecture,
+    );
+
+    testWidgets('cochée par défaut, avec son aide, et transmise', (
+      tester,
+    ) async {
+      await afficher(tester);
+      await ouvrirDialogue(tester);
+      expect(caseProgression(), findsOneWidget);
+      expect(find.text(Textes.aideReprendreProgressionLecture), findsOneWidget);
+      expect(tester.widget<CheckboxListTile>(caseProgression()).value, isTrue);
+
+      await tester.tap(find.text('bibliotheque_2026-11-17.json'));
+      await tester.pump();
+      await tester.tap(boutonImporter());
+      await tester.pumpAndSettle();
+
+      expect(importation.reprendreProgressionRecus, <bool>[true]);
+    });
+
+    testWidgets('décochée : l\'import la transmet ; cochée de nouveau à la '
+        'prochaine ouverture', (tester) async {
+      await afficher(tester);
+      await ouvrirDialogue(tester);
+      await tester.tap(caseProgression());
+      await tester.pump();
+      expect(tester.widget<CheckboxListTile>(caseProgression()).value, isFalse);
+
+      await tester.tap(find.text('bibliotheque_2026-11-17.json'));
+      await tester.pump();
+      await tester.tap(boutonImporter());
+      await tester.pumpAndSettle();
+      expect(importation.reprendreProgressionRecus, <bool>[false]);
+
+      await tester.tap(find.text(Textes.fermer));
+      await tester.pumpAndSettle();
+      await ouvrirDialogue(tester);
+      expect(tester.widget<CheckboxListTile>(caseProgression()).value, isTrue);
+    });
+
+    testWidgets('le bilan signale les progressions gardées en attente', (
+      tester,
+    ) async {
+      importation.resultat = const ResultatImport(
+        versionFormat: 1,
+        titresAjoutes: 2,
+        progressionsAppliquees: 1,
+        chapitresMarquesLus: 5,
+        progressionsEnAttente: 2,
+        progressionReprise: true,
+      );
+      await afficher(tester);
+      await ouvrirDialogue(tester);
+      await tester.tap(find.text('bibliotheque_2026-11-17.json'));
+      await tester.pump();
+      await tester.tap(boutonImporter());
+      await tester.pumpAndSettle();
+
+      expect(find.text(importation.resultat.resume), findsOneWidget);
+      expect(importation.resultat.resume, contains('5 chapitres marqués lus'));
+      expect(find.text(Textes.progressionsEnAttente(2)), findsOneWidget);
+    });
+
+    testWidgets('sans progression en attente, pas de ligne en plus', (
+      tester,
+    ) async {
+      await afficher(tester);
+      await ouvrirDialogue(tester);
+      await tester.tap(find.text('bibliotheque_2026-11-17.json'));
+      await tester.pump();
+      await tester.tap(boutonImporter());
+      await tester.pumpAndSettle();
+
+      expect(find.text(Textes.importTermine), findsOneWidget);
+      expect(find.textContaining('encore sans chapitre'), findsNothing);
+    });
+  });
+
   testWidgets('pendant l\'import, les boutons sont inactifs', (tester) async {
     final retenue = Completer<void>();
     importation.retenue = retenue;
@@ -165,6 +246,17 @@ void main() {
 
     expect(find.text(Textes.importEnCours), findsOneWidget);
     expect(tester.widget<FilledButton>(boutonImporter()).onPressed, isNull);
+    expect(
+      tester
+          .widget<CheckboxListTile>(
+            find.widgetWithText(
+              CheckboxListTile,
+              Textes.reprendreProgressionLecture,
+            ),
+          )
+          .onChanged,
+      isNull,
+    );
     expect(
       tester
           .widget<TextButton>(find.widgetWithText(TextButton, Textes.annuler))

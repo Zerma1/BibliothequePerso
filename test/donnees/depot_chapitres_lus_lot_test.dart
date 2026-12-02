@@ -253,5 +253,91 @@ void main() {
       expect(nombre, 2);
       expect(await lus(idTitre), <String>['1.0.en', '1.5.en']);
     });
+
+    test('avec une langue, seuls les chapitres de cette langue sont marqués '
+        '(casse et espaces ignorés)', () async {
+      expect(await depot.marquerLusJusqua(idTitre, 3, langue: ' FR '), 1);
+      expect(await lus(idTitre), <String>['2.0.fr']);
+      // 1, 1.5, 2 (MangaDex) et 2 (Scan-Manga).
+      expect(await depot.marquerLusJusqua(idTitre, 2, langue: 'en'), 4);
+      expect(await lus(idTitre), <String>[
+        '1.0.en',
+        '1.5.en',
+        '2.0.en',
+        '2.0.fr',
+        '2.0.en',
+      ]);
+      expect(await lus(idAutreTitre), isEmpty);
+    });
+
+    test('une langue vide équivaut à toutes les langues', () async {
+      expect(await depot.marquerLusJusqua(idTitre, 2, langue: '  '), 5);
+    });
+
+    test('ne repasse jamais un chapitre lu en non lu', () async {
+      final tous = await depot.chargerChapitres(idTitre);
+      final quatre = tous.firstWhere((c) => c.numero == 4).id!;
+      await depot.marquerLu(quatre);
+      expect(await depot.marquerLusJusqua(idTitre, 2), 5);
+      expect(await lus(idTitre), contains('4.0.en'));
+      expect(await lus(idTitre), hasLength(6));
+    });
+  });
+
+  group('chargerNumeroMaxLu', () {
+    setUp(() async {
+      await depot.enregistrerChapitres(<Chapitre>[
+        chapitre(1),
+        chapitre(2),
+        chapitre(3, langue: 'fr'),
+        chapitre(0),
+      ]);
+      await depot.enregistrerChapitres(<Chapitre>[
+        chapitre(10, titre: idAutreTitre),
+      ]);
+    });
+
+    test('null si aucun chapitre lu ou titre inconnu', () async {
+      expect(await depot.chargerNumeroMaxLu(idTitre), isNull);
+      expect(await depot.chargerNumeroMaxLu(999), isNull);
+    });
+
+    test('plus grand numéro lu, sans regarder les autres titres', () async {
+      await depot.marquerTousLus(idAutreTitre);
+      final tous = await depot.chargerChapitres(idTitre);
+      await depot.marquerLus(<int>[
+        for (final c in tous)
+          if (c.numero == 1 || c.numero == 3) c.id!,
+      ]);
+      expect(await depot.chargerNumeroMaxLu(idTitre), 3.0);
+      expect(await depot.chargerNumeroMaxLu(idAutreTitre), 10.0);
+    });
+
+    test('filtre par langue', () async {
+      await depot.marquerTousLus(idTitre);
+      expect(await depot.chargerNumeroMaxLu(idTitre, langue: 'EN'), 2.0);
+      expect(await depot.chargerNumeroMaxLu(idTitre, langue: 'fr'), 3.0);
+      expect(await depot.chargerNumeroMaxLu(idTitre, langue: 'ja'), isNull);
+    });
+
+    test('un oneshot lu seul donne 0', () async {
+      final oneshot = (await depot.chargerChapitres(idTitre))
+          .firstWhere((c) => c.numero == 0)
+          .id!;
+      await depot.marquerLu(oneshot);
+      expect(await depot.chargerNumeroMaxLu(idTitre), 0.0);
+    });
+  });
+
+  test('compterChapitres compte tous les chapitres du titre', () async {
+    expect(await depot.compterChapitres(idTitre), 0);
+    await depot.enregistrerChapitres(<Chapitre>[
+      chapitre(1),
+      chapitre(1, langue: 'fr'),
+      chapitre(2, idSource: idScanManga),
+    ]);
+    await depot.marquerTousLus(idTitre);
+    expect(await depot.compterChapitres(idTitre), 3);
+    expect(await depot.compterChapitres(idAutreTitre), 0);
   });
 }

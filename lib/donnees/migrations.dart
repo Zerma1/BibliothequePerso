@@ -34,6 +34,7 @@ const List<Migration> migrations = <Migration>[
   _migration13,
   _migration14,
   _migration15,
+  _migration16,
 ];
 
 /// Version actuelle du schéma (nombre de migrations).
@@ -1083,6 +1084,62 @@ const List<(String, String, String)> objetsMigration15 =
     BEGIN
       SELECT RAISE(IGNORE);
     END
+    ''',
+      ),
+    ];
+
+/// Migration 16 (ticket #2, import JSON) : progression de lecture importée
+/// en attente.
+///
+/// L'import d'une bibliothèque exportée donne, pour chaque titre, le dernier
+/// chapitre lu (`dernierChapitreLu`). Un titre créé par l'import n'a encore
+/// aucun chapitre (ils arrivent à la mise à jour suivante depuis le site) :
+/// la progression est donc gardée dans la table `progressions_importees`,
+/// puis appliquée (`DepotProgressionsImportees`) quand les chapitres
+/// arrivent, et la ligne est alors supprimée.
+///
+/// Une petite table plutôt que des colonnes de `titres` : la progression
+/// n'existe que pour quelques titres et pendant peu de temps, n'est jamais
+/// lue avec le titre, et l'enregistrement d'un titre (`DepotTitres`, qui
+/// réécrit la ligne depuis le modèle) ne peut ainsi jamais l'effacer.
+///
+/// Les instructions sont dans [objetsMigration16], partagée avec
+/// `reparation_schema.dart`.
+///
+/// NE PLUS MODIFIER après livraison (ni [objetsMigration16]).
+Future<void> _migration16(DatabaseExecutor executeur) async {
+  for (final (_, _, instruction) in objetsMigration16) {
+    await executeur.execute(instruction);
+  }
+}
+
+/// Objets créés par la migration 16 : `(type, nom, instruction)`, dans
+/// l'ordre de création. NE PLUS MODIFIER après livraison.
+const List<(String, String, String)> objetsMigration16 =
+    <(String, String, String)>[
+      // id_titre UNIQUE (et non clé primaire INTEGER, qui deviendrait un
+      // alias du rowid : même raison que la migration 9) : une seule
+      // progression en attente par titre ; son index sert à la lecture et à
+      // l'écriture INSERT OR REPLACE. ON DELETE CASCADE : la progression
+      // disparaît avec son titre.
+      // numero REAL NOT NULL : même type que chapitres.numero, comparé
+      // directement à lui (chapitres de numéro ≤ numero).
+      // langue : code de langue du chapitre exporté, NULL s'il n'est pas
+      // connu ; CHECK : jamais de texte vide (une seule représentation de
+      // l'absence, comme description_perso).
+      // date_import : millisecondes UTC, comme le reste du schéma.
+      // Pas d'autre index : la table ne contient que quelques lignes.
+      (
+        'table',
+        'progressions_importees',
+        '''
+    CREATE TABLE progressions_importees (
+      id_titre INTEGER NOT NULL UNIQUE
+        REFERENCES titres (id) ON DELETE CASCADE,
+      numero REAL NOT NULL,
+      langue TEXT CHECK (langue IS NULL OR length(langue) > 0),
+      date_import INTEGER NOT NULL
+    )
     ''',
       ),
     ];

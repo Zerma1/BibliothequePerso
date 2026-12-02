@@ -86,3 +86,5 @@ flutter:
   # data/flutter_assets à côté de l'exécutable.
   assets:
     - assets/logo/logo.ico
+    # Nouveautés de chaque version publiée, pour l'utilisateur (titres ##, listes -, **gras**).
+    - assets/notes_de_version.md

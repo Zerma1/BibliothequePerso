@@ -57,6 +57,11 @@ limité à son scope :
   test (`X.Y.Z-test`) à essayer par le client ; `main` sert seulement à publier les versions
   validées par le client. Ne jamais commiter sur `test` ni sur `main` : procédure dans
   `docs/DEPLOIEMENT.md`.
+- Sauvegarde de `dev` (règle du client, 2026-12-02) : l'orchestrateur fait commiter et pousser
+  `dev` par Copilot **après chaque lot terminé** (agent fini, `flutter analyze` à 0) ; en filet
+  de sécurité, la tâche planifiée Windows « BibliothequePerso - push dev » lance
+  `outils/sauvegarde_dev.ps1` chaque heure (commit « Sauvegarde automatique : … » si dev a
+  changé ; journal dans `%LOCALAPPDATA%\bibliotheque_perso_sauvegarde_dev.log`).
 - Versions de test : **`X.Y.Z-test`** sur `test` (Z+1 à chaque itération de corrections),
   toujours accompagnées de `testUtilisateur/plan_de_tests_vX.Y.Z-test.md` ; le client est
   prévenu quand une version de test est prête.
@@ -84,7 +89,9 @@ limité à son scope :
 ## Pièges connus
 
 Avant de déboguer une erreur, lire `docs/JOURNAL_ERREURS.md` (erreurs déjà rencontrées,
-cause et solution). Toute erreur inattendue ou récurrente est confiée à `analyste-erreurs`.
+cause et solution). **Chaque** erreur (commande locale, CI, Copilot, agent) y est notée avec
+commande, erreur, raison et solution (règle du client, 2026-12-02), par `analyste-erreurs` ou,
+pour une erreur simple, directement par l'orchestrateur.
 
 
 - Flutter 3.50 : les widgets Material s'importent avec `package:material_ui/material_ui.dart`

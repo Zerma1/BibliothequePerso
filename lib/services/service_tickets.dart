@@ -264,6 +264,10 @@ class ServiceTickets {
         ),
       );
       final url = construireUrlCreationTicket(
+        // Modèle GitHub du type (`template=bug.md`…) : l'issue reçoit
+        // automatiquement les étiquettes du modèle (bug, enhancement,
+        // question).
+        type: type,
         titre: titreGithub(type, titreNettoye),
         corps: construireCorps(
           type: type,

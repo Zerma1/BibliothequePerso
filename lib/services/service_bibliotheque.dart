@@ -15,6 +15,7 @@ import '../donnees/constantes_donnees.dart' show tailleMaxCouverture;
 import '../donnees/depot_categories.dart';
 import '../donnees/depot_chapitres.dart';
 import '../donnees/depot_listes.dart';
+import '../donnees/depot_progressions_importees.dart';
 import '../donnees/depot_sources.dart';
 import '../donnees/depot_titres.dart';
 import '../donnees/depot_titres_sources.dart';
@@ -244,7 +245,9 @@ class ServiceBibliotheque {
     ServiceParametres? serviceParametres,
     StockageTelechargements? stockage,
     DepotTitresSources? depotTitresSources,
+    DepotProgressionsImportees? depotProgressionsImportees,
   }) : _depotTitresSources = depotTitresSources,
+       _depotProgressionsImportees = depotProgressionsImportees,
        _depotSources = depotSources,
        _depotTitres = depotTitres,
        _depotChapitres = depotChapitres,
@@ -277,6 +280,12 @@ class ServiceBibliotheque {
   /// appelants existants : sans lui, un titre n'a que son site principal et
   /// l'ajout ou le retrait d'un site est refusé.
   final DepotTitresSources? _depotTitresSources;
+
+  /// Progressions de lecture importées en attente (ticket #2), appliquées
+  /// après chaque enregistrement des chapitres lus sur un site. Facultatif
+  /// pour ne pas casser les appelants existants : sans lui, une progression
+  /// importée en attente n'est jamais appliquée par ce service.
+  final DepotProgressionsImportees? _depotProgressionsImportees;
 
   /// Langues de lecture par défaut (« fr,en »), tant que le client n'a rien
   /// choisi dans les réglages.
@@ -831,6 +840,7 @@ class ServiceBibliotheque {
       idSource: idSource,
       dateDetection: dateDetection,
     );
+    await _appliquerProgressionImporteeSansErreur(idTitre);
     await _depotTitres.enregistrerDateVerification(
       idTitre,
       DateTime.now().toUtc(),
@@ -840,6 +850,41 @@ class ServiceBibliotheque {
         : false;
     final relu = await _depotTitres.chargerTitre(idTitre) ?? titre;
     return ResultatAjoutTitre(relu, nouveaux, estEnAttente: estEnAttente);
+  }
+
+  /// Applique la progression de lecture importée en attente du titre
+  /// [idTitre] (ticket #2), juste après l'enregistrement de chapitres lus
+  /// sur un site : un titre importé sans chapitre reçoit ainsi ses
+  /// chapitres déjà lus dès sa première vérification. Sans progression en
+  /// attente, rien n'est écrit (une lecture et une transaction vide).
+  ///
+  /// Ne lève jamais : un échec est journalisé et la progression reste en
+  /// attente, réessayée à la lecture suivante du site ; l'actualisation du
+  /// titre, déjà enregistrée, ne doit pas échouer pour autant.
+  ///
+  /// Pas appelée pour les chapitres enregistrés depuis le navigateur
+  /// intégré (`ServiceLectureWeb`) : ils arrivent un par un, et la
+  /// progression serait consommée dès le premier, avant que les autres
+  /// chapitres soient connus.
+  Future<void> _appliquerProgressionImporteeSansErreur(int idTitre) async {
+    final depot = _depotProgressionsImportees;
+    if (depot == null) return;
+    try {
+      final marques = await depot.marquerLusSelonProgressionImportee(idTitre);
+      if (marques != null && marques > 0) {
+        Journal.actuel.info(
+          CategorieJournal.bibliotheque,
+          'Progression importée appliquée au titre n°$idTitre : $marques '
+          'chapitre(s) marqué(s) lu(s)',
+        );
+      }
+    } on ErreurBaseDeDonnees catch (erreur) {
+      Journal.actuel.avertissement(
+        CategorieJournal.bibliotheque,
+        'Progression importée du titre n°$idTitre non appliquée',
+        erreur: erreur,
+      );
+    }
   }
 
   // ------------------------------------------- Sites d'un titre (étape 8)
@@ -1023,6 +1068,7 @@ class ServiceBibliotheque {
       final nouveaux = await _depotChapitres.enregistrerChapitres(<Chapitre>[
         for (final chapitre in chapitres) chapitre.copierAvec(idTitre: idTitre),
       ], idSource: idSource);
+      await _appliquerProgressionImporteeSansErreur(idTitre);
       final estEnAttente = await _classerEnAttenteSansErreur(idTitre);
       final relu = await _depotTitres.chargerTitre(idTitre) ?? titre;
       return ResultatAjoutTitre(relu, nouveaux, estEnAttente: estEnAttente);
@@ -1731,6 +1777,7 @@ class ServiceBibliotheque {
       idSource: idSource,
       dateDetection: dateDetection,
     );
+    await _appliquerProgressionImporteeSansErreur(idTitre);
     await _depotTitres.enregistrerDateVerification(
       idTitre,
       DateTime.now().toUtc(),
