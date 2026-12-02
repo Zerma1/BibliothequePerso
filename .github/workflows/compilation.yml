@@ -453,7 +453,11 @@ jobs:
           APK="build/app/outputs/flutter-apk/app-release.apk"
           SORTIE="$("${APKSIGNER}" verify --print-certs "${APK}")"
           echo "${SORTIE}"
-          EMPREINTES="$(printf '%s\n' "${SORTIE}" | sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: *//p' | tr -d ' \r')"
+          # Forme de la ligne selon la version d'apksigner (E24) : « Signer #1 certificate
+          # SHA-256 digest: … » (PC, 36.0.0) ou « V2 Signer: certificate SHA-256 digest: … »
+          # (runner GitHub). Toute ligne de signataire est acceptée ; les empreintes sont
+          # dédoublonnées et une seule, égale à l'attendue, est admise.
+          EMPREINTES="$(printf '%s\n' "${SORTIE}" | sed -n 's/^.*[Ss]igner.*certificate SHA-256 digest: *//p' | tr -d ' \r' | sort -u | paste -sd ' ' -)"
           if [ "${EMPREINTES}" != "${EMPREINTE_ATTENDUE}" ]; then
             echo "::error::Certificat de l'APK inattendu (attendu ${EMPREINTE_ATTENDUE}, trouvé : ${EMPREINTES:-aucun})."
             exit 1
