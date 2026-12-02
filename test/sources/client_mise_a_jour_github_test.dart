@@ -306,6 +306,78 @@ void main() {
     });
   });
 
+  group('adresses de fichiers', () {
+    const debut =
+        'https://github.com/Zerma1/BibliothequePerso/releases/download';
+    const nomExe = 'bibliotheque_perso-0.4.0-installation.exe';
+
+    /// Release d'exemple dont l'installateur a l'adresse [adresse].
+    Future<ReleaseApplication?> lireAvec(String adresse) {
+      final json = _release();
+      ((json['assets']! as List<Object?>).first!
+              as Map<String, Object?>)['browser_download_url'] =
+          adresse;
+      return creer((_) async => reponseJson(jsonEncode(json)))
+          .recupererDerniereVersion();
+    }
+
+    test('adresse exacte de la release : acceptée', () async {
+      final release = await lireAvec('$debut/v0.4.0/$nomExe');
+      expect(release!.installateur!.url.toString(), _urlExe);
+    });
+
+    test('adresses détournées : ErreurSource', () async {
+      final refusees = <String, String>{
+        'port explicite':
+            'https://github.com:8443/Zerma1/BibliothequePerso/'
+            'releases/download/v0.4.0/$nomExe',
+        'port par défaut':
+            'https://github.com:443/Zerma1/BibliothequePerso/'
+            'releases/download/v0.4.0/$nomExe',
+        'userInfo':
+            'https://pirate@github.com/Zerma1/BibliothequePerso/'
+            'releases/download/v0.4.0/$nomExe',
+        'requête': '$debut/v0.4.0/$nomExe?x=1',
+        'fragment': '$debut/v0.4.0/$nomExe#x',
+        '..': '$debut/v0.4.0/../v0.4.0/$nomExe',
+        '.': '$debut/v0.4.0/./$nomExe',
+        '%2e%2e': '$debut/v0.4.0/%2e%2e/v0.4.0/$nomExe',
+        '%2E%2E': '$debut/v0.4.0/%2E%2E/v0.4.0/$nomExe',
+        '%2f': '$debut/v0.4.0%2f$nomExe',
+        '%5c': '$debut/v0.4.0/x%5c$nomExe',
+        'mauvais dépôt':
+            'https://github.com/Zerma1/AutreDepot/releases/'
+            'download/v0.4.0/$nomExe',
+        'mauvais propriétaire':
+            'https://github.com/Autre/BibliothequePerso/'
+            'releases/download/v0.4.0/$nomExe',
+        'mauvaise étiquette': '$debut/v0.3.9/$nomExe',
+        'segment en trop': '$debut/v0.4.0/x/$nomExe',
+        'autre nom': '$debut/v0.4.0/autre.exe',
+        'http':
+            'http://github.com/Zerma1/BibliothequePerso/releases/'
+            'download/v0.4.0/$nomExe',
+        'autre hôte':
+            'https://objects.githubusercontent.com/Zerma1/'
+            'BibliothequePerso/releases/download/v0.4.0/$nomExe',
+        'encodage invalide': '$debut/v0.4.0/%zz$nomExe',
+      };
+      for (final cas in refusees.entries) {
+        await expectLater(
+          lireAvec(cas.value),
+          throwsA(
+            isA<ErreurSource>().having(
+              (erreur) => erreur.message,
+              'message',
+              contains('adresse de fichier refusée'),
+            ),
+          ),
+          reason: cas.key,
+        );
+      }
+    });
+  });
+
   group('recupererReleases', () {
     Future<List<ReleaseApplication>> lireListe() => creer(
       (_) async =>

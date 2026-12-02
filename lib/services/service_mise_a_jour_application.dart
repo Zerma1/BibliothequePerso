@@ -32,6 +32,7 @@ import '../donnees/depot_parametres.dart';
 import '../modeles/journal.dart';
 import '../sources/client_mise_a_jour_github.dart';
 import '../sources/constantes_sources.dart';
+import '../sources/empreinte_sha256.dart';
 import '../sources/erreur_source.dart';
 import '../sources/limite_github.dart';
 import 'canal_installation_apk.dart';
@@ -263,12 +264,15 @@ class ServiceMiseAJourApplication {
   Future<ResultatInstallationApk>? _installationApkEnCours;
   DateTime? _dernierEchec;
 
-  /// Dernier APK téléchargé et vérifié pendant cette session (chemin absolu
-  /// et version) : après un installateur annulé ou une erreur du canal, un
-  /// nouvel essai ne retélécharge pas tout. Le dossier est le cache privé
-  /// de l'application, où rien d'autre n'écrit.
+  // Dernier APK téléchargé pendant cette session (chemin absolu, version et
+  // empreinte SHA-256 attendue) : après un installateur annulé ou une erreur
+  // du canal, un nouvel essai ne retélécharge pas tout. Règle du client :
+  // aucun APK non vérifié n'est passé à l'installateur ; la mémoire ne
+  // dispense donc pas de vérifier : l'empreinte du fichier est recalculée
+  // sur le disque avant chaque ouverture de l'installateur.
   String? _cheminApkVerifie;
   VersionApplication? _versionApkVerifie;
+  String? _empreinteApkVerifie;
 
   /// Clé : « Vérifier les mises à jour », entier 1 (activé, par défaut) ou 0.
   // Clés lues ici plutôt que par des méthodes de `ServiceParametres` : ce
@@ -383,8 +387,8 @@ class ServiceMiseAJourApplication {
           : true;
       if (!utilisable) continue;
       // Strictement plus récente seulement : à version égale, on garde la
-      // première de la liste (le client range `vX.Y.Z` avant
-      // `vX.Y.Z-test`, puis la plus récemment publiée).
+      // première de la liste (`ClientMiseAJourGithub.recupererReleases`
+      // range `vX.Y.Z` avant `vX.Y.Z-test`, puis la plus récemment publiée).
       if (choisie == null || release.version.compareTo(choisie.version) > 0) {
         choisie = release;
       }
@@ -689,7 +693,7 @@ class ServiceMiseAJourApplication {
     final nom = nomInstallateur(release.version);
     final dossier = dossierTelechargement;
     await nettoyerInstallateurs();
-    return _telechargerVerifie(
+    final telecharge = await _telechargerVerifie(
       fichier: installateur,
       empreinte: empreinte,
       nom: nom,
@@ -697,13 +701,15 @@ class ServiceMiseAJourApplication {
       version: release.version,
       progression: progression,
     );
+    return telecharge.fichier;
   }
 
   /// Télécharge [fichier] sous le nom [nom] dans [dossier] en vérifiant son
-  /// SHA-256 contre [empreinte] (installateur Windows ou APK). Lève une
+  /// SHA-256 contre [empreinte] (installateur Windows ou APK) ; renvoie le
+  /// fichier et l'empreinte attendue (64 hexadécimaux minuscules). Lève une
   /// [ErreurService] lisible ; rien n'est laissé sur le disque en cas
-  /// d'échec (le client supprime le `.part`).
-  Future<File> _telechargerVerifie({
+  /// d'échec (`ClientMiseAJourGithub` supprime le `.part`).
+  Future<({File fichier, String empreinte})> _telechargerVerifie({
     required FichierRelease fichier,
     required FichierRelease empreinte,
     required String nom,
@@ -730,7 +736,7 @@ class ServiceMiseAJourApplication {
         "Mise à jour de l'application : $nom ($version) téléchargé et "
         'vérifié',
       );
-      return telecharge;
+      return (fichier: telecharge, empreinte: attendue.toLowerCase());
     } on ErreurLimiteGithub catch (erreur) {
       throw ErreurService('${erreur.message}.', cause: erreur);
     } on ErreurEmpreinteInstallateur catch (erreur) {
@@ -793,8 +799,42 @@ class ServiceMiseAJourApplication {
           erreur: erreur,
         );
       }
-      _cheminApkVerifie = null;
-      _versionApkVerifie = null;
+      _oublierApkVerifie();
+    }
+  }
+
+  void _oublierApkVerifie() {
+    _cheminApkVerifie = null;
+    _versionApkVerifie = null;
+    _empreinteApkVerifie = null;
+  }
+
+  /// `true` si le contenu actuel de [fichier] sur le disque a l'empreinte
+  /// SHA-256 [attendue] (minuscules). Lecture en flux (des dizaines de Mo :
+  /// jamais tout le fichier en mémoire) ; `false` si le fichier est absent
+  /// ou illisible. Ne lève jamais.
+  static Future<bool> _empreinteFichierConforme(
+    File fichier,
+    String attendue,
+  ) async {
+    try {
+      final calcul = CalculEmpreinteSha256();
+      await for (final morceau in fichier.openRead()) {
+        calcul.ajouter(morceau);
+      }
+      return calcul.terminer() == attendue;
+    } on FileSystemException {
+      return false;
+    }
+  }
+
+  /// Supprime [fichier] s'il existe (APK refusé) ; ne lève jamais.
+  static Future<void> _supprimerSansErreur(File fichier) async {
+    try {
+      if (await fichier.exists()) await fichier.delete();
+    } on FileSystemException {
+      // LIMITE : fichier verrouillé ; il sera supprimé au prochain
+      // nettoyage, et il n'est de toute façon jamais passé à l'installateur.
     }
   }
 
@@ -1017,16 +1057,30 @@ class ServiceMiseAJourApplication {
       final chemin = File('${dossier.path}${Platform.pathSeparator}${apk.nom}')
           .absolute
           .path;
-      final File fichier;
+      File? fichier;
+      final memorisee = _empreinteApkVerifie;
       if (_cheminApkVerifie == chemin &&
           _versionApkVerifie == release.version &&
-          await File(chemin).exists()) {
-        fichier = File(chemin);
-      } else {
+          memorisee != null) {
+        // Nouvel essai : le fichier gardé n'est réutilisé que si son contenu
+        // a toujours l'empreinte de la release (règle du client : aucun APK
+        // non vérifié n'est passé à l'installateur).
+        if (await _empreinteFichierConforme(File(chemin), memorisee)) {
+          fichier = File(chemin);
+        } else {
+          Journal.actuel.avertissement(
+            CategorieJournal.misesAJour,
+            "Mise à jour de l'application : APK gardé modifié ou illisible, "
+            'nouveau téléchargement',
+          );
+          await _supprimerSansErreur(File(chemin));
+          _oublierApkVerifie();
+        }
+      }
+      if (fichier == null) {
         await _nettoyerDossier(dossier, suffixeNomApk);
-        _cheminApkVerifie = null;
-        _versionApkVerifie = null;
-        fichier = await _telechargerVerifie(
+        _oublierApkVerifie();
+        final telecharge = await _telechargerVerifie(
           fichier: apk,
           empreinte: empreinte,
           nom: apk.nom,
@@ -1034,10 +1088,35 @@ class ServiceMiseAJourApplication {
           version: release.version,
           progression: progression,
         );
+        // L'empreinte a été calculée sur le flux reçu, avant le renommage
+        // du `.part` : on la recalcule sur le fichier tel qu'il est sur le
+        // disque, celui qui sera réellement installé.
+        if (!await _empreinteFichierConforme(
+          telecharge.fichier,
+          telecharge.empreinte,
+        )) {
+          Journal.actuel.avertissement(
+            CategorieJournal.misesAJour,
+            "Mise à jour de l'application : APK différent sur le disque "
+            'après le téléchargement',
+          );
+          await _supprimerSansErreur(telecharge.fichier);
+          return EchecInstallationApk(
+            "Le fichier de mise à jour a été modifié sur l'appareil : il a "
+            'été supprimé. Réessayez.',
+            urlPage: page,
+          );
+        }
+        fichier = telecharge.fichier;
         _cheminApkVerifie = fichier.absolute.path;
         _versionApkVerifie = release.version;
+        _empreinteApkVerifie = telecharge.empreinte;
       }
 
+      // LIMITE : entre ce contrôle et la lecture du fichier par
+      // l'installateur d'Android, rien n'empêche en théorie une écriture ;
+      // le dossier est le cache privé de l'application, où rien d'autre
+      // n'écrit, et le contrôle est fait juste avant l'appel au canal.
       await _canal.installerApk(fichier.absolute.path);
       Journal.actuel.info(
         CategorieJournal.misesAJour,
@@ -1054,8 +1133,7 @@ class ServiceMiseAJourApplication {
         erreur: erreur,
       );
       if (erreur.code == ErreurInstallationApk.codeFichierAbsent) {
-        _cheminApkVerifie = null;
-        _versionApkVerifie = null;
+        _oublierApkVerifie();
       }
       return EchecInstallationApk(
         messageErreurInstallationApk(erreur.code),

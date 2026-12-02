@@ -9,6 +9,7 @@ import 'package:bibliotheque_perso/donnees/depot_parametres.dart';
 import 'package:bibliotheque_perso/services/erreur_service.dart';
 import 'package:bibliotheque_perso/services/service_mise_a_jour_application.dart';
 import 'package:bibliotheque_perso/sources/client_mise_a_jour_github.dart';
+import 'package:bibliotheque_perso/sources/empreinte_sha256.dart';
 import 'package:bibliotheque_perso/sources/erreur_source.dart';
 import 'package:bibliotheque_perso/sources/limite_github.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,8 +17,12 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../donnees/outils_tests_donnees.dart';
 
-const String _empreinte =
-    'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
+/// Contenu écrit par le faux client pour chaque fichier téléchargé.
+const List<int> _contenu = <int>[1, 2, 3];
+
+/// Empreinte annoncée par le faux client : celle de [_contenu], pour que la
+/// revérification sur le disque du service l'accepte.
+final String _empreinte = calculerSha256(_contenu);
 
 /// Faux client : réponses programmées, appels comptés, fichier écrit sur le
 /// disque comme le vrai client.
@@ -33,6 +38,10 @@ class _FauxClient implements ClientMiseAJourGithub {
   int appelsTelechargement = 0;
   String? nomEmpreinteDemande;
   String? cheminDemande;
+
+  /// Octets écrits sur le disque (simule un fichier modifié après la
+  /// vérification du flux s'il diffère de [_contenu]).
+  List<int> contenuEcrit = _contenu;
 
   @override
   Future<ReleaseApplication?> recupererDerniereVersion() async {
@@ -77,7 +86,7 @@ class _FauxClient implements ClientMiseAJourGithub {
     final e = erreurTelechargement;
     if (e != null) throw e;
     progression?.call(3, 3);
-    return File(cheminDestination).writeAsBytes(<int>[1, 2, 3]);
+    return File(cheminDestination).writeAsBytes(contenuEcrit);
   }
 }
 
@@ -903,6 +912,81 @@ void main() {
       canal.erreurInstallation = null;
       await service.installerApk(releaseApk());
       expect(client.appelsTelechargement, 2);
+    });
+
+    test("un APK gardé mais réécrit entre deux essais est retéléchargé et "
+        "jamais passé à l'installateur", () async {
+      canal.erreurInstallation = const ErreurInstallationApk(
+        ErreurInstallationApk.codeLancementImpossible,
+      );
+      final service = creerAndroid();
+      final premier = await service.installerApk(releaseApk());
+      expect(premier, isA<EchecInstallationApk>());
+      final chemin = canal.chemins.single;
+      // Contenu remplacé sur le disque après la vérification.
+      await File(chemin).writeAsBytes(<int>[9, 9, 9]);
+      canal.erreurInstallation = null;
+      final resultat = await service.installerApk(releaseApk());
+      expect(resultat, isA<InstallateurApkOuvert>());
+      expect(client.appelsTelechargement, 2);
+      expect(client.appelsEmpreinte, 2);
+      expect(canal.chemins, <String>[chemin, chemin]);
+      // Le fichier passé au second appel est le fichier retéléchargé.
+      expect(await File(chemin).readAsBytes(), _contenu);
+    });
+
+    test("un APK gardé devenu illisible n'est jamais passé à "
+        "l'installateur", () async {
+      canal.erreurInstallation = const ErreurInstallationApk(
+        ErreurInstallationApk.codeLancementImpossible,
+      );
+      final service = creerAndroid();
+      await service.installerApk(releaseApk());
+      final chemin = canal.chemins.single;
+      // Le chemin devient un dossier : existe, mais illisible comme fichier.
+      await File(chemin).delete();
+      await Directory(chemin).create();
+      canal.erreurInstallation = null;
+      final resultat = await service.installerApk(releaseApk());
+      // Le service ne supprime que des fichiers : le nouveau téléchargement
+      // ne peut pas écrire à la place du dossier et échoue proprement, sans
+      // ouvrir l'installateur.
+      expect(resultat, isA<EchecInstallationApk>());
+      expect(client.appelsTelechargement, 2);
+      expect(canal.chemins.length, 1);
+    });
+
+    test("un APK gardé intact est réutilisé sans retéléchargement", () async {
+      canal.erreurInstallation = const ErreurInstallationApk(
+        ErreurInstallationApk.codeLancementImpossible,
+      );
+      final service = creerAndroid();
+      await service.installerApk(releaseApk());
+      canal.erreurInstallation = null;
+      expect(
+        await service.installerApk(releaseApk()),
+        isA<InstallateurApkOuvert>(),
+      );
+      expect(client.appelsTelechargement, 1);
+      expect(canal.appels, <String>[
+        'peutInstaller',
+        'installer',
+        'peutInstaller',
+        'installer',
+      ]);
+    });
+
+    test("un APK différent sur le disque après le téléchargement n'est pas "
+        "passé à l'installateur et est supprimé", () async {
+      client.contenuEcrit = <int>[4, 5, 6];
+      final release = releaseApk();
+      final resultat = await creerAndroid().installerApk(release);
+      expect(resultat, isA<EchecInstallationApk>());
+      final echec = resultat as EchecInstallationApk;
+      expect(echec.message, contains('modifié'));
+      expect(echec.urlPage.toString(), release.urlPage);
+      expect(canal.appels, <String>['peutInstaller']);
+      expect(await File(client.cheminDemande!).exists(), isFalse);
     });
 
     test('un chemin refusé par le canal est rendu sans lever', () async {

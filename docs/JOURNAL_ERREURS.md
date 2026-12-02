@@ -483,3 +483,18 @@ l'exécution de l'étiquette (ou lancer le workflow à la main) après tout ajou
 - **Prévention** : ne pas dépendre du format exact de sortie de `sha256sum` (varie selon la
   plateforme) ; construire la ligne soi-même.
 - **Statut** : résolu.
+
+### E28 — Dart : `Uri.parse` efface `..`, `%2e%2e` et le port `:443` (contrôle d'adresse contournable)
+- **Date(s)** : 2026-12-02 (developpeur-sources, relecture 0.5.5)
+- **Commande** : contrôle des adresses de fichiers de release (`lib/sources/client_mise_a_jour_github.dart`)
+  par `Uri.parse` puis `pathSegments` / `hasPort`.
+- **Erreur** : une adresse `https://github.com:443/Zerma1/x/../BibliothequePerso/…` ou avec
+  `%2e%2e` devient, après analyse, identique à une adresse valide : le contrôle l'accepte.
+- **Raison** : `Uri.parse` normalise le chemin (supprime `.` et `..`, y compris encodés) et
+  retire le port par défaut du schéma.
+- **Solution** : contrôler aussi le texte brut : préfixe exact `https://github.com/`, chaque
+  segment décodé par `Uri.decodeComponent` sans `.`, `..`, `/` ni `\` ; segments
+  attendus comparés un à un ; refus de `hasPort`, `userInfo`, requête et fragment.
+- **Prévention** : pour un contrôle de sécurité sur une adresse, ne jamais se fier seulement à
+  l'`Uri` normalisée.
+- **Statut** : résolu.

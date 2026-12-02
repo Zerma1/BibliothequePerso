@@ -446,7 +446,7 @@ class ClientMiseAJourGithub {
       }
       lus[nom] = FichierRelease(
         nom: nom,
-        url: _lireUrlFichier(fichier, url),
+        url: _lireUrlFichier(fichier, url, etiquette: etiquette, nom: nom),
         taille: fichier.lireEntier('size', url),
       );
     }
@@ -469,33 +469,101 @@ class ClientMiseAJourGithub {
     );
   }
 
-  /// `browser_download_url` vérifiée : seulement en https sur github.com,
-  /// sous `/Zerma1/BibliothequePerso/releases/download/` (jamais un autre
-  /// hôte, pour ne pas exécuter un fichier venu d'ailleurs).
-  static Uri _lireUrlFichier(Map<String, Object?> fichier, String url) {
+  /// `browser_download_url` vérifiée : exactement
+  /// `https://github.com/Zerma1/BibliothequePerso/releases/download/`
+  /// `<etiquette>/<nom>` (jamais un autre hôte, dépôt ou release, pour ne pas
+  /// exécuter un fichier venu d'ailleurs).
+  ///
+  /// Refusés : port explicite, informations d'utilisateur, requête,
+  /// fragment, segment `.` ou `..` (même encodé, `%2e%2e`) et segment
+  /// contenant un séparateur après décodage (`%2f`, `%5c`).
+  static Uri _lireUrlFichier(
+    Map<String, Object?> fichier,
+    String url, {
+    required String etiquette,
+    required String nom,
+  }) {
     final texte = fichier.lireTexte('browser_download_url', url);
-    final adresse = Uri.tryParse(texte);
-    final prefixe =
-        '/$proprietaireDepotTickets/$nomDepotTickets/releases/download/';
-    if (adresse == null ||
-        adresse.scheme != 'https' ||
-        adresse.host != hoteSiteGithub ||
-        !adresse.path.startsWith(prefixe)) {
+    final cause = _causeRefusUrlFichier(texte, etiquette: etiquette, nom: nom);
+    if (cause != null) {
       throw ErreurSource(
         url,
-        'JSON inattendu : adresse de fichier hors des releases du dépôt '
-        '($texte)',
+        'JSON inattendu : adresse de fichier refusée, $cause ($texte)',
       );
     }
-    return adresse;
+    return Uri.parse(texte);
+  }
+
+  /// Raison du refus de l'adresse [texte], ou null si elle est acceptée.
+  static String? _causeRefusUrlFichier(
+    String texte, {
+    required String etiquette,
+    required String nom,
+  }) {
+    final adresse = Uri.tryParse(texte);
+    if (adresse == null) {
+      return 'adresse illisible';
+    }
+    if (adresse.scheme != 'https' || adresse.host != hoteSiteGithub) {
+      return 'https://$hoteSiteGithub attendu';
+    }
+    if (adresse.hasPort || adresse.userInfo.isNotEmpty) {
+      return "port ou informations d'utilisateur interdits";
+    }
+    if (adresse.hasQuery || adresse.hasFragment) {
+      return 'requête ou fragment interdits';
+    }
+    // Le texte brut est relu : `Uri.parse` retire les segments `.`/`..`
+    // (même `%2e%2e`) et le port par défaut `:443` (essai du 2026-12-02),
+    // qui ne se voient donc plus dans `adresse`.
+    const debut = 'https://$hoteSiteGithub/';
+    if (!texte.startsWith(debut)) {
+      return 'https://$hoteSiteGithub/ attendu au début, sans port ni '
+          "informations d'utilisateur";
+    }
+    final segments = <String>[];
+    for (final brut in texte.substring(debut.length).split('/')) {
+      final String segment;
+      try {
+        segment = Uri.decodeComponent(brut);
+      } on ArgumentError {
+        return 'encodage invalide';
+      } on FormatException {
+        return 'encodage invalide';
+      }
+      if (segment == '.' ||
+          segment == '..' ||
+          segment.contains('/') ||
+          segment.contains(r'\')) {
+        return 'segment « $segment » interdit';
+      }
+      segments.add(segment);
+    }
+    final attendus = <String>[
+      proprietaireDepotTickets,
+      nomDepotTickets,
+      'releases',
+      'download',
+      etiquette,
+      nom,
+    ];
+    // Comparaison par jointure : aucun segment ne contient `/` (vérifié
+    // ci-dessus), donc deux listes de même jointure sont égales.
+    final cheminAttendu = attendus.join('/');
+    if (segments.join('/') != cheminAttendu ||
+        adresse.pathSegments.join('/') != cheminAttendu) {
+      return 'chemin /$cheminAttendu attendu';
+    }
+    return null;
   }
 
   /// Télécharge le fichier `.sha256` [url] et renvoie l'empreinte (64
   /// hexadécimaux, en minuscules).
   ///
   /// Format attendu (« Noms figés ») : 64 hexadécimaux, deux espaces, puis
-  /// le nom du `.exe`, sur une ligne. Le nom lu doit valoir [nomFichierAttendu] ; à défaut, le dernier
-  /// segment de [url] sans `.sha256`. Lève une [ErreurSource] si le fichier
+  /// le nom du fichier vérifié (installateur ou APK), sur une ligne. Le nom
+  /// lu doit valoir [nomFichierAttendu] ; à défaut, le dernier segment de
+  /// [url] sans `.sha256`. Lève une [ErreurSource] si le fichier
   /// dépasse [tailleMaxFichierEmpreinte] octets, n'a pas ce format ou porte
   /// un autre nom.
   Future<String> recupererEmpreinteAttendue(
@@ -588,7 +656,7 @@ class ClientMiseAJourGithub {
     if (tailleAttendue != null && tailleAttendue > tailleMax) {
       throw ErreurSource(
         adresse,
-        'Installateur trop gros ($tailleAttendue o, maximum $tailleMax o)',
+        'Fichier trop gros ($tailleAttendue o, maximum $tailleMax o)',
       );
     }
     final partiel = File('$cheminDestination.part');
@@ -602,7 +670,7 @@ class ClientMiseAJourGithub {
         await reponse.flux.listen(null).cancel();
         throw ErreurSource(
           adresse,
-          'Installateur trop gros ($annoncee o, maximum $tailleMax o)',
+          'Fichier trop gros ($annoncee o, maximum $tailleMax o)',
           codeStatut: reponse.codeStatut,
         );
       }
@@ -619,7 +687,7 @@ class ClientMiseAJourGithub {
         if (recus > tailleMax) {
           throw ErreurSource(
             adresse,
-            'Installateur trop gros (plus de $tailleMax o)',
+            'Fichier trop gros (plus de $tailleMax o)',
             codeStatut: reponse.codeStatut,
           );
         }
@@ -632,7 +700,7 @@ class ClientMiseAJourGithub {
       if (tailleAttendue != null && recus != tailleAttendue) {
         throw ErreurSource(
           adresse,
-          'Installateur incomplet ($recus o reçus, $tailleAttendue o '
+          'Fichier incomplet ($recus o reçus, $tailleAttendue o '
           'attendus)',
           codeStatut: reponse.codeStatut,
           octetsRecus: recus,
@@ -642,7 +710,7 @@ class ClientMiseAJourGithub {
       if (obtenue != attendue) {
         throw ErreurEmpreinteInstallateur(
           adresse,
-          "Installateur refusé : son empreinte SHA-256 ne correspond pas à "
+          "Fichier refusé : son empreinte SHA-256 ne correspond pas à "
           'celle de la release (fichier abîmé ou remplacé)',
           empreinteAttendue: attendue,
           empreinteObtenue: obtenue,
@@ -654,7 +722,7 @@ class ClientMiseAJourGithub {
     } on FileSystemException catch (erreur) {
       throw ErreurSource(
         adresse,
-        "Écriture de l'installateur impossible (${erreur.path ?? ''})",
+        "Écriture du fichier téléchargé impossible (${erreur.path ?? ''})",
         cause: erreur,
       );
     } finally {
