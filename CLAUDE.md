@@ -79,8 +79,9 @@ limité à son scope :
 ## État actuel (2026-12-02)
 
 - `main` : version **0.4.1** (validée par le client, 2026-12-02 ; étiquette v0.4.1).
-- `test` : **0.5.0-test** (2026-12-02 ; Windows, Android et Linux), en attente des retours du
-  client (`testUtilisateur/plan_de_tests_v0.5.0-test.md`).
+- `test` : **0.5.1-test** (2026-12-02 ; Windows, Android et Linux ; la 0.5.0-test n'a pas eu
+  de release, E21), en attente des retours du client
+  (`testUtilisateur/plan_de_tests_v0.5.1-test.md`).
 - Publication sur `main` : `main` n'est pas un ancêtre de `test` (commits `livraisons/`) ;
   on fusionne `dev` dans `main` avec `--no-ff` (comme 0.3.3 et 0.4.1).
 - Plateformes : Windows d'abord ; Android puis Linux seulement après validation.

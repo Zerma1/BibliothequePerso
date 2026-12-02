@@ -367,3 +367,24 @@ l'exécution de l'étiquette (ou lancer le workflow à la main) après tout ajou
 - **Prévention** : dans un `IndexedStack`, désactiver les Hero des enfants cachés, ou donner un
   `heroTag` unique à chaque `FloatingActionButton`.
 - **Statut** : résolu.
+
+### E21 — CI : « Fichier manquant : livrables/…-windows.zip » dans le job Release GitHub
+- **Date(s)** : 2026-12-02
+- **Commande** : workflow Compilation sur l'étiquette `v0.5.0-test` (exécution 46860425840), job
+  « Release GitHub », étape « Créer ou compléter la release ».
+- **Erreur** : `##[error]Fichier manquant : livrables/bibliotheque_perso-0.5.0-test-windows.zip`,
+  alors que les 5 artefacts existaient sur l'exécution (compilations Windows, Linux et Android
+  toutes réussies).
+- **Raison** : le `.zip` Windows était envoyé par `actions/upload-artifact` v7 avec
+  `archive: false` (type `application/zip`) ; `actions/download-artifact` v8 décompresse tout
+  artefact reconnu comme zip (sauf `skip-decompress`) : avec `merge-multiple`, `livrables/`
+  recevait le contenu du dossier Release au lieu du fichier. L'APK (zip aussi) part en
+  `application/octet-stream` et n'est pas touché.
+- **Solution** : `.github/workflows/compilation.yml` : zip Windows envoyé emballé (sans
+  `archive: false`, avec `name:` = nom du fichier et `compression-level: 0`) ; le job release
+  vérifie ce qu'il reçoit (5 éléments, signatures zip, `unzip -t`, `gzip -t`, `sha256sum -c`).
+  Version republiée en 0.5.1-test (une étiquette publiée n'est jamais réutilisée, et relancer un
+  job sur `v0.5.0-test` reprendrait l'ancien workflow de cette étiquette).
+- **Prévention** : ne jamais envoyer un `.zip` avec `archive: false` s'il est retéléchargé par
+  download-artifact ; après chaque étiquette, vérifier que la release existe avec ses 5 fichiers.
+- **Statut** : résolu (à confirmer sur l'exécution de `v0.5.1-test`).
