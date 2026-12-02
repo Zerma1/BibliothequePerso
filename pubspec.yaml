@@ -5,7 +5,7 @@ publish_to: 'none'
 
 # Format X.Y.Z+N (voir PLAYBOOK.md section 12) : N est le numéro de build, qui doit
 # augmenter à chaque version publiée sur Android (versionCode).
-version: 0.4.1+15
+version: 0.5.1+17
 
 environment:
   sdk: ^3.14.0
@@ -86,3 +86,5 @@ flutter:
   # data/flutter_assets à côté de l'exécutable.
   assets:
     - assets/logo/logo.ico
+    # Nouveautés de chaque version publiée, pour l'utilisateur (titres ##, listes -, **gras**).
+    - assets/notes_de_version.md

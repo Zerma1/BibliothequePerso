@@ -191,9 +191,29 @@ void main() {
         expect(prepare.urlCreation.host, 'github.com');
         expect(parametres['title'], '[Suggestion] Écran noir');
         expect(parametres['body'], contains(prepare.ticket.repere));
+        // Modèle GitHub du type : étiquettes posées automatiquement.
+        expect(parametres['template'], 'suggestion.md');
         expect(client.appelsTickets, 0);
       },
     );
+
+    test("l'adresse de création désigne le modèle de chaque type", () async {
+      final attendus = <TypeTicket, String>{
+        TypeTicket.bug: 'bug.md',
+        TypeTicket.suggestion: 'suggestion.md',
+        TypeTicket.question: 'question.md',
+      };
+      for (final MapEntry(key: type, value: modele) in attendus.entries) {
+        final prepare = await service.preparerTicket(
+          titre: 'Titre ${type.name}',
+          type: type,
+          description: '',
+        );
+        expect(prepare.urlCreation.queryParameters['template'], modele);
+        // Le paramètre `template` vient en premier (ordre stable).
+        expect(prepare.urlCreation.query, startsWith('template=$modele&'));
+      }
+    });
 
     test('un titre vide est refusé sans rien enregistrer', () async {
       await expectLater(

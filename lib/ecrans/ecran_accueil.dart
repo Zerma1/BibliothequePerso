@@ -11,12 +11,14 @@ import '../etat/etat_parutions.dart';
 import '../etat/etat_telechargements.dart';
 import '../etat/etat_tickets.dart';
 import '../etat/journal_interface.dart';
+import '../widgets/bandeau_nouveautes.dart';
 import '../widgets/bandeaux_dossier_chapitres.dart';
 import '../widgets/constantes_interface.dart';
 import '../widgets/mise_a_jour_application.dart';
 import '../widgets/textes.dart';
 import 'ecran_bibliotheque.dart';
 import 'ecran_mises_a_jour.dart';
+import 'ecran_notes_de_version.dart';
 import 'ecran_parametres.dart';
 import 'ecran_sources.dart';
 import 'ecran_telechargements.dart';
@@ -71,6 +73,15 @@ class _EtatEcranAccueil extends State<EcranAccueil> {
     _Onglet(Textes.ongletParametres, Icons.settings_outlined, Icons.settings),
   ];
 
+  /// Contenu de chaque onglet, dans l'ordre de [_onglets].
+  static const List<Widget> _contenus = <Widget>[
+    EcranBibliotheque(),
+    EcranMisesAJour(),
+    EcranSources(),
+    EcranTelechargements(),
+    EcranParametres(),
+  ];
+
   /// Clé globale du contenu : au passage du seuil de largeur, les onglets
   /// gardent leur état (recherche saisie, défilement) au lieu d'être
   /// recréés.
@@ -115,6 +126,14 @@ class _EtatEcranAccueil extends State<EcranAccueil> {
       noterActionInterface('Onglet « ${_onglets[index].libelle} » ouvert');
     }
     setState(() => _indexOnglet = index);
+  }
+
+  /// « Voir les nouveautés » : notes de mise à jour par-dessus l'accueil
+  /// (même écran que Paramètres → À propos).
+  static void _ouvrirNotesDeVersion(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const EcranNotesDeVersion()),
+    );
   }
 
   /// Icône d'un onglet ; celle des mises à jour porte le nombre de titres
@@ -184,60 +203,73 @@ class _EtatEcranAccueil extends State<EcranAccueil> {
             // Proposition de mise à jour sous les alertes du dossier : un
             // NAS inaccessible reste le premier message lu.
             child: ZoneBandeauMiseAJour(
-              child: Row(
-                children: <Widget>[
-                  if (estLarge) ...<Widget>[
-                    NavigationRail(
-                      selectedIndex: _indexOnglet,
-                      onDestinationSelected: _choisirOnglet,
-                      labelType: NavigationRailLabelType.all,
-                      // Version épinglée en bas de la colonne (retour du client
-                      // sur la 0.2.0-test) : elle ne se confond plus avec les
-                      // onglets. Les onglets défilent si la fenêtre est très
-                      // basse, la version reste visible.
-                      trailingAtBottom: true,
-                      scrollable: true,
-                      trailing: Padding(
-                        padding: const EdgeInsets.only(bottom: espacementMoyen),
-                        child: version,
-                      ),
-                      destinations: <NavigationRailDestination>[
-                        for (var i = 0; i < _onglets.length; i++)
-                          NavigationRailDestination(
-                            icon: _icone(
-                              i,
-                              _onglets[i].icone,
-                              nombreActifs,
-                              nouveautes,
-                              ticketsNouveaux,
-                            ),
-                            selectedIcon: _icone(
-                              i,
-                              _onglets[i].iconeChoisie,
-                              nombreActifs,
-                              nouveautes,
-                              ticketsNouveaux,
-                            ),
-                            label: Text(_onglets[i].libelle),
+              // « Nouveautés de la version » en dernier : simple information,
+              // après les alertes et la proposition de mise à jour.
+              child: ZoneBandeauNouveautes(
+                ouvrirNotes: _ouvrirNotesDeVersion,
+                child: Row(
+                  children: <Widget>[
+                    if (estLarge) ...<Widget>[
+                      NavigationRail(
+                        selectedIndex: _indexOnglet,
+                        onDestinationSelected: _choisirOnglet,
+                        labelType: NavigationRailLabelType.all,
+                        // Version épinglée en bas de la colonne (retour du client
+                        // sur la 0.2.0-test) : elle ne se confond plus avec les
+                        // onglets. Les onglets défilent si la fenêtre est très
+                        // basse, la version reste visible.
+                        trailingAtBottom: true,
+                        scrollable: true,
+                        trailing: Padding(
+                          padding: const EdgeInsets.only(
+                            bottom: espacementMoyen,
                           ),
-                      ],
+                          child: version,
+                        ),
+                        destinations: <NavigationRailDestination>[
+                          for (var i = 0; i < _onglets.length; i++)
+                            NavigationRailDestination(
+                              icon: _icone(
+                                i,
+                                _onglets[i].icone,
+                                nombreActifs,
+                                nouveautes,
+                                ticketsNouveaux,
+                              ),
+                              selectedIcon: _icone(
+                                i,
+                                _onglets[i].iconeChoisie,
+                                nombreActifs,
+                                nouveautes,
+                                ticketsNouveaux,
+                              ),
+                              label: Text(_onglets[i].libelle),
+                            ),
+                        ],
+                      ),
+                      const VerticalDivider(width: 1, thickness: 1),
+                    ],
+                    Expanded(
+                      child: IndexedStack(
+                        key: _cleContenu,
+                        index: _indexOnglet,
+                        // Seul l'onglet affiché participe aux animations
+                        // Hero : les boutons flottants de la bibliothèque et
+                        // des sources, gardés en vie par l'IndexedStack,
+                        // partagent l'étiquette Hero par défaut, ce qui ferait
+                        // échouer l'ouverture d'un écran par-dessus l'accueil
+                        // (notes de mise à jour, par exemple).
+                        children: <Widget>[
+                          for (var i = 0; i < _contenus.length; i++)
+                            HeroMode(
+                              enabled: i == _indexOnglet,
+                              child: _contenus[i],
+                            ),
+                        ],
+                      ),
                     ),
-                    const VerticalDivider(width: 1, thickness: 1),
                   ],
-                  Expanded(
-                    child: IndexedStack(
-                      key: _cleContenu,
-                      index: _indexOnglet,
-                      children: const <Widget>[
-                        EcranBibliotheque(),
-                        EcranMisesAJour(),
-                        EcranSources(),
-                        EcranTelechargements(),
-                        EcranParametres(),
-                      ],
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           ),

@@ -236,6 +236,55 @@ void main() {
     expect(message, contains('Planifié'));
   });
 
+  test('base au schéma 16 marquée 6 sans la table progressions_importees : '
+      'niveau 15 réparé, puis la migration 16 recrée la table, données '
+      'conservées', () async {
+    final v16 = await ouvrir();
+    await _insererDonnees(v16);
+    await v16.execute('DROP TABLE progressions_importees');
+    await v16.close();
+    await _marquerVersion(chemin, 6);
+
+    final db = await ouvrir();
+    expect(await db.getVersion(), versionSchema);
+    expect(await _objetsSchema(db), objetsReference);
+    expect(await db.query('progressions_importees'), isEmpty);
+    expect((await db.query('titres')).single['nom'], 'Titre conservé');
+    expect((await db.query('chapitres')).single['est_lu'], 1);
+    await db.close();
+
+    final message = avertissementsBase().single.message;
+    expect(message, contains('enregistrée 6'));
+    expect(message, contains('réelle 15'));
+  });
+
+  test('base au schéma 16 marquée 6 sans la table fichiers_importes : la '
+      'réparation la recrée et garde les progressions en attente', () async {
+    final v16 = await ouvrir();
+    final idTitre = await _insererDonnees(v16);
+    await v16.insert('progressions_importees', <String, Object?>{
+      'id_titre': idTitre,
+      'numero': 7.5,
+      'langue': 'fr',
+      'date_import': 1,
+    });
+    await v16.execute('DROP TABLE fichiers_importes');
+    await v16.close();
+    await _marquerVersion(chemin, 6);
+
+    final db = await ouvrir();
+    expect(await db.getVersion(), versionSchema);
+    expect(await _objetsSchema(db), objetsReference);
+    final progressions = await db.query('progressions_importees');
+    expect(progressions.single['numero'], 7.5);
+    expect(progressions.single['langue'], 'fr');
+    await db.close();
+
+    final message = avertissementsBase().single.message;
+    expect(message, contains('réelle 16'));
+    expect(message, contains('table fichiers_importes (migration 15)'));
+  });
+
   test('base réellement au schéma 6 : migrations normales, sans '
       'réparation', () async {
     final v6 = await _ouvrirAuSchema(chemin, 6);

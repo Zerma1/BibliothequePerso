@@ -57,6 +57,11 @@ limité à son scope :
   test (`X.Y.Z-test`) à essayer par le client ; `main` sert seulement à publier les versions
   validées par le client. Ne jamais commiter sur `test` ni sur `main` : procédure dans
   `docs/DEPLOIEMENT.md`.
+- Sauvegarde de `dev` (règle du client, 2026-12-02) : l'orchestrateur fait commiter et pousser
+  `dev` par Copilot **après chaque lot terminé** (agent fini, `flutter analyze` à 0) ; en filet
+  de sécurité, la tâche planifiée Windows « BibliothequePerso - push dev » lance
+  `outils/sauvegarde_dev.ps1` chaque heure (commit « Sauvegarde automatique : … » si dev a
+  changé ; journal dans `%LOCALAPPDATA%\bibliotheque_perso_sauvegarde_dev.log`).
 - Versions de test : **`X.Y.Z-test`** sur `test` (Z+1 à chaque itération de corrections),
   toujours accompagnées de `testUtilisateur/plan_de_tests_vX.Y.Z-test.md` ; le client est
   prévenu quand une version de test est prête.
@@ -73,9 +78,10 @@ limité à son scope :
 
 ## État actuel (2026-12-02)
 
-- `main` : version **0.4.1** (validée par le client, 2026-12-02 ; étiquette v0.4.1).
-- `test` : **0.4.1-test**, publiée sur `main` en 0.4.1. Prochaine version de test : 0.5.0-test
-  (nouvelle fonctionnalité) ou 0.4.2-test (corrections).
+- `main` : version **0.5.1** (validée par le client, 2026-12-02 ; étiquette v0.5.1 ;
+  Windows, Android et Linux).
+- `test` : **0.5.1-test** (la 0.5.0-test n'a pas eu de release, E21) ; prochaine version de
+  test : 0.6.0-test.
 - Publication sur `main` : `main` n'est pas un ancêtre de `test` (commits `livraisons/`) ;
   on fusionne `dev` dans `main` avec `--no-ff` (comme 0.3.3 et 0.4.1).
 - Plateformes : Windows d'abord ; Android puis Linux seulement après validation.
@@ -84,7 +90,9 @@ limité à son scope :
 ## Pièges connus
 
 Avant de déboguer une erreur, lire `docs/JOURNAL_ERREURS.md` (erreurs déjà rencontrées,
-cause et solution). Toute erreur inattendue ou récurrente est confiée à `analyste-erreurs`.
+cause et solution). **Chaque** erreur (commande locale, CI, Copilot, agent) y est notée avec
+commande, erreur, raison et solution (règle du client, 2026-12-02), par `analyste-erreurs` ou,
+pour une erreur simple, directement par l'orchestrateur.
 
 
 - Flutter 3.50 : les widgets Material s'importent avec `package:material_ui/material_ui.dart`

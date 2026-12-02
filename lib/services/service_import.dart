@@ -22,6 +22,7 @@ import '../donnees/depot_categories.dart';
 import '../donnees/depot_equivalences_categories.dart';
 import '../donnees/depot_listes.dart';
 import '../donnees/depot_parametres.dart';
+import '../donnees/depot_progressions_importees.dart';
 import '../donnees/depot_sources.dart';
 import '../donnees/depot_titres.dart';
 import '../donnees/depot_titres_sources.dart';
@@ -32,6 +33,7 @@ import '../modeles/erreur_base_de_donnees.dart';
 import '../modeles/journal.dart';
 import '../modeles/lien_titre_source.dart';
 import '../modeles/liste_lecture.dart';
+import '../modeles/progression_importee.dart';
 import '../modeles/source.dart';
 import '../modeles/titre.dart';
 import '../modeles/titre_alternatif.dart';
@@ -133,7 +135,19 @@ class TitreImporte {
     this.statut,
     this.champsManuels = const <ChampTitre>{},
     this.descriptionPerso,
+    this.numeroDernierChapitreLu,
+    this.langueDernierChapitreLu,
   });
+
+  /// Numéro du dernier chapitre lu sur l'appareil d'origine
+  /// (`dernierChapitreLu.numero`, ticket #2), ou `null` si aucun chapitre
+  /// n'était lu, si la progression n'a pas été exportée ou si le numéro est
+  /// illisible.
+  final double? numeroDernierChapitreLu;
+
+  /// Langue (ISO 639-1) de ce chapitre, ou `null` si elle est absente ou
+  /// vide.
+  final String? langueDernierChapitreLu;
 
   /// Description personnelle du client (format 5 ; `null` pour les formats
   /// 1 à 4 ou si aucune), sans espaces autour et bornée à
@@ -236,10 +250,16 @@ class ContenuImport {
     this.equivalences = const <EquivalenceImportee>[],
     this.erreursLecture = const <ErreurLigneImport>[],
     this.archiveComplete,
+    this.progressionIncluse = true,
   });
 
-  /// Version du format du fichier (1 à 4).
+  /// Version du format du fichier (1 à 5).
   final int versionFormat;
+
+  /// `false` si le fichier a été exporté **sans** la progression de lecture
+  /// (champ `progressionIncluse`, ticket #2) ; `true` sinon, y compris pour
+  /// les fichiers plus anciens, qui l'incluent toujours.
+  final bool progressionIncluse;
 
   /// Réglage « Archive complète » (format 4), ou `null` s'il est absent du
   /// fichier.
@@ -344,7 +364,28 @@ class ResultatImport {
     this.erreurs = const <ErreurLigneImport>[],
     this.regroupementsAjoutes = 0,
     this.archiveCompleteActivee = false,
+    this.progressionsAppliquees = 0,
+    this.progressionsEnAttente = 0,
+    this.chapitresMarquesLus = 0,
+    this.progressionReprise = false,
   });
+
+  /// Titres dont la progression de lecture du fichier (ticket #2) a été
+  /// appliquée tout de suite : au moins un chapitre est passé « lu ».
+  final int progressionsAppliquees;
+
+  /// Titres dont la progression du fichier est gardée en attente : ils
+  /// n'ont encore aucun chapitre (titres ajoutés) ; elle sera appliquée à
+  /// l'arrivée de leurs chapitres (prochaine vérification des mises à jour).
+  final int progressionsEnAttente;
+
+  /// Nombre total de chapitres marqués lus par l'import.
+  final int chapitresMarquesLus;
+
+  /// `true` si l'option « reprendre la progression de lecture » était
+  /// active et disponible dans cet assemblage, et que le fichier contenait
+  /// la progression.
+  final bool progressionReprise;
 
   /// `true` si l'import a activé « Archive complète » (elle ne l'était pas
   /// sur l'appareil). Un import ne la désactive jamais. L'interface lance
@@ -417,11 +458,24 @@ class ResultatImport {
         'bibliothèque seront téléchargés (désactivable dans Paramètres).',
       );
     }
+    if (progressionsAppliquees > 0) {
+      tampon.write(
+        ' Progression de lecture reprise pour '
+        '${pluriel(progressionsAppliquees, 'titre', 'titres')} '
+        '(${pluriel(chapitresMarquesLus, 'chapitre marqué lu', 'chapitres marqués lus')}).',
+      );
+    }
     if (chapitresALaProchaineVerification) {
       tampon.write(
         ' Les chapitres des titres ajoutés arriveront à la prochaine '
-        'vérification des mises à jour ; les chapitres déjà lus ne sont pas '
-        'repris.',
+        'vérification des mises à jour ; ',
+      );
+      // Sans reprise (option décochée, fichier exporté sans progression),
+      // le client doit savoir que ses lectures ne suivent pas.
+      tampon.write(
+        progressionReprise
+            ? 'leur progression de lecture sera alors appliquée.'
+            : 'les chapitres déjà lus ne sont pas repris.',
       );
     }
     return tampon.toString();
@@ -483,7 +537,9 @@ class ServiceImport {
     DepotParametres? depotParametres,
     GestionnaireTransactions? gestionnaireTransactions,
     DepotEquivalencesCategories? depotEquivalences,
-  }) : _depotEquivalences = depotEquivalences,
+    DepotProgressionsImportees? depotProgressionsImportees,
+  }) : _depotProgressionsImportees = depotProgressionsImportees,
+       _depotEquivalences = depotEquivalences,
        _depotSources = depotSources,
        _depotTitres = depotTitres,
        _depotTitresSources = depotTitresSources,
@@ -515,18 +571,25 @@ class ServiceImport {
   /// du fichier ne sont pas importés (une erreur le signale).
   final DepotEquivalencesCategories? _depotEquivalences;
 
+  /// Progressions de lecture importées (ticket #2) ; sans lui (anciens
+  /// assemblages), la progression du fichier est ignorée sans erreur, comme
+  /// avant le ticket.
+  final DepotProgressionsImportees? _depotProgressionsImportees;
+
   /// Import en cours : un second appel (double clic) reçoit le même
   /// résultat au lieu de lancer un second import en parallèle, dont les
   /// écritures se croiseraient avec celles du premier.
   Future<ResultatImport>? _enCours;
 
-  /// Lit le fichier [chemin] (UTF-8) et l'importe : voir [importerTexte].
+  /// Lit le fichier [chemin] (UTF-8) et l'importe : voir [importerTexte]
+  /// (mêmes options, dont [reprendreProgression]).
   ///
   /// Lève une [ErreurService] si le fichier est introuvable, illisible,
   /// démesuré ou n'est pas un export de l'application.
   Future<ResultatImport> importerFichier(
     String chemin, {
     bool? appliquerReglagesGeneraux,
+    bool reprendreProgression = true,
   }) => _partager(() async {
     final String texte;
     try {
@@ -547,6 +610,7 @@ class ServiceImport {
     return _importer(
       lireJson(texte),
       appliquerReglagesGeneraux: appliquerReglagesGeneraux,
+      reprendreProgression: reprendreProgression,
     );
   });
 
@@ -558,6 +622,15 @@ class ServiceImport {
   /// (restauration sur un nouvel appareil), pour ne jamais écraser en
   /// silence un choix du client.
   ///
+  /// [reprendreProgression] (ticket #2, activée par défaut) : pour chaque
+  /// titre ajouté ou retrouvé dont le fichier donne un dernier chapitre lu,
+  /// les chapitres de numéro inférieur ou égal sont marqués lus si la
+  /// progression de l'appareil est en retard (jamais un chapitre lu n'est
+  /// repassé non lu). Un titre sans chapitre (titre ajouté) garde cette
+  /// progression en attente, appliquée à l'arrivée de ses chapitres. Voir
+  /// [ResultatImport.progressionsAppliquees] et
+  /// [ResultatImport.progressionsEnAttente].
+  ///
   /// Un appel pendant un import en cours reçoit le résultat de celui-ci.
   /// Lève une [ErreurService] si le texte n'est pas un export lisible (rien
   /// n'est alors écrit). Les erreurs de base sur une ligne sont rendues dans
@@ -565,10 +638,12 @@ class ServiceImport {
   Future<ResultatImport> importerTexte(
     String texte, {
     bool? appliquerReglagesGeneraux,
+    bool reprendreProgression = true,
   }) => _partager(
     () async => _importer(
       lireJson(texte),
       appliquerReglagesGeneraux: appliquerReglagesGeneraux,
+      reprendreProgression: reprendreProgression,
     ),
   );
 
@@ -618,7 +693,11 @@ class ServiceImport {
       '${resultat.titresCompletes} complété(s), ${resultat.titresIgnores} '
       'déjà présent(s), ${resultat.sitesAjoutes} site(s), '
       '${resultat.listesAjoutees} liste(s), ${resultat.regroupementsAjoutes} '
-      'regroupement(s), ${resultat.erreurs.length} erreur(s)'
+      'regroupement(s), progression reprise pour '
+      '${resultat.progressionsAppliquees} titre(s) '
+      '(${resultat.chapitresMarquesLus} chapitre(s) lu(s)), '
+      '${resultat.progressionsEnAttente} en attente, '
+      '${resultat.erreurs.length} erreur(s)'
       '${resultat.reglagesGenerauxAppliques ? ', réglages repris' : ''}'
       '${resultat.archiveCompleteActivee ? ', archive complète activée' : ''}',
     );
@@ -693,6 +772,13 @@ class ServiceImport {
       );
     }
     final erreurs = <ErreurLigneImport>[];
+    // Ticket #2 : absent (fichiers plus anciens) = progression incluse,
+    // l'export l'a toujours écrite.
+    final progressionIncluse = _booleen(
+      donnees,
+      'progressionIncluse',
+      defaut: true,
+    );
 
     final sources = <SourceImportee>[];
     final sourcesBrutes = _liste(donnees, 'sources');
@@ -724,7 +810,11 @@ class ServiceImport {
       // Titre importé depuis un fichier : le fichier n'est pas dans le JSON,
       // le titre ne peut pas être recréé (ignoré sans erreur).
       if (estLigneFichiersLocaux(titresBruts[i])) continue;
-      final ligne = _lireTitre(titresBruts[i], i + 1);
+      final ligne = _lireTitre(
+        titresBruts[i],
+        i + 1,
+        progressionIncluse: progressionIncluse,
+      );
       switch (ligne) {
         case final TitreImporte titre:
           titres.add(titre);
@@ -761,6 +851,7 @@ class ServiceImport {
       // Absent (formats 1 à 3) ou d'un autre type : réglage de l'appareil
       // laissé tel quel.
       archiveComplete: archiveComplete is bool ? archiveComplete : null,
+      progressionIncluse: progressionIncluse,
       versionFormat: version,
       versionApplication: _texte(donnees, 'versionApplication'),
       languesGenerales: reglagesLus == null
@@ -873,8 +964,14 @@ class ServiceImport {
     );
   }
 
-  /// Titre lu dans [brut], ou l'erreur qui l'écarte.
-  static Object _lireTitre(Object? brut, int numero) {
+  /// Titre lu dans [brut], ou l'erreur qui l'écarte. [progressionIncluse] à
+  /// `false` : `dernierChapitreLu` est ignoré même s'il est présent (fichier
+  /// modifié à la main), pour respecter le choix fait à l'export.
+  static Object _lireTitre(
+    Object? brut,
+    int numero, {
+    required bool progressionIncluse,
+  }) {
     if (brut is! Map<String, Object?>) {
       return ErreurLigneImport(
         partie: PartieImport.titre,
@@ -934,6 +1031,10 @@ class ServiceImport {
 
     final typeBrut = _texte(brut, 'type');
     final couverture = _texte(brut, 'couvertureChoisie');
+    final dernierLu = progressionIncluse ? brut['dernierChapitreLu'] : null;
+    final dernierLuLisible = dernierLu is Map<String, Object?>
+        ? dernierLu
+        : null;
     return TitreImporte(
       numero: numero,
       nom: nom,
@@ -973,7 +1074,27 @@ class ServiceImport {
             if (champ.name == nomChamp) champ,
       },
       descriptionPerso: _descriptionPerso(brut),
+      numeroDernierChapitreLu: dernierLuLisible == null
+          ? null
+          : numeroChapitreImporte(dernierLuLisible['numero']),
+      langueDernierChapitreLu: dernierLuLisible == null
+          ? null
+          : _texte(dernierLuLisible, 'langue'),
     );
+  }
+
+  /// Numéro de chapitre lu dans un export (`dernierChapitreLu.numero`) :
+  /// un nombre fini et positif ou nul, sinon `null` (valeur absente, texte,
+  /// infini…, la progression du titre est alors simplement ignorée).
+  /// Fonction pure.
+  static double? numeroChapitreImporte(Object? valeur) {
+    if (valeur is! num) return null;
+    final numero = valeur.toDouble();
+    // Un numéro négatif ne correspond à aucun chapitre réel : il ne doit
+    // rien marquer. 0 (oneshot ou chapitre sans numéro) est ignoré aussi :
+    // `DepotChapitres.marquerLusJusqua(…, 0)` marquerait tous les chapitres
+    // de numéro 0 du titre, pas seulement celui qui avait été lu.
+    return numero.isFinite && numero > 0 ? numero : null;
   }
 
   /// Description personnelle (format 5) d'un titre du fichier : sans espaces
@@ -1054,6 +1175,7 @@ class ServiceImport {
   Future<ResultatImport> _importer(
     ContenuImport contenu, {
     bool? appliquerReglagesGeneraux,
+    required bool reprendreProgression,
   }) async {
     final gestionnaire = _gestionnaireTransactions;
     if (gestionnaire == null) {
@@ -1061,6 +1183,7 @@ class ServiceImport {
         contenu,
         null,
         appliquerReglagesGeneraux: appliquerReglagesGeneraux,
+        reprendreProgression: reprendreProgression,
       );
     }
     try {
@@ -1069,6 +1192,7 @@ class ServiceImport {
           contenu,
           transaction,
           appliquerReglagesGeneraux: appliquerReglagesGeneraux,
+          reprendreProgression: reprendreProgression,
         ),
       );
     } on ErreurService {
@@ -1106,12 +1230,22 @@ class ServiceImport {
     ContenuImport contenu,
     DatabaseExecutor? executeur, {
     bool? appliquerReglagesGeneraux,
+    required bool reprendreProgression,
   }) async {
     // LIMITE : pendant l'import « tout ou rien », la transaction tient la
     // base : les autres lectures de l'application (bibliothèque, mises à
     // jour, téléchargements) attendent sa fin. Un import de quelques
     // centaines de titres ne dure que quelques secondes (aucun réseau).
-    final ecriture = _Ecriture(this, contenu, executeur);
+    final ecriture = _Ecriture(
+      this,
+      contenu,
+      executeur,
+      // Reprise seulement si le client la veut, que l'assemblage sait
+      // l'écrire et que le fichier contient la progression.
+      progressions: reprendreProgression && contenu.progressionIncluse
+          ? _depotProgressionsImportees
+          : null,
+    );
     // Lu avant toute écriture : « bibliothèque vide » décrit l'appareil tel
     // que le client l'avait avant l'import. Simple comptage (aucun titre
     // chargé).
@@ -1138,6 +1272,10 @@ class ServiceImport {
       reglagesGenerauxAppliques: reglagesAppliques,
       archiveCompleteActivee: ecriture.archiveCompleteActivee,
       regroupementsAjoutes: ecriture.regroupementsAjoutes,
+      progressionsAppliquees: ecriture.progressionsAppliquees,
+      progressionsEnAttente: ecriture.progressionsEnAttente,
+      chapitresMarquesLus: ecriture.chapitresMarquesLus,
+      progressionReprise: ecriture.progressions != null,
       erreurs: <ErreurLigneImport>[
         ...contenu.erreursLecture,
         ...ecriture.erreurs,
@@ -1149,10 +1287,23 @@ class ServiceImport {
 /// État d'un import en cours d'écriture : sites et listes connus, compteurs
 /// et erreurs. Une instance par import.
 class _Ecriture {
-  _Ecriture(this._service, this._contenu, this._executeur);
+  _Ecriture(
+    this._service,
+    this._contenu,
+    this._executeur, {
+    required this.progressions,
+  });
 
   final ServiceImport _service;
   final ContenuImport _contenu;
+
+  /// Dépôt des progressions importées si la progression du fichier doit
+  /// être reprise (option, assemblage et fichier), sinon `null`.
+  final DepotProgressionsImportees? progressions;
+
+  int progressionsAppliquees = 0;
+  int progressionsEnAttente = 0;
+  int chapitresMarquesLus = 0;
 
   /// Transaction de l'import « tout ou rien », ou `null`. Passée à tous les
   /// appels des dépôts.
@@ -1549,6 +1700,54 @@ class _Ecriture {
     );
     await _ajouterSitesManquants(importe, idTitre, liens);
     await _ajouterListesManquantes(importe, idTitre);
+    await _reprendreProgression(importe, idTitre);
+  }
+
+  /// Reprend la progression de lecture du fichier pour le titre [idTitre]
+  /// (ticket #2), si elle doit l'être ([progressions]) et si le fichier en
+  /// donne une.
+  ///
+  /// La progression est d'abord enregistrée, puis appliquée par le dépôt
+  /// (dans la transaction de l'import s'il y en a une) : tout de suite si le
+  /// titre a des chapitres et que la progression de l'appareil est en
+  /// retard, sinon gardée pour l'arrivée des chapitres
+  /// (`ServiceBibliotheque` l'applique après chaque lecture du site). Le
+  /// dépôt ne repasse jamais un chapitre lu en non lu.
+  Future<void> _reprendreProgression(TitreImporte importe, int idTitre) async {
+    final depot = progressions;
+    final numero = importe.numeroDernierChapitreLu;
+    if (depot == null || numero == null) return;
+    try {
+      await depot.enregistrerProgressionImportee(
+        ProgressionImportee(
+          idTitre: idTitre,
+          numero: numero,
+          langue: importe.langueDernierChapitreLu,
+          dateImport: DateTime.now().toUtc(),
+        ),
+        executeur: _executeur,
+      );
+      final marques = await depot.marquerLusSelonProgressionImportee(
+        idTitre,
+        executeur: _executeur,
+      );
+      if (marques == null) {
+        // Titre sans chapitre : progression gardée en attente.
+        progressionsEnAttente++;
+      } else if (marques > 0) {
+        progressionsAppliquees++;
+        chapitresMarquesLus += marques;
+      }
+      // marques == 0 : l'appareil était déjà aussi avancé, rien à compter.
+    } on ErreurBaseDeDonnees catch (erreur) {
+      if (_toutOuRien) rethrow;
+      // Sans transaction (LIMITE de la classe) : le reste du titre est déjà
+      // écrit ; seule la progression manque, et un nouvel import la reprend.
+      _noterErreurTitre(
+        importe,
+        'progression de lecture non reprise : ${erreur.message}',
+      );
+    }
   }
 
   /// Complète un titre déjà présent. Renvoie `true` si quelque chose a été
@@ -1650,6 +1849,9 @@ class _Ecriture {
       );
       complete = true;
     }
+    // Progression de lecture (ticket #2) : comptée à part dans le bilan
+    // (progressionsAppliquees), elle ne fait pas d'un titre un « complété ».
+    await _reprendreProgression(importe, idTitre);
     return complete;
   }
 

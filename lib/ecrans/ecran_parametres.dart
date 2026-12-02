@@ -26,6 +26,7 @@ import '../widgets/section_journal.dart';
 import '../widgets/section_pliable.dart';
 import '../widgets/textes.dart';
 import '../widgets/vues_etat.dart';
+import 'ecran_notes_de_version.dart';
 import 'ecran_tickets.dart';
 
 /// Réglages de l'application : langues, mises à jour, téléchargements,
@@ -723,7 +724,19 @@ class _SectionExport extends StatelessWidget {
       resume: Textes.resumeSauvegardeExport,
       enfants: <Widget>[
         const Text(Textes.explicationExport),
-        const SizedBox(height: espacementPetit),
+        // Case juste au-dessus du bouton qu'elle concerne, sans marge
+        // latérale pour rester alignée sur le texte ; l'aide en sous-titre
+        // dit ce qui part dans le fichier.
+        CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          controlAffinity: ListTileControlAffinity.leading,
+          value: etat.inclureProgression,
+          onChanged: etat.estEnCours
+              ? null
+              : (valeur) => etat.modifierInclureProgression(valeur ?? true),
+          title: const Text(Textes.inclureProgressionLecture),
+          subtitle: const Text(Textes.aideInclureProgressionLecture),
+        ),
         // Les deux boutons côte à côte, et l'un sous l'autre sur un écran
         // étroit.
         Wrap(
@@ -951,7 +964,7 @@ class _SectionAideRetours extends StatelessWidget {
 
 // ------------------------------------------------------------------- À propos
 
-/// Nom, version et crédits.
+/// Nom, version, crédits et notes de mise à jour.
 class _SectionAPropos extends StatelessWidget {
   const _SectionAPropos();
 
@@ -973,6 +986,21 @@ class _SectionAPropos extends StatelessWidget {
         // Crédit exigé par les règles d'usage de MangaDex (PLAYBOOK.md
         // section 6).
         Text(Textes.creditMangaDexComplet, style: theme.textTheme.bodySmall),
+        const SizedBox(height: espacementPetit),
+        // Même présentation que « Mes tickets » : une entrée qui ouvre un
+        // écran complet, lisible aussi bien sur téléphone que sur ordinateur.
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.new_releases_outlined),
+          title: const Text(Textes.notesDeMiseAJour),
+          subtitle: const Text(Textes.aideNotesDeMiseAJour),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => const EcranNotesDeVersion(),
+            ),
+          ),
+        ),
       ],
     );
   }

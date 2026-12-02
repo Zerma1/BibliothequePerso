@@ -94,6 +94,9 @@ class _EtatDialogueImport extends State<DialogueImport> {
       .chargerExportsDisponibles();
   bool _enCours = false;
   bool _choixEnCours = false;
+  // Cochée à chaque ouverture (ticket #2) : reprendre sa lecture est le cas
+  // attendu ; le service ne recule jamais une progression.
+  bool _reprendreProgression = true;
   String? _erreur;
 
   @override
@@ -114,7 +117,10 @@ class _EtatDialogueImport extends State<DialogueImport> {
       _enCours = true;
       _erreur = null;
     });
-    final resultat = await widget.etat.importer(_chemin.text);
+    final resultat = await widget.etat.importer(
+      _chemin.text,
+      reprendreProgression: _reprendreProgression,
+    );
     if (!mounted) return;
     final import = resultat.donnee;
     if (import != null) {
@@ -247,6 +253,20 @@ class _EtatDialogueImport extends State<DialogueImport> {
                   label: const Text(Textes.parcourir),
                 ),
               ),
+              // Option sous le choix du fichier, juste avant « Importer » :
+              // le client la voit au moment de confirmer.
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: _reprendreProgression,
+                onChanged: _enCours
+                    ? null
+                    : (valeur) => setState(
+                        () => _reprendreProgression = valeur ?? true,
+                      ),
+                title: const Text(Textes.reprendreProgressionLecture),
+                subtitle: const Text(Textes.aideReprendreProgressionLecture),
+              ),
               if (_enCours) ...<Widget>[
                 const SizedBox(height: espacementPetit),
                 const LinearProgressIndicator(),
@@ -296,6 +316,14 @@ class DialogueBilanImport extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               Text(resultat.resume),
+              // Le résumé du service compte les progressions appliquées,
+              // pas celles gardées pour des titres encore sans chapitre.
+              if (resultat.progressionsEnAttente > 0) ...<Widget>[
+                const SizedBox(height: espacementPetit),
+                Text(
+                  Textes.progressionsEnAttente(resultat.progressionsEnAttente),
+                ),
+              ],
               if (erreurs.isNotEmpty) ...<Widget>[
                 const SizedBox(height: espacementMoyen),
                 Text(

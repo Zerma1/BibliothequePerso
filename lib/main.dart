@@ -31,6 +31,9 @@ import 'donnees/depot_chapitres.dart';
 import 'donnees/depot_listes.dart';
 import 'donnees/depot_equivalences_categories.dart';
 import 'donnees/depot_parametres.dart';
+import 'donnees/depot_progressions_importees.dart';
+import 'etat/etat_nouveautes.dart';
+import 'services/service_nouveautes.dart';
 import 'donnees/depot_sources.dart';
 import 'donnees/depot_telechargements.dart';
 import 'donnees/depot_titres.dart';
@@ -286,7 +289,11 @@ ServicesApplication assemblerServices(
     client: clientUtilise,
   );
   final serviceParametres = ServiceParametres(DepotParametres(base));
+  // Ticket #2 : progression de lecture importée, appliquée à l'import ou à
+  // l'arrivée des chapitres d'un titre (même instance pour les deux services).
+  final depotProgressionsImportees = DepotProgressionsImportees(base);
   final serviceBibliotheque = ServiceBibliotheque(
+    depotProgressionsImportees: depotProgressionsImportees,
     depotSources: depotSources,
     depotTitres: depotTitres,
     depotChapitres: depotChapitres,
@@ -381,6 +388,7 @@ ServicesApplication assemblerServices(
     ),
     // Réimport d'un export JSON (Paramètres → Sauvegarde et export).
     serviceImport: ServiceImport(
+      depotProgressionsImportees: depotProgressionsImportees,
       depotSources: depotSources,
       depotTitres: depotTitres,
       depotTitresSources: depotTitresSources,
@@ -1264,6 +1272,7 @@ Future<void> demarrer() async {
       serviceExport: services.serviceExport,
       serviceTickets: services.serviceTickets,
       serviceMiseAJourApplication: services.serviceMiseAJourApplication,
+      serviceNouveautes: ServiceNouveautes(DepotParametres(services.base)),
       serviceImport: services.serviceImport,
       serviceCategories: services.serviceCategories,
       serviceDossierChapitres: services.serviceDossierChapitres,
@@ -1350,6 +1359,7 @@ Widget construireApplication({
   ServiceExport? serviceExport,
   ServiceTickets? serviceTickets,
   ServiceMiseAJourApplication? serviceMiseAJourApplication,
+  ServiceNouveautes? serviceNouveautes,
   ServiceImport? serviceImport,
   ServiceCategories? serviceCategories,
   ServiceDossierChapitres? serviceDossierChapitres,
@@ -1391,6 +1401,16 @@ Widget construireApplication({
           create: (_) => EtatMiseAJourApplication(
             serviceMiseAJourApplication,
             quitterApplication: quitterApplication,
+          )..demarrer(),
+        ),
+      // « Voir les nouveautés » proposé une fois après une mise à jour.
+      // Sans service (tests), aucun bandeau.
+      if (serviceNouveautes != null)
+        ChangeNotifierProvider<EtatNouveautes>(
+          lazy: false,
+          create: (_) => EtatNouveautes(
+            serviceNouveautes,
+            versionInstallee: versionApplication,
           )..demarrer(),
         ),
       if (serviceTickets != null)

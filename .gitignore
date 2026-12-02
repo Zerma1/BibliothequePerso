@@ -59,3 +59,6 @@ livraisons/
 # Branche main : ni réglages IntelliJ ni compilations (gardés seulement sur dev, choix du client)
 /.idea/
 /build/
+
+# Données de WebView2 créées à côté de l'exécutable lancé depuis le projet
+bibliotheque_perso.exe.WebView2/

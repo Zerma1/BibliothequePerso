@@ -1,6 +1,7 @@
 // Tests de ClientTicketsGithub : réponses JSON enregistrées
 // (test/sources/exemples_json/github_*.json), aucun appel réseau réel.
 
+import 'package:bibliotheque_perso/modeles/ticket.dart';
 import 'package:bibliotheque_perso/sources/client_tickets_github.dart';
 import 'package:bibliotheque_perso/sources/constantes_sources.dart';
 import 'package:bibliotheque_perso/sources/erreur_source.dart';
@@ -330,6 +331,63 @@ void main() {
       });
       expect(url.toString(), isNot(contains('labels')));
       expect(url.toString(), contains('%26'));
+    });
+
+    test('ajoute le modèle du type en premier, sans labels', () {
+      final attendus = <TypeTicket, String>{
+        TypeTicket.bug: 'bug.md',
+        TypeTicket.suggestion: 'suggestion.md',
+        TypeTicket.question: 'question.md',
+      };
+      for (final MapEntry(key: type, value: fichier) in attendus.entries) {
+        final url = construireUrlCreationTicket(
+          titre: '[Bug] Écran figé & co',
+          corps: 'Détail\nRepère : BP-0123456789ab',
+          type: type,
+        );
+        expect(nomModeleTicket(type), fichier);
+        expect(url.queryParameters, <String, String>{
+          'template': fichier,
+          'title': '[Bug] Écran figé & co',
+          'body': 'Détail\nRepère : BP-0123456789ab',
+        });
+        // Ordre stable : template, title, body.
+        expect(url.queryParameters.keys.toList(), <String>[
+          'template',
+          'title',
+          'body',
+        ]);
+        expect(url.toString(), isNot(contains('labels')));
+      }
+    });
+
+    test('adresse exacte pour une suggestion', () {
+      final url = construireUrlCreationTicket(
+        titre: '[Suggestion] Mode nuit',
+        corps: 'Repère : BP-0123456789ab',
+        type: TypeTicket.suggestion,
+      );
+      expect(
+        url.toString(),
+        'https://github.com/Zerma1/BibliothequePerso/issues/new'
+        '?template=suggestion.md'
+        '&title=%5BSuggestion%5D+Mode+nuit'
+        '&body=Rep%C3%A8re+%3A+BP-0123456789ab',
+      );
+    });
+
+    test('garde le modèle quand le corps est tronqué', () {
+      final url = construireUrlCreationTicket(
+        titre: '[Question] Titre',
+        corps: 'Repère : BP-0123456789ab\n${'texte ' * 3000}',
+        type: TypeTicket.question,
+      );
+      expect(
+        url.toString().length,
+        lessThanOrEqualTo(longueurMaxUrlCreationTicket),
+      );
+      expect(url.queryParameters['template'], 'question.md');
+      expect(url.queryParameters['body'], contains(mentionCorpsTicketTronque));
     });
 
     test('tronque le corps trop long en gardant le repère', () {

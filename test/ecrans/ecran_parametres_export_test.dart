@@ -69,6 +69,31 @@ void main() {
     expect(find.text(Textes.exportEnregistre), findsNothing);
   });
 
+  testWidgets('« Inclure la progression de lecture » est cochée par défaut ; '
+      'décochée, l\'export la transmet', (tester) async {
+    await afficher(tester);
+    final caseProgression = find.widgetWithText(
+      CheckboxListTile,
+      Textes.inclureProgressionLecture,
+    );
+    expect(caseProgression, findsOneWidget);
+    expect(find.text(Textes.aideInclureProgressionLecture), findsOneWidget);
+    expect(tester.widget<CheckboxListTile>(caseProgression).value, isTrue);
+
+    await tester.tap(find.text(Textes.exporterTitresEtSites));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(Textes.fermer));
+    await tester.pumpAndSettle();
+
+    await tester.tap(caseProgression);
+    await tester.pump();
+    expect(tester.widget<CheckboxListTile>(caseProgression).value, isFalse);
+    await tester.tap(find.text(Textes.exporterTitresEtSites));
+    await tester.pumpAndSettle();
+
+    expect(export.inclureProgressionRecus, <bool>[true, false]);
+  });
+
   testWidgets('le bouton est désactivé pendant l\'export', (tester) async {
     final retenue = Completer<void>();
     export.retenue = retenue;

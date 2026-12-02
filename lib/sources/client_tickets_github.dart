@@ -13,13 +13,14 @@
 ///   (par adresse IP) ; limite dépassée = 403 ou 429, avec
 ///   `x-ratelimit-remaining` à 0 et `x-ratelimit-reset` (secondes UNIX) ou
 ///   `retry-after` (secondes) ;
-/// - « Creating an issue » : paramètres `title` et `body` de
+/// - « Creating an issue » : paramètres `template`, `title` et `body` de
 ///   `/issues/new` ; `labels` exige des droits sur le dépôt (sinon 404), il
-///   n'est donc jamais utilisé.
+///   n'est donc jamais utilisé (les étiquettes viennent du modèle d'issue).
 library;
 
 import 'dart:convert';
 
+import '../modeles/ticket.dart';
 import 'client_http_poli.dart';
 import 'constantes_sources.dart';
 import 'erreur_source.dart';
@@ -124,7 +125,7 @@ List<String> extraireReperesTicket(String texte) {
 }
 
 /// Construit l'adresse de création d'un ticket pré-rempli sur le dépôt
-/// public : `https://github.com/<propriétaire>/<dépôt>/issues/new?title=…&body=…`.
+/// public : `https://github.com/<propriétaire>/<dépôt>/issues/new?template=…&title=…&body=…`.
 ///
 /// Les valeurs sont encodées par `Uri(queryParameters: …)` (espaces en `+`,
 /// caractères spéciaux en `%XX`, UTF-8). Si l'adresse dépasse [longueurMax]
@@ -135,12 +136,23 @@ List<String> extraireReperesTicket(String texte) {
 /// ticket reste retrouvable. Si le titre seul est encore trop long, il est
 /// tronqué lui aussi. Pas de paramètre `labels` (il exige des droits sur le
 /// dépôt, sinon GitHub répond 404).
+///
+/// [type] : si fourni, ajoute `template=<fichier>` ([nomModeleTicket]) en
+/// premier paramètre, pour que GitHub ouvre le modèle d'issue
+/// `.github/ISSUE_TEMPLATE/<fichier>` et lui applique ses étiquettes
+/// (`bug`, `enhancement`, `question`). Ordre des paramètres stable :
+/// `template`, `title`, `body`.
 Uri construireUrlCreationTicket({
   required String titre,
   required String corps,
+  TypeTicket? type,
   int longueurMax = longueurMaxUrlCreationTicket,
 }) {
-  final complete = _urlCreation(titre, corps);
+  final modele = type == null ? null : nomModeleTicket(type);
+  Uri urlCreation(String titreUrl, String corpsUrl) =>
+      _urlCreationAvecModele(modele, titreUrl, corpsUrl);
+
+  final complete = urlCreation(titre, corps);
   if (complete.toString().length <= longueurMax) {
     return complete;
   }
@@ -164,7 +176,7 @@ Uri construireUrlCreationTicket({
   }
 
   bool tient(String titreEssai, String corpsEssai) =>
-      _urlCreation(titreEssai, corpsEssai).toString().length <= longueurMax;
+      urlCreation(titreEssai, corpsEssai).toString().length <= longueurMax;
 
   // Le titre seul (corps réduit à la mention et aux repères) doit tenir ;
   // sinon on le raccourcit d'abord, par recherche dichotomique.
@@ -199,14 +211,39 @@ Uri construireUrlCreationTicket({
       haut = milieu - 1;
     }
   }
-  return _urlCreation(titreRetenu, corpsTronque(bas));
+  return urlCreation(titreRetenu, corpsTronque(bas));
 }
 
-Uri _urlCreation(String titre, String corps) => Uri(
+/// Nom du fichier de modèle d'issue (dans `.github/ISSUE_TEMPLATE/` du
+/// dépôt) correspondant à [type], passé dans le paramètre `template`.
+///
+/// Documentation GitHub « Creating an issue » → « Creating an issue from a
+/// URL query » (relue le 2026-12-02) : `template=issue_template.md` « creates
+/// an issue with a template in the issue body » ; le paramètre fonctionne
+/// avec les modèles rangés dans un sous-dossier `ISSUE_TEMPLATE` de la
+/// racine, de `docs/` ou de `.github/`.
+// LIMITE : la page ne dit pas explicitement que les `labels:` de l'en-tête
+// du modèle sont appliqués pour un utilisateur sans droit d'écriture, ni
+// que `body` remplace le corps du modèle quand les deux sont fournis : à
+// vérifier sur le dépôt réel une fois les modèles publiés.
+String nomModeleTicket(TypeTicket type) => switch (type) {
+  TypeTicket.bug => 'bug.md',
+  TypeTicket.suggestion => 'suggestion.md',
+  TypeTicket.question => 'question.md',
+};
+
+Uri _urlCreationAvecModele(String? modele, String titre, String corps) => Uri(
   scheme: 'https',
   host: hoteSiteGithub,
   path: '/$proprietaireDepotTickets/$nomDepotTickets/issues/new',
-  queryParameters: <String, String>{'title': titre, 'body': corps},
+  // Table littérale : Dart garde l'ordre d'insertion, donc l'ordre des
+  // paramètres dans l'adresse est stable (`template` d'abord : court, il
+  // n'est jamais touché par la troncature du corps).
+  queryParameters: <String, String>{
+    'template': ?modele,
+    'title': titre,
+    'body': corps,
+  },
 );
 
 /// Fonction qui donne l'heure courante (remplaçable dans les tests).

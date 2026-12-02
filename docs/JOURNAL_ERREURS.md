@@ -4,6 +4,28 @@ Erreurs et échecs de commandes rencontrés pendant le développement, avec leur
 la façon de les éviter. Tenu par l'agent `analyste-erreurs` ; à lire avant de déboguer une
 erreur qui semble déjà vue.
 
+**Règle du client (2026-12-02)** : **chaque** erreur (commande locale, CI GitHub, Copilot,
+agent) est notée ici, même si elle est corrigée tout de suite, pour ne jamais tourner en
+boucle sur la même erreur. Avant de relancer une commande qui a échoué, chercher son message
+dans ce fichier. Une erreur déjà notée qui revient : ajouter la date dans **Date(s)** et
+compléter l'entrée au lieu d'en créer une nouvelle.
+
+Modèle d'entrée :
+
+```
+### En — titre court
+- **Date(s)** : AAAA-MM-JJ
+- **Commande** : la commande exacte (ou l'étape de CI) qui a échoué
+- **Erreur** : le message d'erreur (lignes utiles, mot pour mot)
+- **Raison** : la cause racine
+- **Solution** : ce qui a été fait (fichier, changement)
+- **Prévention** : comment ne pas la reproduire
+- **Statut** : résolu / contourné / ouvert
+```
+
+Les entrées E1 à E16, plus anciennes, utilisent « Symptôme » pour l'erreur et « Cause
+racine » pour la raison.
+
 ### E1 — Apostrophes perdues dans les scripts Python d'édition
 - **Date(s)** : 2026-11-15 (4 occurrences)
 - **Symptôme** : `dart format` / `flutter analyze` : « Expected to find ',' » sur
@@ -220,3 +242,149 @@ dans les jobs « Analyse et tests » et « Linux » (listes identiques), et vér
 **Leçon** : une exécution verte dont les jobs sont « skipped » ne prouve rien ; vérifier
 l'exécution de l'étiquette (ou lancer le workflow à la main) après tout ajout de dépendance
 à code natif. Diagnostic obtenu avec Copilot CLI (lecture des exécutions GitHub Actions).
+
+### E14 — CI Windows : `error C2338` / STL1011 dans `<experimental/coroutine>`
+- **Date(s)** : 2026-12-02 (toutes les compilations d'étiquettes depuis v0.3.3-test)
+- **Symptôme** : job Windows (GitHub Actions, `windows-latest`) : `error C2338` avec le message
+  STL1011 dans `<experimental/coroutine>`, en compilant le plugin
+  `flutter_inappwebview_windows`. Le même `flutter build windows` passe sur le PC. Aucune
+  release GitHub n'existait.
+- **Cause racine** : `flutter_inappwebview_windows` 0.7.0-beta.3 est compilé en C++17 et inclut
+  C++/WinRT ; `winrt/base.h` (SDK 10.0.26100), faute de `__cpp_lib_coroutine`, inclut
+  `<experimental/coroutine>`. Depuis MSVC 14.51 (microsoft/STL, PR n° 5804), cet en-tête émet
+  STL1011 sauf si `_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS` est défini.
+  `windows-latest` est passé à l'image windows-2025-vs2026 (MSVC 14.52) ; le PC utilisait
+  VS 2022 Build Tools (MSVC 14.44), où l'en-tête est encore accepté.
+- **Solution appliquée** : dans `windows/CMakeLists.txt`, après `generated_plugins.cmake` :
+  `target_compile_definitions(flutter_inappwebview_windows_plugin PRIVATE
+  _SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)` (dans un `if(TARGET …)`). Secours si
+  cela ne suffit plus : `runs-on: windows-2022` dans le workflow.
+- **Prévention** : ne pas retirer ce bloc ; une compilation locale réussie ne prouve rien pour
+  la CI si les versions de MSVC diffèrent (comparer avec l'image du runner). LIMITE : Microsoft
+  annonce le retrait de ces en-têtes : il faudra un plugin compilé en C++20 (ou forcer
+  `CXX_STANDARD 20` sur sa cible, à tester).
+- **Statut** : contourné.
+
+### E15 — Android : `cannot find symbol … FilePickerPlugin`
+- **Date(s)** : 2026-12-02 (CI et build local)
+- **Symptôme** : compilation Android : `GeneratedPluginRegistrant.java` : « cannot find symbol
+  com.mr.flutter.plugin.filepicker.FilePickerPlugin ».
+- **Cause racine** : `file_picker` 11.0.3 (`android/build.gradle`) n'applique le plugin Kotlin
+  que si AGP < 9 (`if (!isAgp9OrAbove)`), en supposant le Kotlin intégré d'AGP 9, sans lire
+  `android.builtInKotlin`. Or le modèle Flutter 3.50 (AGP 9.3.1) met
+  `android.builtInKotlin=false` dans `android/gradle.properties` : `FilePickerPlugin.kt` n'est
+  jamais compilé. Les autres plugins (workmanager_android, desktop_drop…) lisent la propriété.
+- **Solution appliquée** : bloc `subprojects` dans `android/build.gradle.kts` qui applique
+  `org.jetbrains.kotlin.android` au seul projet `file_picker` (s'il ne l'a pas déjà).
+- **Prévention** : à retirer après mise à jour de `file_picker` (corrigé en amont dans les
+  13.x) ; après toute mise à jour de plugin Android ou d'AGP, vérifier un build Android complet.
+- **Statut** : contourné.
+
+### E16 — Visual Studio Build Tools disparu du PC
+- **Date(s)** : 2026-12-02
+- **Symptôme** : `flutter doctor` : « Visual Studio not installed » ; dossier
+  `C:\Program Files (x86)\Microsoft Visual Studio` absent. `flutter test` échoue avant tout
+  test (hook natif de `cnativeapi`, via `tray_manager` : « No compiler configured on host
+  'windows_x64' ») ; `flutter build windows` impossible.
+- **Cause racine** : hypothèse : suppression lors d'un nettoyage du disque (WinDirStat installé
+  le 2026-11-30). Non prouvé ; le journal d'installation de Windows ou l'historique de
+  désinstallation permettrait de trancher.
+- **Solution appliquée** : réinstallation par le client (droits administrateur) :
+  `winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add
+  Microsoft.VisualStudio.Workload.VCTools --includeRecommended"`. Contournement pour tester une
+  seule couche en attendant : paquet temporaire réduit sans `tray_manager`.
+- **Prévention** : ne jamais supprimer `Microsoft Visual Studio`, `Windows Kits` ni les dossiers
+  de `D:\dev` lors d'un nettoyage ; si `flutter test` échoue sur un hook natif, lancer d'abord
+  `flutter doctor`. Depuis `tray_manager`, `flutter test` lui-même exige le compilateur C++.
+- **Statut** : ouvert (réinstallation à faire par le client).
+### E17 — Paquet de test réduit : d'autres hooks natifs exigent Visual Studio
+- **Date(s)** : 2026-12-02
+- **Commande** : `flutter test` dans un paquet temporaire réduit (contournement de E16), après
+  avoir retiré seulement `tray_manager` et `launch_at_startup`.
+- **Erreur** : « Building assets for package:pdfium_dart failed … No compiler configured on host
+  'windows_x64' » ; puis, avec `lib/main.dart` exclu : « Method not found:
+  'BibliothequePersoApp' » dans `test/etat/outils_tests_etat.dart`.
+- **Raison** : `pdfrx` → `pdfium_dart` a aussi un hook natif qui compile du C ; et l'outil de
+  test des états importe `package:bibliotheque_perso/main.dart` (donc `tray_manager`).
+- **Solution** : garder `main.dart`, `tray_manager` et `launch_at_startup` ; retirer `pdfrx` du
+  pubspec temporaire (aucun fichier de `lib/` ne l'importe encore) ; remplacer `cnativeapi` par
+  une copie locale de `D:\dev\pub-cache\hosted\pub.dev\cnativeapi-0.6.2` **sans son dossier
+  `hook/`**, déclarée dans `dependency_overrides`
+  (`cnativeapi: path: paquets/cnativeapi_sans_hook`) ; copier aussi `test/sources` et
+  `test/donnees`. 566 tests d'interface passent ainsi.
+- **Prévention** : recette valable tant que E16 est ouvert ; dès que `pdfrx` est importé dans
+  `lib/`, ce contournement ne suffit plus (il faudra Visual Studio).
+- **Statut** : contourné.
+
+### E18 — Copilot CLI : actions refusées (dossier hors projet, écriture GitHub)
+- **Date(s)** : 2026-12-02
+- **Commande** : `copilot -p "… git worktree add ../bp-publication-main main …"
+  --allow-tool='shell(git:*)' --deny-tool='write'` ; puis `copilot -p "Publie un commentaire
+  sur l'issue #2 …"`.
+- **Erreur** : « git worktree add ..\bp-publication-main main a échoué (Permission denied) » ;
+  « les outils GitHub disponibles ici ne permettent que la lecture ». Aussi, une fois :
+  `git diff --name-only --diff-filter=U` « Permission denied » dans un worktree du scratchpad.
+- **Raison** : Copilot n'écrit que dans le dossier courant et les dossiers passés par
+  `--add-dir` ; son serveur GitHub intégré n'expose par défaut que des outils de lecture.
+  Le refus du `git diff` semble aléatoire (commande pourtant couverte par `shell(git:*)`).
+- **Solution** : worktree dans le scratchpad avec `--add-dir <scratchpad>` ; pour un
+  commentaire : `--add-github-mcp-tool add_issue_comment
+  --allow-tool='github-mcp-server(add_issue_comment)'` (texte dans un fichier) ; les
+  vérifications en lecture seule (`git status`, `git diff`) sont faites par l'orchestrateur
+  lui-même, Copilot ne recevant que les commandes qui écrivent.
+- **Prévention** : toujours passer `--add-dir` pour un dossier hors projet ; ne pas demander
+  à Copilot de vérifications intermédiaires dans la même consigne que des écritures.
+- **Statut** : contourné.
+
+### E19 — winget : « Un package existant a déjà été installé… Mise à niveau introuvable »
+- **Date(s)** : 2026-12-02
+- **Commande** : `winget install --id Microsoft.VisualStudio.2022.BuildTools --exact --override
+  "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"`
+- **Erreur** : « Un package existant a déjà été installé. Tentative de mise à niveau… Aucune
+  version de package plus récente n'est disponible » ; code de sortie 43.
+- **Raison** : les fichiers de Visual Studio ont été supprimés (E16) mais son inscription dans
+  « Applications installées » est restée : winget le croit encore présent.
+- **Solution** : ajouter `--force` à la même commande pour réinstaller.
+- **Prévention** : après une suppression manuelle d'un logiciel, réinstaller avec `--force`.
+- **Suite (même jour)** : avec `--force`, « Échec du programme d'installation avec le code de
+  sortie : 1602 » (winget : code 6). 1602 = installation annulée par l'utilisateur : la demande
+  d'autorisation administrateur (UAC) n'a pas été acceptée, l'installateur étant lancé depuis la
+  session de Claude. Solution : le client lance la commande lui-même et accepte l'UAC.
+- **Statut** : ouvert (réinstallation à faire par le client).
+
+### E20 — « There are multiple heroes that share the same tag within a subtree »
+- **Date(s)** : 2026-12-02
+- **Commande** : `flutter test test/etat test/ecrans test/widgets` (test « ouvre les notes de
+  version » depuis l'accueil).
+- **Erreur** : « There are multiple heroes that share the same tag within a subtree …
+  <default FloatingActionButton tag> » (vérification de Flutter en mode débogage).
+- **Raison** : l'accueil garde tous ses onglets en vie dans un `IndexedStack` ; les boutons
+  flottants de la Bibliothèque et des Sources ont la même étiquette Hero par défaut. Toute
+  ouverture d'écran par le `Navigator` de l'accueil déclenchait l'erreur en mode débogage.
+- **Solution** : `lib/ecrans/ecran_accueil.dart` : chaque onglet enveloppé dans
+  `HeroMode(enabled: i == _indexOnglet)` (structure de l'arbre inchangée, état des onglets
+  conservé).
+- **Prévention** : dans un `IndexedStack`, désactiver les Hero des enfants cachés, ou donner un
+  `heroTag` unique à chaque `FloatingActionButton`.
+- **Statut** : résolu.
+
+### E21 — CI : « Fichier manquant : livrables/…-windows.zip » dans le job Release GitHub
+- **Date(s)** : 2026-12-02
+- **Commande** : workflow Compilation sur l'étiquette `v0.5.0-test` (exécution 46860425840), job
+  « Release GitHub », étape « Créer ou compléter la release ».
+- **Erreur** : `##[error]Fichier manquant : livrables/bibliotheque_perso-0.5.0-test-windows.zip`,
+  alors que les 5 artefacts existaient sur l'exécution (compilations Windows, Linux et Android
+  toutes réussies).
+- **Raison** : le `.zip` Windows était envoyé par `actions/upload-artifact` v7 avec
+  `archive: false` (type `application/zip`) ; `actions/download-artifact` v8 décompresse tout
+  artefact reconnu comme zip (sauf `skip-decompress`) : avec `merge-multiple`, `livrables/`
+  recevait le contenu du dossier Release au lieu du fichier. L'APK (zip aussi) part en
+  `application/octet-stream` et n'est pas touché.
+- **Solution** : `.github/workflows/compilation.yml` : zip Windows envoyé emballé (sans
+  `archive: false`, avec `name:` = nom du fichier et `compression-level: 0`) ; le job release
+  vérifie ce qu'il reçoit (5 éléments, signatures zip, `unzip -t`, `gzip -t`, `sha256sum -c`).
+  Version republiée en 0.5.1-test (une étiquette publiée n'est jamais réutilisée, et relancer un
+  job sur `v0.5.0-test` reprendrait l'ancien workflow de cette étiquette).
+- **Prévention** : ne jamais envoyer un `.zip` avec `archive: false` s'il est retéléchargé par
+  download-artifact ; après chaque étiquette, vérifier que la release existe avec ses 5 fichiers.
+- **Statut** : résolu (exécution 46864568642 de `v0.5.1-test` : 6 jobs verts, release créée avec ses 5 fichiers).

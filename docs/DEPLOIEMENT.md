@@ -182,7 +182,11 @@ Les releases de test (`vX.Y.Z-test`, *pre-release*) contiennent les mêmes fichi
 (majuscules : comparer sans tenir compte de la casse) ; sous Linux : `sha256sum -c <fichier>.sha256`.
 - **Artefacts** (toutes les exécutions) : https://github.com/Zerma1/BibliothequePerso/actions
   → cliquer l'exécution → bas de la page, « Artifacts ». Il faut être connecté à GitHub ; ils
-  sont **effacés au bout de 30 jours**.
+  sont **effacés au bout de 30 jours**. Le `.zip` Windows y est **emballé dans un second
+  zip** (à décompresser une fois pour retrouver `bibliotheque_perso-<version>-windows.zip`) :
+  envoyé tel quel, il serait déballé au téléchargement par le job « Release GitHub » (E16 de
+  `docs/JOURNAL_ERREURS.md`). Les quatre autres fichiers sont envoyés sans emballage
+  (`archive: false`).
 - **Release** (étiquettes `v*`) : https://github.com/Zerma1/BibliothequePerso/releases. Les
   fichiers y restent ; c'est le lien à donner pour installer. Le texte de la release est
   générique : on peut le compléter à la main avec la section de `docs/VERSIONS.md`.
