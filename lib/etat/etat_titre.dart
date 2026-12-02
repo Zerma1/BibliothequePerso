@@ -307,21 +307,23 @@ class EtatTitre extends EtatNotifiant {
   }
 
   /// Ajoute un autre site au titre : [url] est l'adresse du même titre sur
-  /// ce site. Renvoie le nombre de chapitres trouvés sur ce site.
+  /// ce site, ou celle d'un de ses chapitres (ticket #9). Renvoie le
+  /// résultat du service : nombre de chapitres trouvés sur ce site, adresse
+  /// du titre retrouvée et site ajouté automatiquement (ticket #10), à
+  /// présenter avec `PrecisionsAjout.depuis`.
   ///
   /// Les règles de téléchargement sont ensuite appliquées (une version
   /// hébergée peut remplacer une version « lecture sur le site »), puis la
   /// fiche est relue.
-  Future<ResultatAction<int>> ajouterSite(String url) async {
+  Future<ResultatAction<ResultatAjoutTitre>> ajouterSite(String url) async {
     if (url.trim().isEmpty) {
-      return const ResultatAction<int>.echec(
+      return const ResultatAction<ResultatAjoutTitre>.echec(
         DescriptionErreur(NatureErreur.adresseVide),
       );
     }
-    return _modifierSites(() async {
-      final resultat = await _service.ajouterSiteAuTitre(idTitre, url.trim());
-      return resultat.nombreNouveauxChapitres;
-    });
+    return _modifierSites(
+      () => _service.ajouterSiteAuTitre(idTitre, url.trim()),
+    );
   }
 
   /// `true` si l'échec [erreur] d'un ajout de site permet de proposer
@@ -400,13 +402,13 @@ class EtatTitre extends EtatNotifiant {
   /// Déroulement commun aux actions sur les sites : action du service,
   /// règles de téléchargement du titre, puis relecture de la fiche (sites,
   /// chapitres, file et suppressions prévues à jour d'un coup).
-  Future<ResultatAction<int>> _modifierSites(
-    Future<int> Function() action,
+  Future<ResultatAction<T>> _modifierSites<T>(
+    Future<T> Function() action,
   ) async {
     _estEnModificationSites = true;
     notifier();
     try {
-      final nombre = await action();
+      final donnee = await action();
       final service = _serviceTelechargement;
       if (service != null) {
         try {
@@ -425,14 +427,14 @@ class EtatTitre extends EtatNotifiant {
       final numero = ++_numeroLecture;
       final donnees = await _lireBase();
       if (numero == _numeroLecture) _appliquer(donnees);
-      return ResultatAction<int>.reussite(nombre);
+      return ResultatAction<T>.reussite(donnee);
     } on _TitreIntrouvable {
       _signalerIntrouvable();
-      return const ResultatAction<int>.echec(
-        DescriptionErreur(NatureErreur.introuvable),
+      return ResultatAction<T>.echec(
+        const DescriptionErreur(NatureErreur.introuvable),
       );
     } catch (erreur, pile) {
-      return ResultatAction<int>.echec(DescriptionErreur.depuis(erreur, pile));
+      return ResultatAction<T>.echec(DescriptionErreur.depuis(erreur, pile));
     } finally {
       _estEnModificationSites = false;
       notifier();

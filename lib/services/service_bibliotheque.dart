@@ -1411,8 +1411,10 @@ class ServiceBibliotheque {
   /// alors, voir `_LectureTitre.titreExistant`).
   ///
   /// Site détecté (ticket #10) : si un type ne lit pas le titre et que
-  /// l'erreur peut venir du type ([essayerTypeSuivant]), le type suivant du
-  /// plan est essayé ; au plus trois types (requêtes bornées). Un échec
+  /// l'erreur peut venir du type ([peutEssayerTypeSuivant]), le type suivant du
+  /// plan est essayé ; au plus trois types (requêtes bornées), sans refaire
+  /// une remontée du chapitre vers le titre qui a déjà échoué
+  /// ([remonteeDejaEchouee]). Un échec
   /// final lève une [ErreurService] (cause : l'erreur du type détecté,
   /// `ajoutLienSeulPossible`) : aucun site n'a été ajouté. Pour un site déjà
   /// configuré ou reconnu par son domaine, l'`ErreurSource` est levée telle
@@ -1428,9 +1430,17 @@ class ServiceBibliotheque {
     String? urlResolue;
     var depuisChapitre = false;
     ErreurSource? premiereErreur;
+    // Type dont la remontée du chapitre vers le titre a échoué : les types
+    // qui font la même remontée (même page, même analyse) échoueraient
+    // pareil et sont sautés, pour ne pas redemander la page du chapitre
+    // (PLAYBOOK.md section 10).
+    TypeSource? typeEchecRemontee;
     final essayes = <TypeSource>[];
     for (var i = 0; i < plan.candidats.length; i++) {
       final source = plan.candidats[i];
+      if (remonteeDejaEchouee(typeEchecRemontee, source.typeSource)) {
+        continue;
+      }
       final SourceSite adaptateur;
       try {
         adaptateur = await _creerAdaptateur(source, titre: titre);
@@ -1446,14 +1456,22 @@ class ServiceBibliotheque {
         );
       }
       essayes.add(source.typeSource);
+      var pendantRemontee = false;
       try {
         if (urlResolue == null) {
+          pendantRemontee = true;
           final adresse = await _titreDepuisChapitre.recupererUrlTitre(
             url,
             type: source.typeSource,
             urlBase: source.urlBase,
             configurationSelecteurs: source.configurationSelecteurs,
+            // Seul un site déjà enregistré (configuré par le client) peut
+            // avoir son accueil pour page de titre (site d'un seul titre) :
+            // pour un site détecté ou reconnu par son domaine, pas encore
+            // enregistré, l'accueil d'un agrégateur serait pris à tort.
+            sourceConfiguree: source.id != null,
           );
+          pendantRemontee = false;
           urlResolue = adresse.urlTitre;
           depuisChapitre = adresse.depuisChapitre;
           if (depuisChapitre) {
@@ -1465,12 +1483,12 @@ class ServiceBibliotheque {
         }
         final fiche = await adaptateur.recupererFiche(urlResolue);
         final chapitres = await adaptateur.recupererChapitres(urlResolue);
-        if (i > 0) {
+        if (essayes.length > 1) {
           Journal.actuel.info(
             CategorieJournal.bibliotheque,
             'Site « ${Uri.tryParse(source.urlBase)?.host ?? '?'} » lu avec '
             'le type ${source.typeSource.name} (après '
-            '${essayes.take(i).map((type) => type.name).join(', ')})',
+            '${essayes.take(essayes.length - 1).map((type) => type.name).join(', ')})',
           );
         }
         return _LectureTitre(
@@ -1485,12 +1503,19 @@ class ServiceBibliotheque {
         final erreur = brute.avecContexte(typeDetecte: source.typeSource);
         if (!plan.estDetecte) throw erreur;
         premiereErreur ??= erreur;
-        final dernier = i == plan.candidats.length - 1;
-        if (dernier || !essayerTypeSuivant(erreur)) break;
+        if (pendantRemontee) typeEchecRemontee ??= source.typeSource;
+        if (!peutEssayerTypeSuivant(erreur)) break;
+        final suivant = plan.candidats
+            .skip(i + 1)
+            .map((candidat) => candidat.typeSource)
+            .where((type) => !remonteeDejaEchouee(typeEchecRemontee, type))
+            .firstOrNull;
+        if (suivant == null) break;
         Journal.actuel.info(
           CategorieJournal.bibliotheque,
-          'Titre illisible avec le type ${source.typeSource.name} : essai du '
-          'type ${plan.candidats[i + 1].typeSource.name}',
+          'Titre illisible avec le type ${source.typeSource.name}'
+          '${pendantRemontee ? ' (adresse du titre non retrouvée)' : ''} : '
+          'essai du type ${suivant.name}',
         );
       }
     }
@@ -1499,7 +1524,7 @@ class ServiceBibliotheque {
     throw ErreurService(
       "Ce site n'est pas encore configuré et ce titre n'a pas pu y être lu "
       '(type${essayes.length > 1 ? 's essayés' : ' reconnu'} : $noms) : '
-      '${erreur.message}. Aucun site n\'a été ajouté. Ajoutez-le dans '
+      "${erreur.message}. Aucun site n'a été ajouté. Ajoutez-le dans "
       '« Sources » en choisissant son type, puis réessayez.',
       cause: erreur,
       ajoutLienSeulPossible: true,
@@ -1517,11 +1542,35 @@ class ServiceBibliotheque {
   /// propre à un thème qui n'existe pas (404 d'une liste de chapitres
   /// Madara), est un signe de type mal détecté.
   @visibleForTesting
-  static bool essayerTypeSuivant(ErreurSource erreur) {
+  static bool peutEssayerTypeSuivant(ErreurSource erreur) {
     if (erreur.protectionAntiRobot) return false;
     final code = erreur.codeStatut;
     if (code == null) return erreur.octetsRecus != 0;
     return code != 429 && code < 500;
+  }
+
+  /// `true` si le [type] retrouverait l'adresse du titre depuis le chapitre
+  /// exactement comme [typeEchecRemontee], dont la remontée a déjà échoué :
+  /// il échouerait pareil, inutile de redemander la page. Fonction pure.
+  ///
+  /// MangaThemesia lit la page du chapitre avec la même analyse que Madara
+  /// (`TitreDepuisChapitre.recupererUrlTitre`) : après un échec de l'un des
+  /// deux, MangaThemesia échouerait pareil. Madara reste essayé après
+  /// MangaThemesia (il peut déduire l'adresse de sa seule forme, sans
+  /// requête) ; le générique a sa propre remontée (pages candidates) et
+  /// reste toujours essayé.
+  ///
+  /// LIMITE : suppose que `recupererUrlTitre` traite Madara et MangaThemesia
+  /// de la même façon quand une requête est nécessaire (vrai le 2026-12-02) ;
+  /// à revoir si leur remontée diverge.
+  @visibleForTesting
+  static bool remonteeDejaEchouee(
+    TypeSource? typeEchecRemontee,
+    TypeSource type,
+  ) {
+    return type == TypeSource.mangaThemesia &&
+        (typeEchecRemontee == TypeSource.madara ||
+            typeEchecRemontee == TypeSource.mangaThemesia);
   }
 
   /// Enregistre la source préparée [source] si elle ne l'est pas encore et
@@ -1601,17 +1650,26 @@ class ServiceBibliotheque {
   ) async {
     final idTitre = titre.id!;
     // LIMITE : deux écritures sans transaction commune (chaque dépôt ouvre
-    // la sienne) ; si le lien échoue, le site créé reste dans « Sources »
-    // sans titre, et le client peut le supprimer.
+    // la sienne) : si le lien ne peut pas être écrit, le site créé à
+    // l'instant est retiré (pas de site orphelin dans « Sources »).
+    Source? creee;
     try {
-      final idSource =
-          source.id ?? (await _depotSources.enregistrerSource(source)).id!;
-      await depot.ajouterSourceSecondaire(
-        idTitre,
-        idSource,
-        url,
-        lienSeul: true,
-      );
+      var idSource = source.id;
+      if (idSource == null) {
+        creee = await _depotSources.enregistrerSource(source);
+        idSource = creee.id!;
+      }
+      try {
+        await depot.ajouterSourceSecondaire(
+          idTitre,
+          idSource,
+          url,
+          lienSeul: true,
+        );
+      } catch (_) {
+        if (creee != null) await _supprimerSourceCreeeSansErreur(creee);
+        rethrow;
+      }
     } on ErreurBaseDeDonnees catch (erreur) {
       throw ErreurService(erreur.message, cause: erreur);
     }

@@ -13,7 +13,9 @@ import 'package:bibliotheque_perso/donnees/depot_titres.dart';
 import 'package:bibliotheque_perso/donnees/depot_titres_sources.dart';
 import 'package:bibliotheque_perso/modeles/chapitre.dart';
 import 'package:bibliotheque_perso/modeles/contenu_chapitre.dart';
+import 'package:bibliotheque_perso/modeles/erreur_base_de_donnees.dart';
 import 'package:bibliotheque_perso/modeles/fiche_titre.dart';
+import 'package:bibliotheque_perso/modeles/lien_titre_source.dart';
 import 'package:bibliotheque_perso/modeles/source.dart';
 import 'package:bibliotheque_perso/modeles/titre.dart';
 import 'package:bibliotheque_perso/services/erreur_service.dart';
@@ -83,6 +85,37 @@ class _FabriqueSimulee extends FabriqueSources {
   }
 }
 
+/// Dépôt des liens dont l'ajout d'un site secondaire peut être mis en panne
+/// (écriture refusée par la base).
+class _DepotLiensPilotable extends DepotTitresSources {
+  _DepotLiensPilotable(super.baseDeDonnees);
+
+  /// Si `true`, [ajouterSourceSecondaire] lève une [ErreurBaseDeDonnees].
+  bool enPanne = false;
+
+  @override
+  Future<LienTitreSource> ajouterSourceSecondaire(
+    int idTitre,
+    int idSource,
+    String urlTitre, {
+    DateTime? dateAjout,
+    bool lienSeul = false,
+    DatabaseExecutor? executeur,
+  }) async {
+    if (enPanne) {
+      throw const ErreurBaseDeDonnees('Écriture du lien impossible.');
+    }
+    return super.ajouterSourceSecondaire(
+      idTitre,
+      idSource,
+      urlTitre,
+      dateAjout: dateAjout,
+      lienSeul: lienSeul,
+      executeur: executeur,
+    );
+  }
+}
+
 const String _hoteAuto = 'auto.test';
 const String _urlTitreAuto = 'https://$_hoteAuto/manga/mon-titre/';
 const String _urlChapitreAuto =
@@ -120,7 +153,7 @@ String _cle(Uri uri) {
 void main() {
   late Database base;
   late DepotSources depotSources;
-  late DepotTitresSources depotLiens;
+  late _DepotLiensPilotable depotLiens;
   late ServiceBibliotheque service;
   late Map<String, _SiteSimule> sites;
   late Map<String, http.Response> pages;
@@ -132,7 +165,7 @@ void main() {
   setUp(() async {
     base = await ouvrirBaseDeTest();
     depotSources = DepotSources(base);
-    depotLiens = DepotTitresSources(base);
+    depotLiens = _DepotLiensPilotable(base);
     pages = <String, http.Response>{};
     requetes = <String>[];
     sites = <String, _SiteSimule>{};
@@ -407,6 +440,69 @@ void main() {
       expect(await sourcesAuto(), isEmpty);
       expect(await depotLiens.chargerLiensTitre(titre.id!), hasLength(1));
     });
+
+    test("un lien seul dont l'écriture échoue ne laisse pas le site créé "
+        'dans les sources', () async {
+      site(
+        'mangadex.org',
+        TypeSource.mangaDex,
+      ).fiches[_urlMangaDex] = FicheTitre(
+        titre: Titre(urlTitre: _urlMangaDex, nom: 'Titre'),
+      );
+      final titre = (await service.ajouterTitreDepuisUrl(_urlMangaDex)).titre;
+      depotLiens.enPanne = true;
+
+      final erreur = await erreurDe(
+        () => service.ajouterSiteAuTitre(
+          titre.id!,
+          _urlTitreAuto,
+          lienSeul: true,
+        ),
+      );
+
+      expect(
+        erreur,
+        isA<ErreurService>().having(
+          (e) => e.cause,
+          'cause',
+          isA<ErreurBaseDeDonnees>(),
+        ),
+      );
+      expect(await sourcesAuto(), isEmpty);
+      expect(await depotLiens.chargerLiensTitre(titre.id!), hasLength(1));
+      // Aucune requête : un lien seul ne lit pas le site.
+      expect(requetes, isEmpty);
+    });
+
+    test('un lien seul vers un site déjà configuré garde ce site si '
+        "l'écriture du lien échoue", () async {
+      site(
+        'mangadex.org',
+        TypeSource.mangaDex,
+      ).fiches[_urlMangaDex] = FicheTitre(
+        titre: Titre(urlTitre: _urlMangaDex, nom: 'Titre'),
+      );
+      final titre = (await service.ajouterTitreDepuisUrl(_urlMangaDex)).titre;
+      final configure = await depotSources.enregistrerSource(
+        const Source(
+          nom: 'Auto',
+          urlBase: 'https://$_hoteAuto',
+          typeSource: TypeSource.generique,
+        ),
+      );
+      depotLiens.enPanne = true;
+
+      final erreur = await erreurDe(
+        () => service.ajouterSiteAuTitre(
+          titre.id!,
+          _urlTitreAuto,
+          lienSeul: true,
+        ),
+      );
+
+      expect(erreur, isA<ErreurService>());
+      expect((await sourcesAuto()).single.id, configure.id);
+    });
   });
 
   group("titre depuis l'adresse d'un chapitre (ticket #9)", () {
@@ -539,6 +635,101 @@ void main() {
       expect(site(_hoteAuto, TypeSource.madara).appels, isEmpty);
     });
 
+    test("si Madara ne retrouve pas le titre depuis la page du chapitre, "
+        "MangaThemesia ne redemande pas cette page et le générique est "
+        'essayé', () async {
+      // Adresse hors préfixe de fiche : Madara doit lire la page du chapitre.
+      const urlChapitre = 'https://$_hoteAuto/mon-titre-chapitre-3/';
+      pages['https://$_hoteAuto'] = _pageHtml(_accueilIndiceFaible);
+      // Page de lecture sans aucun lien sûr vers la fiche du titre.
+      pages[_cle(Uri.parse(urlChapitre))] = _pageHtml(
+        '<html><body><div class="reading-content">'
+        '<img src="/images/page-1.jpg"></div></body></html>',
+      );
+
+      final erreur = await erreurDe(
+        () => service.ajouterTitreDepuisUrl(urlChapitre),
+      );
+
+      expect(erreur, isA<ErreurService>());
+      final message = (erreur! as ErreurService).message;
+      expect(message, contains('WordPress Madara, générique'));
+      expect(message, isNot(contains('MangaThemesia')));
+      final requetesChapitre = requetes
+          .where((url) => _cle(Uri.parse(url)) == _cle(Uri.parse(urlChapitre)))
+          .length;
+      // Une lecture pour Madara (MangaThemesia sauté), une pour la remontée
+      // propre au générique ; avant la correction : trois.
+      expect(requetesChapitre, 2);
+      expect(site(_hoteAuto, TypeSource.mangaThemesia).appels, isEmpty);
+      expect(await sourcesAuto(), isEmpty);
+    });
+
+    // Ruri Dragon (pages enregistrées) : site d'un seul titre dont la page
+    // du titre est l'accueil, comme celui d'un agrégateur.
+    const hoteRuri = 'ruri-dragon.online';
+    const urlChapitreRuri = 'https://$hoteRuri/comic/ruri-dragon-chapter-1/';
+    const urlAccueilRuri = 'https://$hoteRuri/';
+
+    void servirRuri() {
+      pages[_cle(Uri.parse(urlChapitreRuri))] = _pageHtml(
+        lireExemple('exemples_html/generique_ruri_chapitre.html'),
+      );
+      pages[_cle(Uri.parse(urlAccueilRuri))] = _pageHtml(
+        lireExemple('exemples_html/generique_ruri_accueil.html'),
+      );
+      site(hoteRuri, TypeSource.generique)
+        ..fiches[urlAccueilRuri] = FicheTitre(
+          titre: Titre(urlTitre: urlAccueilRuri, nom: 'Ruri Dragon'),
+        )
+        ..chapitres[urlAccueilRuri] = <Chapitre>[_chapitre(urlChapitreRuri, 1)];
+    }
+
+    test("un site générique configuré dont la page du titre est l'accueil "
+        "accepte l'ajout par l'adresse d'un chapitre", () async {
+      servirRuri();
+      final configure = await depotSources.enregistrerSource(
+        const Source(
+          nom: 'Ruri Dragon',
+          urlBase: 'https://$hoteRuri',
+          typeSource: TypeSource.generique,
+        ),
+      );
+
+      final resultat = await service.ajouterTitreDepuisUrl(urlChapitreRuri);
+
+      expect(resultat.urlTitreRetrouvee, urlAccueilRuri);
+      expect(resultat.titre.urlTitre, urlAccueilRuri);
+      expect(resultat.titre.idSource, configure.id);
+      expect(resultat.siteAjoute, isNull);
+    });
+
+    test("le même site non configuré est refusé : l'accueil n'est pas pris "
+        "pour la page du titre et aucun site n'est enregistré", () async {
+      servirRuri();
+
+      final erreur = await erreurDe(
+        () => service.ajouterTitreDepuisUrl(urlChapitreRuri),
+      );
+
+      expect(
+        erreur,
+        isA<ErreurService>().having(
+          (e) => e.ajoutLienSeulPossible,
+          'lien seul',
+          isTrue,
+        ),
+      );
+      expect(
+        (await depotSources.chargerSources()).where(
+          (source) => Uri.parse(source.urlBase).host == hoteRuri,
+        ),
+        isEmpty,
+      );
+      expect(await service.chargerTitres(), isEmpty);
+      expect(site(hoteRuri, TypeSource.generique).appels, isEmpty);
+    });
+
     test("ajouter à un titre un site par l'adresse d'un chapitre enregistre "
         "l'adresse du titre", () async {
       site(
@@ -586,10 +777,22 @@ void main() {
       );
     });
 
+    test("après l'échec de la remontée Madara ou MangaThemesia, seul "
+        'MangaThemesia est sauté', () {
+      bool saute(TypeSource? echec, TypeSource type) =>
+          ServiceBibliotheque.remonteeDejaEchouee(echec, type);
+      expect(saute(TypeSource.madara, TypeSource.mangaThemesia), isTrue);
+      expect(saute(TypeSource.mangaThemesia, TypeSource.mangaThemesia), isTrue);
+      expect(saute(TypeSource.mangaThemesia, TypeSource.madara), isFalse);
+      expect(saute(TypeSource.madara, TypeSource.generique), isFalse);
+      expect(saute(TypeSource.generique, TypeSource.mangaThemesia), isFalse);
+      expect(saute(null, TypeSource.mangaThemesia), isFalse);
+    });
+
     test("seule une erreur qui peut venir du type fait essayer le type "
         'suivant', () {
       bool essayer(ErreurSource erreur) =>
-          ServiceBibliotheque.essayerTypeSuivant(erreur);
+          ServiceBibliotheque.peutEssayerTypeSuivant(erreur);
       expect(essayer(const ErreurSource('u', 'incomprise')), isTrue);
       expect(
         essayer(const ErreurSource('u', 'introuvable', codeStatut: 404)),

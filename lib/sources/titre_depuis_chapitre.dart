@@ -111,6 +111,13 @@ class TitreDepuisChapitre {
     caseSensitive: false,
   );
 
+  /// Nombre entier positif (paramètre `title_no` du lecteur WEBTOON).
+  static final RegExp _motifNombre = RegExp(r'^\d+$');
+
+  /// Fin commune des messages « aucun lien sûr vers la page du titre ».
+  static const String _conseilAdresseTitre =
+      "Collez l'adresse de la page du titre";
+
   /// Texte (ou `title`, `aria-label`) d'un lien vers la page du titre depuis
   /// un chapitre : « All chapters », « Tous les chapitres », « Manga
   /// details and chapter list » (mgeko.cc), « Back to manga »…
@@ -276,7 +283,10 @@ class TitreDepuisChapitre {
   /// [urlChapitre]), ou `null` si aucun lien sûr n'y figure.
   ///
   /// Ordre, du plus sûr au moins sûr ; seuls les liens du même site, autres
-  /// que la page elle-même, sont retenus :
+  /// que la page elle-même, l'accueil et les catalogues (`/manga/`,
+  /// `/feed/`), sont retenus ; pour le fil d'Ariane (étapes 2 et 4), une
+  /// adresse sous un préfixe de fiche doit avoir la forme `/<préfixe>/<nom>/`
+  /// et un chapitre sous un préfixe connu exige au moins deux segments :
   /// 1. `.allc a` : « All chapters are in `<titre>` » de MangaThemesia ;
   /// 2. fil d'Ariane dont l'adresse est le début de celle du chapitre
   ///    (Madara range ses chapitres sous la fiche) — le plus long gagne ;
@@ -308,10 +318,26 @@ class TitreDepuisChapitre {
       if ((adresse.scheme != 'http' && adresse.scheme != 'https') ||
           _hote(adresse) != _hote(chapitre) ||
           _cleAdresse(adresse) == cleChapitre ||
-          _segments(adresse).isEmpty) {
+          _segments(adresse).isEmpty ||
+          _estPageCatalogue(adresse)) {
         return null;
       }
       return adresse;
+    }
+
+    // Fil d'Ariane (étapes 2 et 4) : sous un préfixe de fiche connu
+    // (`/manga/…`), seule une adresse `/<préfixe>/<nom>/` peut être une
+    // fiche ; un chapitre rangé sous un préfixe connu exige aussi au moins
+    // deux segments (sinon le lien mène à un catalogue du site).
+    final chapitreSousPrefixe = prefixesFicheWordPress.contains(
+      _segments(chapitre).firstOrNull?.toLowerCase(),
+    );
+    bool assezPrecise(Uri adresse) {
+      final segments = _segments(adresse);
+      if (prefixesFicheWordPress.contains(segments.first.toLowerCase())) {
+        return _estSousPrefixeFiche(segments);
+      }
+      return !chapitreSousPrefixe || segments.length >= 2;
     }
 
     // 1. MangaThemesia : bloc `.allc` sous le nom du chapitre (« All
@@ -338,7 +364,7 @@ class TitreDepuisChapitre {
     Uri? parent;
     for (final lien in ariane) {
       final adresse = resoudre(lien.attributes['href']);
-      if (adresse == null) {
+      if (adresse == null || !assezPrecise(adresse)) {
         continue;
       }
       final chemin = _cheminAvecBarre(adresse);
@@ -379,7 +405,7 @@ class TitreDepuisChapitre {
         continue;
       }
       final adresse = resoudre(lien.attributes['href']);
-      if (adresse != null) {
+      if (adresse != null && assezPrecise(adresse)) {
         return adresse.toString();
       }
     }
@@ -446,7 +472,13 @@ class TitreDepuisChapitre {
   ///     puis au plus `nombreMaxCandidatsPageListe` pages candidates, chacune
   ///     gardée seulement si elle liste ce chapitre) ; [urlBase] et
   ///     [configurationSelecteurs] sont ceux de la `Source` (adresse racine
-  ///     du chapitre si [urlBase] est absent).
+  ///     du chapitre si [urlBase] est absent). Si la page retrouvée est la
+  ///     racine du site et que [sourceConfiguree] est `false` (site ajouté
+  ///     automatiquement, ticket #10), une [ErreurSource] est levée :
+  ///     l'accueil d'un agrégateur n'est pas la page d'un titre.
+  ///
+  /// [sourceConfiguree] : `true` si la `Source` vient des réglages du client
+  /// (et non d'un ajout automatique). Par prudence, `false` par défaut.
   ///
   /// Lève une [ErreurSource] (avec `typeDetecte`) si l'adresse est invalide,
   /// si une requête échoue (anti-robot compris), ou si l'adresse est celle
@@ -459,6 +491,7 @@ class TitreDepuisChapitre {
     required TypeSource type,
     String? urlBase,
     String? configurationSelecteurs,
+    bool sourceConfiguree = false,
   }) {
     return JournalSources.operation(
       'Titre depuis chapitre',
@@ -555,8 +588,29 @@ class TitreDepuisChapitre {
               urlBase: urlBase ?? OutilsWordPress.racineSite(uri),
               configuration: configuration,
             );
+            // LIMITE : la page du titre est demandée ici (vérification de la
+            // remontée) puis une seconde fois par l'appelant
+            // (`recupererFiche(urlTitre)`). L'éviter demande de transmettre
+            // la fiche lue à `lib/services/` (hors du scope des sources).
             final fiche = await source.recupererFiche(urlDonnee);
-            return retrouvee(fiche.titre.urlTitre);
+            final urlTitre = fiche.titre.urlTitre;
+            final adresseTitre = Uri.tryParse(urlTitre);
+            if (!sourceConfiguree &&
+                adresseTitre != null &&
+                _estRacine(adresseTitre)) {
+              // Site ajouté automatiquement : l'accueil d'un agrégateur liste
+              // aussi ce chapitre (« derniers chapitres ») et passerait la
+              // vérification. Seul un site configuré par le client (site
+              // d'un seul titre, comme ruri-dragon.online) peut avoir sa
+              // fiche à la racine.
+              throw ErreurSource(
+                urlDonnee,
+                "Adresse d'un chapitre : la page trouvée est l'accueil du "
+                'site, pas la page du titre (site non configuré). '
+                '$_conseilAdresseTitre',
+              );
+            }
+            return retrouvee(urlTitre);
           case TypeSource.madara:
           case TypeSource.mangaThemesia:
             // User-Agent par défaut de ClientHttpPoli (honnête) ; une page
@@ -577,7 +631,7 @@ class TitreDepuisChapitre {
                   urlDonnee,
                   "Adresse d'un chapitre : aucun lien sûr vers la page du "
                   "titre dans cette page (ni « tous les chapitres », ni fil "
-                  "d'Ariane). Collez l'adresse de la page du titre",
+                  "d'Ariane). $_conseilAdresseTitre",
                 );
               }
               return retrouvee(urlTitre);
@@ -623,6 +677,23 @@ class TitreDepuisChapitre {
       prefixesFicheWordPress.contains(segments[0].toLowerCase()) &&
       !_segmentsTechniques.contains(segments[1].toLowerCase());
 
+  /// `true` si [uri] n'a qu'un segment de chemin et que c'est un préfixe de
+  /// fiche (`/manga/`, catalogue du site) ou un segment technique (`/feed/`) :
+  /// jamais la page d'un titre.
+  static bool _estPageCatalogue(Uri uri) {
+    final segments = _segments(uri);
+    if (segments.length != 1) {
+      return false;
+    }
+    final segment = segments.single.toLowerCase();
+    return prefixesFicheWordPress.contains(segment) ||
+        _segmentsTechniques.contains(segment);
+  }
+
+  /// `true` si [uri] est la racine du site (chemin vide ou « / », sans
+  /// paramètres) : la page d'accueil.
+  static bool _estRacine(Uri uri) => _segments(uri).isEmpty && !uri.hasQuery;
+
   /// Adresse de la liste d'un titre WEBTOON pour une adresse de lecteur
   /// `https://www.webtoons.com/<langue>/<genre>/<nom>/<épisode>/viewer`
   /// (paramètres `title_no` et `episode_no`), ou `null` si [uri] n'a pas
@@ -635,7 +706,7 @@ class TitreDepuisChapitre {
     final numero = uri.queryParameters['title_no'] ?? '';
     if (segments.length != 5 ||
         segments[4] != 'viewer' ||
-        !RegExp(r'^\d+$').hasMatch(numero)) {
+        !_motifNombre.hasMatch(numero)) {
       return null;
     }
     final candidat = Uri(

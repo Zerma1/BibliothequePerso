@@ -457,6 +457,26 @@ class FauxServiceBibliotheque implements ServiceBibliotheque {
   /// (adresse d'un site secondaire).
   int? idTitreDejaPresent;
 
+  /// Si définie, [ajouterTitreDepuisUrl] et [ajouterSiteAuTitre] la
+  /// renvoient comme adresse du titre retrouvée depuis un chapitre
+  /// (ticket #9).
+  String? urlTitreRetrouvee;
+
+  /// Si défini, [ajouterTitreDepuisUrl] et [ajouterSiteAuTitre] (hors lien
+  /// seul) l'enregistrent dans [sources] et le renvoient comme site ajouté
+  /// automatiquement (ticket #10).
+  Source? siteAjouteAutomatiquement;
+
+  /// Enregistre [siteAjouteAutomatiquement] dans [sources] (une fois) et le
+  /// renvoie.
+  Source? _enregistrerSiteAjoute() {
+    final site = siteAjouteAutomatiquement;
+    if (site != null && !sources.any((s) => s.id == site.id)) {
+      sources.add(site);
+    }
+    return site;
+  }
+
   /// Journal des appels aux méthodes des sites (« ajouter:1:url »…).
   final List<String> journalSites = <String>[];
 
@@ -551,7 +571,12 @@ class FauxServiceBibliotheque implements ServiceBibliotheque {
         chapitre.copierAvec(idTitre: idTitre, idSource: source.id),
     ];
     (chapitresParTitre[idTitre] ??= <Chapitre>[]).addAll(ajoutes);
-    return ResultatAjoutTitre(titre, ajoutes.length);
+    return ResultatAjoutTitre(
+      titre,
+      ajoutes.length,
+      urlTitreRetrouvee: urlTitreRetrouvee,
+      siteAjoute: _enregistrerSiteAjoute(),
+    );
   }
 
   @override
@@ -772,13 +797,21 @@ class FauxServiceBibliotheque implements ServiceBibliotheque {
         _titreParId(dejaPresent)!,
         0,
         estDejaPresent: true,
+        // Comme le service : l'adresse retrouvée est rendue aussi pour un
+        // titre déjà présent.
+        urlTitreRetrouvee: urlTitreRetrouvee,
       );
     }
     final titre = ajouterTitreDeTest(
       'Titre ajouté ${titres.length + 1}',
       idsListes: idsListes.toSet(),
     );
-    return ResultatAjoutTitre(titre, nombreNouveaux);
+    return ResultatAjoutTitre(
+      titre,
+      nombreNouveaux,
+      urlTitreRetrouvee: urlTitreRetrouvee,
+      siteAjoute: _enregistrerSiteAjoute(),
+    );
   }
 
   @override

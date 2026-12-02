@@ -218,6 +218,24 @@ abstract final class Textes {
   /// Exemple d'adresse de titre.
   static const String aideUrlTitre = 'Exemple : https://mangadex.org/title/…';
 
+  /// Précision sous le champ d'adresse d'un titre (tickets #9 et #10).
+  static const String precisionUrlTitre =
+      "La page du titre ou celle d'un de ses chapitres. Un site pas encore "
+      'configuré dans « Sources » est ajouté automatiquement.';
+
+  /// Titre de la fenêtre de confirmation d'un ajout accompagné de
+  /// précisions (adresse retrouvée, site ajouté automatiquement).
+  static const String ajoutTermine = 'Ajout terminé';
+
+  /// Précision : le client a collé l'adresse d'un chapitre (ticket #9).
+  static String titreRetrouveDepuisChapitre(String urlTitre) =>
+      "Adresse d'un chapitre : le titre a été retrouvé à l'adresse $urlTitre.";
+
+  /// Précision : le site n'était pas configuré et a été ajouté (ticket #10).
+  static String siteAjouteAutomatiquement(String nom, String type) =>
+      'Le site « $nom » a été ajouté automatiquement (type $type). '
+      'Vous pouvez le régler dans « Sources ».';
+
   /// Intitulé des cases à cocher des listes.
   static const String rangerDans = 'Ranger dans :';
 
@@ -245,8 +263,8 @@ abstract final class Textes {
   /// Aucun site configuré.
   static const String sourcesVide =
       'Aucun site configuré.\n'
-      'Ajoutez un site à partir de son adresse. MangaDex est ajouté '
-      'automatiquement quand vous ajoutez l\'un de ses titres.';
+      'Ajoutez un site à partir de son adresse. Un site est aussi ajouté '
+      "automatiquement quand vous ajoutez l'un de ses titres.";
 
   /// Langue par défaut absente.
   static const String langueNonPrecisee = 'langue non précisée';
@@ -1711,9 +1729,9 @@ abstract final class Textes {
 
   /// Explication du dialogue d'ajout d'un site.
   static String explicationAjoutSite(String nomTitre) =>
-      "Collez l'adresse de « $nomTitre » sur un autre site (la page du "
-      "titre, pas celle d'un chapitre). Le site doit être configuré dans "
-      "« Sources », sauf MangaDex et Scan-Manga, reconnus automatiquement.";
+      "Collez l'adresse de « $nomTitre » sur un autre site : la page du "
+      "titre ou celle d'un de ses chapitres. Un site pas encore configuré "
+      'dans « Sources » est ajouté automatiquement.';
 
   /// Champ de l'adresse du titre sur l'autre site.
   static const String champUrlAutreSite = 'Adresse du titre sur l\'autre site';

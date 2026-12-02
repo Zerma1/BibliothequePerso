@@ -326,6 +326,10 @@ l'exécution de l'étiquette (ou lancer le workflow à la main) après tout ajou
   `D:\dev\pub-cache\hosted\pub.dev\cnativeapi-0.6.2` sous le nom `cnativeapi_sans_hook`
   (sans son dossier `hook/`), recopier `pubspec.lock`, puis `flutter pub get`. Toujours vérifier
   que `paquets/` existe avant de lancer les tests.
+- **Variante 3 (2026-12-02, developpeur-sources)** : `flutter test test/sources` dans un
+  nouveau paquet temporaire → « No file or variants found for asset: assets/logo/logo.ico.
+  Error: Failed to build asset bundle ». Raison : la recette ne copiait pas `assets/`, que
+  `pubspec.yaml` déclare. Solution : copier aussi `assets/` dans le paquet temporaire.
 - **Statut** : contourné.
 
 ### E18 — Copilot CLI : actions refusées (dossier hors projet, écriture GitHub)

@@ -10,6 +10,7 @@ import '../modeles/liste_lecture.dart';
 import '../modeles/titre.dart';
 import '../widgets/bouton_recherche_mises_a_jour.dart';
 import '../widgets/carte_titre.dart';
+import '../widgets/confirmation_ajout.dart';
 import '../widgets/constantes_interface.dart';
 import '../widgets/dialogue_ajout_titre.dart';
 import '../widgets/dialogues_listes.dart';
@@ -89,7 +90,10 @@ class _EtatEcranBibliotheque extends State<EcranBibliotheque> {
   Future<void> _ajouterTitre() async {
     final issue = await afficherDialogueAjoutTitre(context);
     if (issue == null || !mounted) return;
-    afficherMessage(context, issue.message);
+    // Message temporaire, ou fenêtre si l'ajout a des précisions (adresse
+    // d'un chapitre, site ajouté) : fermée avant d'ouvrir la fiche.
+    await afficherConfirmationAjout(context, issue.confirmation);
+    if (!mounted) return;
     final idTitre = issue.idTitreAOuvrir;
     if (idTitre != null) await _ouvrirFiche(idTitre);
   }

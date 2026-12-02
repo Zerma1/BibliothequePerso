@@ -347,6 +347,57 @@ void main() {
       );
     });
 
+    test("fil d'Ariane sans lien vers la fiche donne null", () {
+      // « Accueil > Manga (/manga/) > Chapitre 3 » : /manga/ est le début
+      // du chemin du chapitre, mais c'est le catalogue du site.
+      expect(
+        TitreDepuisChapitre.urlTitreDepuisHtml(
+          '<html><body><h1>Nom Chapitre 3</h1>'
+          '<ol class="breadcrumb"><li><a href="/">Accueil</a></li>'
+          '<li><a href="/manga/">Manga</a></li>'
+          '<li><a href="/manga/nom/chapitre-3/">Chapitre 3</a></li></ol>'
+          '</body></html>',
+          Uri.parse('https://site.exemple/manga/nom/chapitre-3/'),
+        ),
+        isNull,
+      );
+      // Pagination du catalogue (/manga/page/2/) : pas une fiche non plus.
+      expect(
+        TitreDepuisChapitre.urlTitreDepuisHtml(
+          '<html><body><ol class="breadcrumb">'
+          '<li><a href="/manga/page/2/">Manga</a></li></ol></body></html>',
+          Uri.parse('https://site.exemple/manga/page/2/chapitre-3/'),
+        ),
+        isNull,
+      );
+    });
+
+    test('<title> générique : un catalogue du fil d\'Ariane donne null', () {
+      // Le texte « Manga » figure dans le <title> « Manga - Chapitre 3 »,
+      // mais le lien mène au catalogue /manga/ ou à la rubrique /series/.
+      expect(
+        TitreDepuisChapitre.urlTitreDepuisHtml(
+          '<html><head><title>Manga - Chapitre 3 - Site</title></head><body>'
+          '<nav aria-label="breadcrumb"><a href="/">Accueil</a>'
+          '<a href="/manga/">Manga</a><a href="/series">Chapitre</a></nav>'
+          '</body></html>',
+          Uri.parse('https://site.exemple/lire/chapitre-3/'),
+        ),
+        isNull,
+      );
+      // Chapitre rangé sous un préfixe connu : un lien à un seul segment
+      // (rubrique) n'est pas retenu.
+      expect(
+        TitreDepuisChapitre.urlTitreDepuisHtml(
+          '<html><head><title>Nouveautés - Chapitre 3</title></head><body>'
+          '<nav aria-label="breadcrumb">'
+          '<a href="/nouveautes/">Nouveautés</a></nav></body></html>',
+          Uri.parse('https://site.exemple/manga/nom/chapitre-3/'),
+        ),
+        isNull,
+      );
+    });
+
     test('MangaDex : relation « manga » de la réponse réelle', () {
       expect(
         TitreDepuisChapitre.urlTitreDepuisJsonMangaDex(
@@ -498,26 +549,52 @@ void main() {
       },
     );
 
-    test('générique : chapitre de Ruri Dragon → accueil du site', () async {
-      const urlChapitre =
-          'https://ruri-dragon.online/comic/ruri-dragon-chapter-1/';
-      final outil = creer((r) async {
-        final url = r.url.toString();
-        if (url == urlChapitre) {
-          return reponseHtml(htmlChapitreRuri);
-        }
-        if (url == 'https://ruri-dragon.online/') {
-          return reponseHtml(htmlAccueilRuri);
-        }
-        return reponseHtml('introuvable', statut: 404);
-      });
+    const urlChapitreRuri =
+        'https://ruri-dragon.online/comic/ruri-dragon-chapter-1/';
+    Future<http.Response> pagesRuri(http.Request r) async {
+      final url = r.url.toString();
+      if (url == urlChapitreRuri) {
+        return reponseHtml(htmlChapitreRuri);
+      }
+      if (url == 'https://ruri-dragon.online/') {
+        return reponseHtml(htmlAccueilRuri);
+      }
+      return reponseHtml('introuvable', statut: 404);
+    }
+
+    test('générique configuré : chapitre de Ruri Dragon → accueil du '
+        'site', () async {
+      final outil = creer(pagesRuri);
       final resultat = await outil.recupererUrlTitre(
-        urlChapitre,
+        urlChapitreRuri,
         type: TypeSource.generique,
         urlBase: 'https://ruri-dragon.online',
+        sourceConfiguree: true,
       );
       expect(resultat.urlTitre, 'https://ruri-dragon.online/');
       expect(resultat.depuisChapitre, isTrue);
+    });
+
+    test("accueil d'agrégateur refusé en ajout automatique", () async {
+      // Mêmes pages que Ruri Dragon, mais site non configuré : l'accueil
+      // qui liste le chapitre ne peut pas être pris pour la page du titre.
+      final outil = creer(pagesRuri);
+      await expectLater(
+        outil.recupererUrlTitre(
+          urlChapitreRuri,
+          type: TypeSource.generique,
+          urlBase: 'https://ruri-dragon.online',
+        ),
+        throwsA(
+          isA<ErreurSource>()
+              .having(
+                (e) => e.message,
+                'message',
+                contains("Collez l'adresse de la page du titre"),
+              )
+              .having((e) => e.typeDetecte, 'type', TypeSource.generique),
+        ),
+      );
     });
 
     test('générique : adresse sans numéro de chapitre → inchangée, aucune '
