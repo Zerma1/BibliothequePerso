@@ -6,6 +6,23 @@
 > restent telles quelles ; la prochaine version de test est la **0.2.0-test** (règle du client :
 > chaque version de test a son propre numéro `X.Y.Z-test`, Z+1 à chaque nouvelle itération).
 
+## 0.5.0-test — version de test, Windows, Android et Linux (2026-12-02)
+
+Contient la 0.4.1 (publiée sur `main` le 2026-12-02), plus :
+- **Progression de lecture à l'export et à l'import** (ticket GitHub #2) : case « Inclure la
+  progression de lecture » à l'export, « Reprendre la progression de lecture » à l'import
+  (chapitres marqués lus jusqu'au dernier lu du fichier, seulement si l'appareil est en retard ;
+  en attente pour un titre sans chapitres). Migration 16 (`progressions_importees`). Fichier
+  d'export toujours au format 5, lisible par la 0.4.1.
+- **Tickets** : modèles d'issue `.github/ISSUE_TEMPLATE/` (étiquettes `bug`, `enhancement`,
+  `question`, types Bug/Feature) choisis par `template=` dans le lien de création.
+- **Notes de mise à jour** : Paramètres → À propos → « Notes de mise à jour »
+  (`assets/notes_de_version.md`) ; bandeau « Voir les nouveautés » une fois après une mise à jour.
+- **Compilation GitHub réparée** : Windows (STL1011, E14) et Android (`file_picker`, E15) ;
+  première version livrée aussi pour **Android et Linux** (feu vert du client).
+- Corrigé : erreur « multiple heroes » en mode débogage à l'ouverture d'un écran depuis l'accueil.
+- Pas encore visible : lecture des livres CBZ, PDF, EPUB importés.
+
 ## 0.4.1-test — version de test, Windows (2026-11-28)
 
 Première version de test de la 0.4 (demandée par le client avec ce qui est prêt). Contient la

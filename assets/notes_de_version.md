@@ -1,3 +1,11 @@
+## 0.5.0 (2026-12-02)
+
+- **Progression de lecture dans l'export** : cochez « Inclure la progression de lecture » pour garder le dernier chapitre lu de chaque titre dans le fichier exporté.
+- **Reprise de la progression à l'import** : les chapitres sont marqués lus jusqu'au dernier chapitre lu du fichier, seulement si vous êtes moins avancé sur cet appareil. Pour un titre qui n'a pas encore ses chapitres, la progression est appliquée dès leur arrivée.
+- **Tickets classés automatiquement** : un bug, une suggestion ou une question reçoit tout seul la bonne étiquette sur GitHub.
+- **Notes de mise à jour** dans Paramètres, À propos ; après une mise à jour, un bandeau propose une fois de voir les nouveautés.
+- **Android et Linux** : l'application est maintenant aussi proposée pour ces deux systèmes.
+
 ## 0.4.1 (2026-12-02)
 
 - **Mes tickets** (Paramètres, Aide et retours) : signalez un bug, proposez une suggestion ou posez une question depuis l'application, puis suivez son état et les réponses sans quitter l'application.
