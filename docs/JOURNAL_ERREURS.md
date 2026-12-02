@@ -387,4 +387,4 @@ l'exécution de l'étiquette (ou lancer le workflow à la main) après tout ajou
   job sur `v0.5.0-test` reprendrait l'ancien workflow de cette étiquette).
 - **Prévention** : ne jamais envoyer un `.zip` avec `archive: false` s'il est retéléchargé par
   download-artifact ; après chaque étiquette, vérifier que la release existe avec ses 5 fichiers.
-- **Statut** : résolu (à confirmer sur l'exécution de `v0.5.1-test`).
+- **Statut** : résolu (exécution 46864568642 de `v0.5.1-test` : 6 jobs verts, release créée avec ses 5 fichiers).
