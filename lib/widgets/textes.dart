@@ -1029,6 +1029,33 @@ abstract final class Textes {
   /// Libellé du chemin du fichier Markdown.
   static const String fichierMarkdown = 'Fichier Markdown (lisible) :';
 
+  /// Titre de la boîte affichée après un export sous Android (ticket #17) :
+  /// les fichiers restent à envoyer vers un emplacement visible.
+  static const String exportPret = 'Export prêt';
+
+  /// Explication de la boîte « Export prêt » (Android).
+  static const String explicationEnvoiExport =
+      "Les fichiers sont dans le dossier privé de l'application. Choisissez "
+      "où enregistrer une copie de chacun (Téléchargements, Drive…) : le "
+      "fichier JSON sert à réimporter vos titres, le fichier Markdown se lit "
+      'facilement.';
+
+  /// Bouton qui ouvre la fenêtre « Enregistrer sous » du système.
+  static const String enregistrerSous = 'Enregistrer sous…';
+
+  /// Titre de la fenêtre « Enregistrer sous » (ordinateur seulement).
+  static const String titreEnvoiExport = "Enregistrer l'export";
+
+  /// Copie d'un fichier d'export enregistrée à l'emplacement choisi.
+  static const String copieEnregistree = 'Copie enregistrée.';
+
+  /// Fenêtre « Enregistrer sous » fermée sans choisir d'emplacement.
+  static const String envoiAnnule = "Annulé : rien n'a été enregistré.";
+
+  /// La copie n'a pas pu être écrite à l'emplacement choisi.
+  static const String envoiImpossible =
+      "La copie n'a pas pu être enregistrée à cet endroit.";
+
   // ------------------------------------------------------- Journal (log)
 
   /// Section « Journal » des paramètres.

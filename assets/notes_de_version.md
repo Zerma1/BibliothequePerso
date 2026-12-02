@@ -1,3 +1,7 @@
+## 0.5.6 (2026-12-02)
+
+- **Export sur Android** : à la fin de l'export, choisissez où enregistrer chaque fichier (Téléchargements, Drive…) avec « Enregistrer sous… ». Avant, le fichier restait dans un dossier interne inaccessible.
+
 ## 0.5.5 (2026-12-02)
 
 - **Versions de test** : dans Paramètres, mise à jour, activez « Recevoir aussi les versions de test » pour recevoir les versions pas encore validées et aider à trouver les bugs. Désactivé par défaut.
