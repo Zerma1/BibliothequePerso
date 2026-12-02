@@ -6,6 +6,13 @@
 > restent telles quelles ; la prochaine version de test est la **0.2.0-test** (règle du client :
 > chaque version de test a son propre numéro `X.Y.Z-test`, Z+1 à chaque nouvelle itération).
 
+## 0.5.4 — version de test (pré-version), Windows, Android et Linux (2026-12-02)
+
+Première version de test sans suffixe « -test » (règle du client, 2026-12-02) : étiquette
+`v0.5.4` sur `test`, release en pré-version. Même application que la 0.5.4-test ; seule la
+compilation GitHub change (pré-version décidée par la branche, promotion automatique sur
+`main`). Plan de tests : `testUtilisateur/plan_de_tests_v0.5.4.md`.
+
 ## 0.5.4-test — version de test, Windows, Android et Linux (2026-12-02)
 
 Même contenu que la 0.5.3-test, dont la release n'a pas été créée : le contrôle de l'empreinte

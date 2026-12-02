@@ -84,9 +84,9 @@ limité à son scope :
 
 - `main` : version **0.5.2** (publiée directement à la demande du client, 2026-12-02, sans
   attendre les retours de la 0.5.2-test, pour la mise à jour depuis Android ; étiquette v0.5.2).
-- `test` : **0.5.4-test** (2026-12-02 ; la 0.5.3-test n'a pas eu de release, E24 ; APK signé avec la clé de publication fixe, E23 ; clé
+- `test` : **0.5.4** (2026-12-02 ; première version sans « -test », pré-version ; la 0.5.3-test n'a pas eu de release, E24 ; APK signé avec la clé de publication fixe, E23 ; clé
   dans `D:\dev\cles_android`, secrets GitHub `ANDROID_KEYSTORE_BASE64` et
-  `ANDROID_KEYSTORE_PASSWORD`) ; plan `testUtilisateur/plan_de_tests_v0.5.4-test.md`.
+  `ANDROID_KEYSTORE_PASSWORD`) ; plan `testUtilisateur/plan_de_tests_v0.5.4.md`.
   Nouveautés suivantes (tickets #9, #10, #3) : 0.6.0-test.
 - Publication sur `main` : `main` n'est pas un ancêtre de `test` (commits `livraisons/`) ;
   on fusionne `dev` dans `main` avec `--no-ff` (comme 0.3.3 et 0.4.1).
