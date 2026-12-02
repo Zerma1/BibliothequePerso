@@ -427,3 +427,19 @@ l'exécution de l'étiquette (ou lancer le workflow à la main) après tout ajou
 - **Prévention** : ne jamais publier d'APK signé par une clé qui change ; perdre la clé de
   publication empêcherait toute mise à jour future (la sauvegarder hors du PC).
 - **Statut** : ouvert.
+
+### E24 — CI : « Certificat de l'APK inattendu (… trouvé : aucun) » à l'étape « Vérifier la signature »
+- **Date(s)** : 2026-12-02
+- **Commande** : workflow Compilation sur l'étiquette `v0.5.3-test` (exécution 46933332159), job
+  Android, étape « Vérifier la signature » (`apksigner verify --print-certs` puis `sed`).
+- **Erreur** : `Error: Certificat de l'APK inattendu (attendu 2d39…8b52, trouvé : aucun).`
+  Les secrets et la compilation avaient réussi (étapes précédentes vertes).
+- **Raison** : (à confirmer avec le journal de l'étape) le `sed` n'attend que la forme
+  `Signer #N certificate SHA-256 digest:` (celle d'apksigner 36.0.0 du PC) ; l'apksigner du
+  runner écrit la ligne autrement. Le test local avait été fait sur la sortie du PC seulement.
+- **Solution** : à faire — reconnaître toute ligne contenant `certificate SHA-256 digest:`,
+  dédoublonner, exiger une seule empreinte égale à l'attendue. Nouvelle version 0.5.4-test
+  (l'étiquette v0.5.3-test, déjà publiée, n'est pas réutilisée).
+- **Prévention** : un contrôle sur la sortie d'un outil doit accepter ses variantes de format
+  connues et afficher la sortie brute pour le diagnostic.
+- **Statut** : ouvert.
