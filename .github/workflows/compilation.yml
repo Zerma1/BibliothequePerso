@@ -531,6 +531,24 @@ jobs:
           cp build/app/outputs/flutter-apk/app-release.apk "bibliotheque_perso-${VERSION}-android.apk"
           ls -l "bibliotheque_perso-${VERSION}-android.apk"
 
+      # Empreinte de l'APK (après la vérification de la signature), lue par l'application pour
+      # contrôler l'APK téléchargé avant d'ouvrir l'installateur d'Android. Même format que
+      # celle de l'installateur Windows (format sha256sum) : « <64 caractères hexadécimaux
+      # minuscules><2 espaces><nom> » + saut de ligne LF, ASCII sans BOM. La ligne est écrite
+      # par printf, pas recopiée de sha256sum (qui peut écrire « <empreinte> *<nom> » en mode
+      # binaire selon la plateforme).
+      - name: Empreinte de l'APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          NOM="bibliotheque_perso-${VERSION}-android.apk"
+          EMPREINTE="$(sha256sum "${NOM}" | cut -d ' ' -f 1)"
+          [[ "${EMPREINTE}" =~ ^[0-9a-f]{64}$ ]] \
+            || { echo "::error::Empreinte de l'APK illisible : « ${EMPREINTE} »."; exit 1; }
+          printf '%s  %s\n' "${EMPREINTE}" "${NOM}" > "${NOM}.sha256"
+          sha256sum -c "${NOM}.sha256"
+          cat "${NOM}.sha256"
+
       - name: Publier l'artefact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -539,10 +557,19 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      # Fichier texte : « archive: false » sans risque (E21 ne concerne que les .zip).
+      - name: Publier l'empreinte de l'APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: bibliotheque_perso-${{ env.VERSION }}-android.apk.sha256
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+
   # ---------------------------------------------------------------------------
-  # Étiquette v* : « release » GitHub avec les cinq fichiers (zip, installateur et son
-  # empreinte, tar.gz, apk). Noms figés : la mise à jour automatique de l'application s'y fie
-  # (docs/DEPLOIEMENT.md, section 3 bis). Pré-version ou version publiée : voir « Calculer
+  # Étiquette v* : « release » GitHub avec les six fichiers (zip, installateur et son
+  # empreinte, tar.gz, apk et son empreinte ; cinq jusqu'à la 0.5.4). Noms figés : la mise à
+  # jour automatique de l'application s'y fie (docs/DEPLOIEMENT.md, section 3 bis). Pré-version ou version publiée : voir « Calculer
   # la version » (job « Préparation »). Même liste de fichiers que le job « promotion ».
   # ---------------------------------------------------------------------------
   publication:
@@ -581,13 +608,14 @@ jobs:
             "livrables/bibliotheque_perso-${VERSION}-installation.exe.sha256"
             "livrables/bibliotheque_perso-${VERSION}-linux.tar.gz"
             "livrables/bibliotheque_perso-${VERSION}-android.apk"
+            "livrables/bibliotheque_perso-${VERSION}-android.apk.sha256"
           )
           for f in "${FICHIERS[@]}"; do
             [ -f "$f" ] || { echo "::error::Fichier manquant : $f"; exit 1; }
           done
-          # Rien d'autre que les cinq fichiers attendus.
+          # Rien d'autre que les six fichiers attendus.
           NOMBRE=$(find livrables -mindepth 1 | wc -l)
-          [ "${NOMBRE}" -eq 5 ] || { echo "::error::livrables/ contient ${NOMBRE} éléments au lieu de 5 (artefact déballé ?)."; exit 1; }
+          [ "${NOMBRE}" -eq 6 ] || { echo "::error::livrables/ contient ${NOMBRE} éléments au lieu de 6 (artefact déballé ?)."; exit 1; }
           # Le .zip et l'.apk sont des archives zip (signature « PK\x03\x04 »), le .tar.gz une
           # archive gzip ; le .zip Windows est en plus testé en entier.
           for f in "${FICHIERS[0]}" "${FICHIERS[4]}"; do
@@ -596,8 +624,9 @@ jobs:
           done
           unzip -tq "${FICHIERS[0]}" || { echo "::error::Archive zip illisible : ${FICHIERS[0]}"; exit 1; }
           gzip -t "${FICHIERS[3]}" || { echo "::error::Archive gzip illisible : ${FICHIERS[3]}"; exit 1; }
-          # L'empreinte publiée correspond bien à l'installateur reçu.
+          # Les empreintes publiées correspondent bien à l'installateur et à l'APK reçus.
           ( cd livrables && sha256sum -c "bibliotheque_perso-${VERSION}-installation.exe.sha256" )
+          ( cd livrables && sha256sum -c "bibliotheque_perso-${VERSION}-android.apk.sha256" )
 
           if [ "${PRERELEASE}" = "true" ]; then
             TITRE="${VERSION} (version de test)"
@@ -677,8 +706,9 @@ jobs:
             exit 0
           fi
 
-          # 2. Les cinq fichiers aux noms figés sont présents et non vides (même liste que le
-          # job « Release GitHub »).
+          # 2. Les six fichiers aux noms figés sont présents et non vides (même liste que le
+          # job « Release GitHub » ; les releases jusqu'à la 0.5.4 n'en avaient que cinq, sans
+          # l'empreinte de l'APK, et ne sont plus à promouvoir).
           NOMS="$(jq -r '.assets[] | select(.size > 0) | .name' <<< "${INFO}")"
           echo "Fichiers de la release :"
           echo "${NOMS}"
@@ -688,6 +718,7 @@ jobs:
             "bibliotheque_perso-${XYZ}-installation.exe.sha256"
             "bibliotheque_perso-${XYZ}-linux.tar.gz"
             "bibliotheque_perso-${XYZ}-android.apk"
+            "bibliotheque_perso-${XYZ}-android.apk.sha256"
           )
           MANQUANTS=()
           for nom in "${ATTENDUS[@]}"; do
@@ -745,4 +776,4 @@ jobs:
             echo "::error::Après promotion, /releases/latest renvoie ${DERNIERE} au lieu de ${ETIQUETTE}."
             exit 1
           fi
-          echo "::notice::Release ${ETIQUETTE} publiée (Latest) avec ses cinq fichiers."
+          echo "::notice::Release ${ETIQUETTE} publiée (Latest) avec ses six fichiers."

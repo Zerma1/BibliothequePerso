@@ -134,7 +134,7 @@ temps** sur les machines de GitHub.
 | Événement | Ce qui est fait |
 |-----------|-----------------|
 | Push sur la branche `test` | analyse + tests, puis les trois compilations ; fichiers en **artefacts** |
-| Étiquette `v*` poussée (`v0.6.0`…) | idem, puis **release GitHub** avec les cinq fichiers (section « Où trouver les fichiers ») : *pre-release* si le commit étiqueté n'est pas contenu dans `main` (cas normal : étiquette posée sur `test`) ou si l'étiquette finit par `-test` (anciennes étiquettes) ; release publiée sinon |
+| Étiquette `v*` poussée (`v0.6.0`…) | idem, puis **release GitHub** avec les six fichiers (section « Où trouver les fichiers ») : *pre-release* si le commit étiqueté n'est pas contenu dans `main` (cas normal : étiquette posée sur `test`) ou si l'étiquette finit par `-test` (anciennes étiquettes) ; release publiée sinon |
 | Push sur `main` (fusion de `dev` validée, section 5) | **seulement** le job « Publier la version validée » : la release `vX.Y.Z` (X.Y.Z de `pubspec.yaml`) passe de *pre-release* à release publiée et « Latest », avec les mêmes fichiers. **Aucune compilation.** |
 | Lancement manuel | onglet **Actions** → « Compilation » → « Run workflow » (choisir la branche ou l'étiquette) : compilation |
 | Push sur `dev` | **rien** (économie de minutes) |
@@ -170,7 +170,10 @@ GitHub lance alors deux exécutions, mais celle de la branche voit que le commit
    - Linux (`ubuntu-latest`) : paquets `clang cmake ninja-build pkg-config libgtk-3-dev`, puis
      `flutter build linux --release`, dossier `bundle` compressé (il se décompresse dans un
      dossier `bibliotheque_perso-<version>/`) ;
-   - Android (`ubuntu-latest`, Java 17) : `flutter build apk --release`.
+   - Android (`ubuntu-latest`, Java 17) : `flutter build apk --release`, vérification du
+     certificat de l'APK (« Signature de l'APK » ci-dessous), puis calcul de son empreinte
+     SHA-256 (`bibliotheque_perso-<version>-android.apk.sha256`, même format que celle de
+     l'installateur Windows, contrôlée aussitôt par `sha256sum -c`).
 4. **Release GitHub** (étiquettes seulement) : créée avec le seul `GITHUB_TOKEN` fourni par
    GitHub, titre `X.Y.Z (version de test)` pour une pré-version. Les seuls secrets à créer
    servent à la signature de l'APK (« Signature de l'APK » ci-dessous). Si la release existe
@@ -181,7 +184,11 @@ GitHub lance alors deux exécutions, mais celle de la branche voit que le commit
    - `pubspec.yaml` n'a pas de suffixe (`-test`…) → sinon échec ;
    - la release `vX.Y.Z` existe et n'est pas un brouillon → sinon échec ;
    - si elle est **déjà publiée** : rien à faire, succès (cas d'un second push sur `main`) ;
-   - elle contient les **cinq fichiers aux noms figés**, non vides → sinon échec ;
+   - elle contient les **six fichiers aux noms figés**, non vides → sinon échec (les releases
+     jusqu'à la 0.5.4 n'en ont que cinq, sans l'empreinte de l'APK : le workflow à partir de
+     la 0.5.5 ne peut donc pas les promouvoir ; promouvoir une telle release à la main, ou
+     fusionner dans `main` le commit de `dev` qui a servi à sa version de test, dont le
+     workflow attend encore cinq fichiers) ;
    - le code testé est dans `main` : le commit étiqueté `vX.Y.Z` est un ancêtre de `main`, ou,
      cas normal, son 2e parent (le commit de `dev` fusionné dans `test`) est un ancêtre de
      `main` **et** le code (`lib test pubspec.yaml pubspec.lock android windows linux assets
@@ -198,7 +205,9 @@ GitHub lance alors deux exécutions, mais celle de la branche voit que le commit
 
 - `bibliotheque_perso-<version>-windows.zip`, `bibliotheque_perso-<version>-installation.exe`,
   `bibliotheque_perso-<version>-installation.exe.sha256`,
-  `bibliotheque_perso-<version>-linux.tar.gz`, `bibliotheque_perso-<version>-android.apk`.
+  `bibliotheque_perso-<version>-linux.tar.gz`, `bibliotheque_perso-<version>-android.apk`,
+  `bibliotheque_perso-<version>-android.apk.sha256` (six fichiers depuis la 0.5.5 ; cinq
+  jusqu'à la 0.5.4, sans l'empreinte de l'APK, et ces releases ne sont pas republiées).
   `<version>` est l'étiquette sans le `v` (`0.6.0` ; anciennement `0.4.0-test`) ou
   `X.Y.Z-build.N` sans étiquette. L'installateur est renommé avec cette version (Inno Setup le produit sous le
   nom `bibliotheque_perso-X.Y.Z-installation.exe`, sans suffixe) ; la version affichée par
@@ -207,16 +216,21 @@ GitHub lance alors deux exécutions, mais celle de la branche voit que le commit
 #### Noms figés (mise à jour automatique de l'application, 0.4.0)
 
 L'application consulte la **dernière release publiée** (étiquette `vX.Y.Z`, ni brouillon ni
-*pre-release*) et télécharge l'installateur. Elle se fie à ces noms exacts ; **ils ne
-doivent plus changer** (sinon les versions déjà installées ne trouvent plus la mise à jour) :
+*pre-release*) et télécharge l'installateur (Windows) ou l'APK (Android, depuis la 0.5.5 :
+téléchargement dans l'application, contrôle de l'empreinte, puis ouverture de l'installateur
+d'Android). Elle se fie à ces noms exacts ; **ils ne doivent plus changer** (sinon les
+versions déjà installées ne trouvent plus la mise à jour) :
 
 | Fichier de la release `vX.Y.Z` | Contenu |
 |--------------------------------|---------|
 | `bibliotheque_perso-X.Y.Z-installation.exe` | installateur Inno Setup (installer / mettre à jour) |
 | `bibliotheque_perso-X.Y.Z-installation.exe.sha256` | une seule ligne au format `sha256sum` : 64 caractères hexadécimaux **minuscules**, **deux espaces**, le nom du fichier `.exe`, puis un saut de ligne LF ; encodage ASCII sans BOM |
+| `bibliotheque_perso-X.Y.Z-android.apk` | APK Android signé avec la clé de publication (« Signature de l'APK ») |
+| `bibliotheque_perso-X.Y.Z-android.apk.sha256` | depuis la 0.5.5 : même format que l'empreinte de l'installateur, avec le nom du fichier `.apk` |
 
-Exemple de contenu du `.sha256` :
+Exemples de contenu des `.sha256` :
 `574f2a4ac49af7d2700d5a80f40da2b6768b16618f57f1d5c0024321e3421372  bibliotheque_perso-0.3.3-installation.exe`
+`<64 caractères hexadécimaux minuscules>  bibliotheque_perso-0.5.5-android.apk`
 
 Une version de test est une release `vX.Y.Z` en *pre-release* : mêmes noms de fichiers que la
 version publiée, puisque c'est la même release qui est promue à la validation. Les anciennes
@@ -230,7 +244,7 @@ releases antérieures à 0.4.0 n'ont pas d'installateur. Vérification à la mai
   sont **effacés au bout de 30 jours**. Le `.zip` Windows y est **emballé dans un second
   zip** (à décompresser une fois pour retrouver `bibliotheque_perso-<version>-windows.zip`) :
   envoyé tel quel, il serait déballé au téléchargement par le job « Release GitHub » (E16 de
-  `docs/JOURNAL_ERREURS.md`). Les quatre autres fichiers sont envoyés sans emballage
+  `docs/JOURNAL_ERREURS.md`). Les cinq autres fichiers sont envoyés sans emballage
   (`archive: false`).
 - **Release** (étiquettes `v*`) : https://github.com/Zerma1/BibliothequePerso/releases. Les
   fichiers y restent ; c'est le lien à donner pour installer. Le texte de la release est
@@ -345,7 +359,8 @@ ne relance pas la compilation automatique (`paths-ignore`, section 3 bis).
 
 Pour **chaque étiquette** `vX.Y.Z` poussée sur `test`, la release GitHub est **créée
 automatiquement** par le workflow de compilation (section 3 bis), en *pre-release*, avec les
-cinq fichiers (zip Windows, installateur et son empreinte `.sha256`, tar.gz Linux, apk). À la
+six fichiers (zip Windows, installateur et son empreinte `.sha256`, tar.gz Linux, apk et son
+empreinte `.sha256` ; cinq jusqu'à la 0.5.4). À la
 validation, la même release est promue en version publiée (section 5). Les noms de
 l'installateur et de son empreinte sont **figés** (section 3 bis, « Noms figés »). Les
 fichiers de `livraisons/` sur `test` restent le moyen du client pour télécharger en
@@ -389,7 +404,7 @@ alors en mise à jour.
 - onglet Actions : l'exécution « Compilation » du push sur `main` est verte, avec le seul job
   « Publier la version validée » (les autres apparaissent ignorés) ;
 - https://github.com/Zerma1/BibliothequePerso/releases : `vX.Y.Z` porte le badge **« Latest »**
-  (plus « Pre-release »), titre `X.Y.Z`, cinq fichiers.
+  (plus « Pre-release »), titre `X.Y.Z`, six fichiers (cinq jusqu'à la 0.5.4).
 
 Si le job échoue, son message `::error::` explique la cause (release absente ou incomplète,
 code testé absent de `main`, suffixe dans `pubspec.yaml`) ; corriger puis relancer le job.

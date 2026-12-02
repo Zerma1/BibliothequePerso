@@ -250,6 +250,16 @@ const String suffixeNomInstallateur = '-installation.exe';
 /// `<installateur>.sha256`.
 const String extensionFichierEmpreinte = '.sha256';
 
+/// Fin du nom de l'APK Android joint à une release (`docs/DEPLOIEMENT.md`,
+/// « Où trouver les fichiers ») : `bibliotheque_perso-X.Y.Z-android.apk`.
+/// Son empreinte, `<apk>.sha256`, est publiée à partir de la 0.5.5.
+const String suffixeNomApk = '-android.apk';
+
+/// Nombre de releases demandées à l'API (`per_page` de « List releases »,
+/// une seule page) : largement assez pour retrouver la dernière version
+/// publiée et la dernière version de test.
+const int nombreReleasesListees = 30;
+
 /// Taille maximale acceptée pour un installateur téléchargé (200 Mo) : au
 /// delà, le téléchargement est interrompu (fichier inattendu).
 const int tailleMaxInstallateur = 200 * 1024 * 1024;
