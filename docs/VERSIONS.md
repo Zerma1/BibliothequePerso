@@ -6,6 +6,15 @@
 > restent telles quelles ; la prochaine version de test est la **0.2.0-test** (règle du client :
 > chaque version de test a son propre numéro `X.Y.Z-test`, Z+1 à chaque nouvelle itération).
 
+## 0.5.6 — version de test (pré-version), Windows, Android et Linux (2026-12-02)
+
+Ticket #17 seul (décision du client : correction en 0.5.x, avant la 0.6.0). Sous Android,
+l'export était écrit dans le dossier privé de l'application (`getApplicationDocumentsDirectory`)
+et « Ouvrir le dossier » échouait (adresse `file://` refusée depuis Android 7) ; la fin de
+l'export ouvre maintenant une boîte « Export prêt » avec « Enregistrer sous… » par fichier
+(`FilePicker.saveFile(bytes:)`, fenêtre système ACTION_CREATE_DOCUMENT). Windows et Linux
+inchangés. Plan de tests : `testUtilisateur/plan_de_tests_v0.5.6.md`.
+
 ## 0.5.5 — version de test (pré-version), Windows, Android et Linux (2026-12-02)
 
 Ticket #3 et mise à jour Android. Plan de tests : `testUtilisateur/plan_de_tests_v0.5.5.md`.

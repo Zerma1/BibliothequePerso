@@ -105,4 +105,63 @@ void main() {
       expect(importation.reprendreProgressionRecus, <bool>[true, false]);
     });
   });
+
+  group('envoi d\'une copie (ticket #17)', () {
+    test(
+      'copie enregistrée : réussite true, estEnEnvoi pendant l\'envoi',
+      () async {
+        final retenue = Completer<bool>();
+        var notifications = 0;
+        etat.addListener(() => notifications++);
+
+        final envoi = etat.envoyerCopie(() => retenue.future);
+        expect(etat.estEnEnvoi, isTrue);
+        retenue.complete(true);
+        final resultat = await envoi;
+
+        expect(resultat.estReussi, isTrue);
+        expect(resultat.donnee, isTrue);
+        expect(etat.estEnEnvoi, isFalse);
+        expect(notifications, 2);
+      },
+    );
+
+    test('annulation : réussite false, aucune erreur', () async {
+      final resultat = await etat.envoyerCopie(() async => false);
+
+      expect(resultat.estReussi, isTrue);
+      expect(resultat.donnee, isFalse);
+      expect(etat.erreur, isNull);
+    });
+
+    test('une exception devient un échec lisible, sans planter', () async {
+      final resultat = await etat.envoyerCopie(
+        () async => throw StateError('écriture refusée'),
+      );
+
+      expect(resultat.estReussi, isFalse);
+      expect(resultat.erreur!.nature, NatureErreur.inattendue);
+      expect(resultat.erreur!.detail, contains('écriture refusée'));
+      expect(etat.estEnEnvoi, isFalse);
+    });
+
+    test('un second envoi pendant le premier n\'ouvre rien', () async {
+      final retenue = Completer<bool>();
+      var appels = 0;
+      final premier = etat.envoyerCopie(() {
+        appels++;
+        return retenue.future;
+      });
+
+      final second = await etat.envoyerCopie(() async {
+        appels++;
+        return true;
+      });
+      retenue.complete(true);
+      await premier;
+
+      expect(appels, 1);
+      expect(second.donnee, isFalse);
+    });
+  });
 }
