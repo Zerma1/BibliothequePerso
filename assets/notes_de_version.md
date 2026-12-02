@@ -1,4 +1,4 @@
-## 0.5.0 (2026-12-02)
+## 0.5.1 (2026-12-02)
 
 - **Progression de lecture dans l'export** : cochez « Inclure la progression de lecture » pour garder le dernier chapitre lu de chaque titre dans le fichier exporté.
 - **Reprise de la progression à l'import** : les chapitres sont marqués lus jusqu'au dernier chapitre lu du fichier, seulement si vous êtes moins avancé sur cet appareil. Pour un titre qui n'a pas encore ses chapitres, la progression est appliquée dès leur arrivée.

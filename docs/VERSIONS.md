@@ -6,7 +6,13 @@
 > restent telles quelles ; la prochaine version de test est la **0.2.0-test** (règle du client :
 > chaque version de test a son propre numéro `X.Y.Z-test`, Z+1 à chaque nouvelle itération).
 
-## 0.5.0-test — version de test, Windows, Android et Linux (2026-12-02)
+## 0.5.1-test — version de test, Windows, Android et Linux (2026-12-02)
+
+Même contenu que la 0.5.0-test, dont la release GitHub n'a pas pu être créée (zip Windows
+décompressé en route, E21). Correction de la compilation automatique uniquement. Plan de tests :
+`testUtilisateur/plan_de_tests_v0.5.1-test.md`.
+
+## 0.5.0-test — version de test, Windows, Android et Linux (2026-12-02) — release non publiée
 
 Contient la 0.4.1 (publiée sur `main` le 2026-12-02), plus :
 - **Progression de lecture à l'export et à l'import** (ticket GitHub #2) : case « Inclure la
