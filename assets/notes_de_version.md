@@ -1,3 +1,7 @@
+## 0.5.4 (2026-12-02)
+
+- **Mises à jour Android** : l'application Android est maintenant signée avec une clé fixe. À partir de cette version, chaque nouvelle version s'installe par-dessus la précédente, sans désinstaller ni perdre vos données. Pour passer à la 0.5.4, une dernière désinstallation est nécessaire : exportez d'abord votre bibliothèque, puis réimportez-la.
+
 ## 0.5.2 (2026-12-02)
 
 - **Icône Android** : l'application affiche maintenant son propre logo sur le téléphone, adapté à la forme des icônes et aux thèmes d'Android.

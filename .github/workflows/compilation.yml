@@ -2,15 +2,23 @@
 # Procédure et explications : docs/DEPLOIEMENT.md, section « Compilation automatique ».
 #
 # - push sur `test`      : vérification + 3 compilations, fichiers en artefacts du workflow ;
-# - étiquette `v*`        : idem + « release » GitHub (pre-release si l'étiquette finit par -test) ;
-# - lancement manuel      : onglet Actions > Compilation > « Run workflow ».
+# - étiquette `v*`        : idem + « release » GitHub. Pré-version (prerelease) si le commit
+#                           étiqueté n'est pas contenu dans `main` (version de test, étiquette
+#                           posée sur `test`) ou si l'étiquette finit par -test (anciennes
+#                           étiquettes, jusqu'à v0.5.4-test) ; version publiée sinon ;
+# - push sur `main`       : SEULEMENT le job « Publier la version validée » : la release vX.Y.Z
+#                           (X.Y.Z lu dans pubspec.yaml), déjà compilée et testée, passe de
+#                           pré-version à version publiée et dernière (« Latest »), avec les
+#                           mêmes fichiers (aucune compilation) ;
+# - lancement manuel      : onglet Actions > Compilation > « Run workflow » (compilation).
 # Rien n'est lancé sur `dev` (économie de minutes GitHub).
+# L'application ne propose en mise à jour que la dernière release publiée (/releases/latest) :
+# une pré-version n'est jamais proposée.
 #
-# Aucun secret à créer : seul le GITHUB_TOKEN fourni par GitHub est utilisé.
-# Aucune clé de signature : l'APK est signé avec la clé de développement de Flutter
-# (android/app/build.gradle.kts, signingConfig "debug"), comme les builds faits à la main.
-# LIMITE : la machine GitHub étant neuve à chaque exécution, cette clé change très
-# probablement d'une compilation à l'autre (mise à jour impossible sans désinstaller).
+# Secrets : GITHUB_TOKEN (fourni par GitHub) et, pour la clé de publication Android (E23),
+# ANDROID_KEYSTORE_BASE64 (keystore en base64) et ANDROID_KEYSTORE_PASSWORD, créés par le
+# client. L'APK est toujours signé avec cette clé fixe ; son certificat est vérifié
+# (job « Android », docs/DEPLOIEMENT.md « Signature de l'APK »).
 
 name: Compilation
 
@@ -18,6 +26,9 @@ on:
   push:
     branches:
       - test
+      # Sur `main`, seul le job « Publier la version validée » tourne (conditions `if` des
+      # jobs « Préparation » et « Publier la version validée »).
+      - main
     # Le commit des fichiers à installer (livraisons/, DEPLOIEMENT.md §4) ne relance pas de
     # compilation. Sans effet sur les étiquettes : d'après la documentation GitHub (« Workflow
     # syntax », on.push.paths), « Path filters are not evaluated for pushes of tags ».
@@ -27,12 +38,14 @@ on:
       - "v*"
   workflow_dispatch:
 
-# Droits minimaux ; seul le job « publication » demande l'écriture (création de la release).
+# Droits minimaux ; seuls les jobs « publication » (création de la release) et
+# « promotion » (passage en version publiée) demandent l'écriture.
 permissions:
   contents: read
 
 # Un nouveau push sur `test` annule la compilation précédente encore en cours de la même
-# branche (économie de minutes) ; une compilation d'étiquette n'est jamais annulée.
+# branche (économie de minutes) ; une compilation d'étiquette n'est jamais annulée. Sur `main`,
+# un nouveau push annule la promotion en cours : la nouvelle exécution la refait (idempotente).
 concurrency:
   group: compilation-${{ github.ref }}
   cancel-in-progress: ${{ github.ref_type == 'branch' }}
@@ -48,6 +61,10 @@ jobs:
   # ---------------------------------------------------------------------------
   preparation:
     name: Préparation
+    # Un push sur `main` ne compile jamais : seul le job « promotion » tourne alors. Comme
+    # tous les jobs de compilation dépendent de celui-ci, ils sont ignorés avec lui (un job
+    # dont un `needs` est ignoré est ignoré aussi, faute de condition always()).
+    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -57,9 +74,17 @@ jobs:
       prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
       - name: Récupérer le code
-        # Jeton conservé (persist-credentials par défaut) : `git ls-remote origin` ci-dessous
-        # en a besoin si le dépôt est privé. Lecture seule (permissions: contents: read).
+        # Jeton conservé (persist-credentials par défaut) : `git ls-remote origin` et
+        # `git fetch origin main` ci-dessous en ont besoin si le dépôt est privé. Lecture seule
+        # (permissions: contents: read).
+        # Historique complet (fetch-depth: 0) pour `git merge-base --is-ancestor`, mais sans
+        # le contenu des fichiers (filter: blob:none) : l'historique de `test` contient des
+        # Mo de fichiers à installer (livraisons/), inutiles ici ; seuls les fichiers du
+        # commit extrait sont téléchargés.
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
 
       - name: Calculer la version
         id: version
@@ -75,15 +100,45 @@ jobs:
           PRERELEASE=false
 
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
-            # Étiquette vX.Y.Z ou vX.Y.Z-test (anciennement vX.Y.Z-test.N) : la version est celle de l'étiquette.
+            # Étiquette vX.Y.Z (anciennement vX.Y.Z-test ou vX.Y.Z-test.N) : la version est
+            # celle de l'étiquette.
             VERSION="${GITHUB_REF_NAME#v}"
             if [ "${VERSION%%-*}" != "${XYZ}" ]; then
               echo "::error::L'étiquette ${GITHUB_REF_NAME} ne correspond pas à pubspec.yaml (${VERSION_PUBSPEC})."
               exit 1
             fi
             PUBLIER=true
+            # Pré-version ou version publiée (règle du client, 2026-12-02) :
+            # - anciennes étiquettes -test : toujours pré-version ;
+            # - sinon, selon la branche : un commit déjà contenu dans origin/main est une
+            #   version publiée ; tout autre commit (étiquette posée sur `test`) est une
+            #   version de test, donc une pré-version. Elle sera promue par le job
+            #   « promotion » quand dev sera fusionné dans main.
             case "${VERSION}" in
-              *-test|*-test.*) PRERELEASE=true ;;
+              *-test|*-test.*)
+                PRERELEASE=true
+                echo "Ancienne étiquette de test (-test) : pré-version."
+                ;;
+              *)
+                git fetch --no-tags origin "+refs/heads/main:refs/remotes/origin/main"
+                # 0 = ancêtre, 1 = pas ancêtre, autre = erreur de git (jamais confondue avec 1).
+                CODE=0
+                git merge-base --is-ancestor "${GITHUB_SHA}" origin/main || CODE=$?
+                case "${CODE}" in
+                  0)
+                    PRERELEASE=false
+                    echo "Commit ${GITHUB_SHA} contenu dans main : version publiée."
+                    ;;
+                  1)
+                    PRERELEASE=true
+                    echo "Commit ${GITHUB_SHA} absent de main (version de test) : pré-version."
+                    ;;
+                  *)
+                    echo "::error::git merge-base --is-ancestor a échoué (code ${CODE}) : impossible de décider entre pré-version et version publiée."
+                    exit 1
+                    ;;
+                esac
+                ;;
             esac
           else
             # Push sur une branche ou lancement manuel : X.Y.Z-build.N.
@@ -364,7 +419,7 @@ jobs:
           retention-days: 30
 
   # ---------------------------------------------------------------------------
-  # Android : APK de publication (signé avec la clé de développement).
+  # Android : APK de publication (signé avec la clé de publication fixe).
   # ---------------------------------------------------------------------------
   android:
     name: Android
@@ -404,8 +459,71 @@ jobs:
       - name: Dépendances
         run: flutter pub get
 
+      # Clé de publication fixe (E23, docs/DEPLOIEMENT.md « Signature de l'APK ») : sans elle,
+      # chaque machine GitHub signerait avec une clé de développement différente et Android
+      # refuserait la mise à jour. Secrets créés par le client dans GitHub (Settings > Secrets
+      # and variables > Actions). Un secret absent fait échouer le job : jamais d'APK publié
+      # avec une autre clé. Pas de `set -x` : les secrets ne doivent pas apparaître.
+      - name: Préparer la clé de publication
+        shell: bash
+        env:
+          CLE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          CLE_MOT_DE_PASSE: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CLE_BASE64}" ] || [ -z "${CLE_MOT_DE_PASSE}" ]; then
+            echo "::error::Secret ANDROID_KEYSTORE_BASE64 ou ANDROID_KEYSTORE_PASSWORD absent : APK non signé avec la clé de publication, compilation arrêtée."
+            exit 1
+          fi
+          DOSSIER_CLE="${RUNNER_TEMP}/cle_android"
+          mkdir -p "${DOSSIER_CLE}"
+          chmod 700 "${DOSSIER_CLE}"
+          printf '%s' "${CLE_BASE64}" | tr -d ' \r\n' | base64 -d > "${DOSSIER_CLE}/publication.jks"
+          # Format Flutter standard, lu par android/app/build.gradle.kts.
+          {
+            printf 'storeFile=%s\n' "${DOSSIER_CLE}/publication.jks"
+            printf 'storePassword=%s\n' "${CLE_MOT_DE_PASSE}"
+            printf 'keyAlias=publication\n'
+            printf 'keyPassword=%s\n' "${CLE_MOT_DE_PASSE}"
+          } > "${DOSSIER_CLE}/key.properties"
+          chmod 600 "${DOSSIER_CLE}/publication.jks" "${DOSSIER_CLE}/key.properties"
+          echo "BIBLIOTHEQUE_CLE_ANDROID_PROPRIETES=${DOSSIER_CLE}/key.properties" >> "${GITHUB_ENV}"
+
       - name: Compiler
         run: flutter build apk --release
+
+      # Le certificat de l'APK doit être celui de la clé de publication. Empreinte SHA-256
+      # publique du certificat (2D:39:87:…:8B:52), au format d'apksigner : minuscules, sans
+      # deux-points. apksigner vient des build-tools de l'Android SDK du runner (la version
+      # la plus récente installée).
+      - name: Vérifier la signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          EMPREINTE_ATTENDUE="2d3987839944b2cb65c681ce99e3ee3b9138b33245ab2d2b22e7a52b81a38b52"
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          [ -n "${SDK}" ] || { echo "::error::ANDROID_HOME introuvable."; exit 1; }
+          BUILD_TOOLS="$(ls -d "${SDK}"/build-tools/*/ | sort -V | tail -n 1)"
+          APKSIGNER="${BUILD_TOOLS}apksigner"
+          [ -x "${APKSIGNER}" ] || { echo "::error::apksigner introuvable : ${APKSIGNER}"; exit 1; }
+          APK="build/app/outputs/flutter-apk/app-release.apk"
+          SORTIE="$("${APKSIGNER}" verify --print-certs "${APK}")"
+          echo "${SORTIE}"
+          # Forme de la ligne selon la version d'apksigner (E24) : « Signer #1 certificate
+          # SHA-256 digest: … » (PC, 36.0.0) ou « V2 Signer: certificate SHA-256 digest: … »
+          # (runner GitHub). Toute ligne de signataire est acceptée ; les empreintes sont
+          # dédoublonnées et une seule, égale à l'attendue, est admise.
+          EMPREINTES="$(printf '%s\n' "${SORTIE}" | sed -n 's/^.*[Ss]igner.*certificate SHA-256 digest: *//p' | tr -d ' \r' | sort -u | paste -sd ' ' -)"
+          if [ "${EMPREINTES}" != "${EMPREINTE_ATTENDUE}" ]; then
+            echo "::error::Certificat de l'APK inattendu (attendu ${EMPREINTE_ATTENDUE}, trouvé : ${EMPREINTES:-aucun})."
+            exit 1
+          fi
+          echo "Signature conforme : clé de publication."
+
+      - name: Effacer la clé de publication
+        if: always()
+        shell: bash
+        run: rm -rf "${RUNNER_TEMP}/cle_android"
 
       - name: Renommer
         shell: bash
@@ -424,7 +542,8 @@ jobs:
   # ---------------------------------------------------------------------------
   # Étiquette v* : « release » GitHub avec les cinq fichiers (zip, installateur et son
   # empreinte, tar.gz, apk). Noms figés : la mise à jour automatique de l'application s'y fie
-  # (docs/DEPLOIEMENT.md, section 3 bis).
+  # (docs/DEPLOIEMENT.md, section 3 bis). Pré-version ou version publiée : voir « Calculer
+  # la version » (job « Préparation »). Même liste de fichiers que le job « promotion ».
   # ---------------------------------------------------------------------------
   publication:
     name: Release GitHub
@@ -500,3 +619,130 @@ jobs:
               --notes "${NOTES}" \
               "${OPTIONS[@]}"
           fi
+
+  # ---------------------------------------------------------------------------
+  # Push sur `main` (fusion de dev validée par le client, sans étiquette) : la release vX.Y.Z
+  # de la version de test, déjà compilée, passe de pré-version à version publiée et dernière
+  # (« Latest »). Mêmes fichiers, aucune compilation. Seul job lancé par un push sur `main`.
+  # ---------------------------------------------------------------------------
+  promotion:
+    name: Publier la version validée
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Récupérer le code
+        # Historique complet sans contenu des fichiers (voir job « Préparation ») : il faut
+        # les commits de main et de l'étiquette pour `git merge-base --is-ancestor`. Jeton
+        # conservé pour `git fetch` (dépôt privé).
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Passer la release en version publiée
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Ligne « version: X.Y.Z+N » de pubspec.yaml.
+          VERSION_PUBSPEC="$(grep -E '^version:' pubspec.yaml | awk '{print $2}' | tr -d '\r')"
+          XYZ="${VERSION_PUBSPEC%%+*}"
+          if [[ "${XYZ}" == *-* ]]; then
+            echo "::error::pubspec.yaml contient une version avec suffixe (${VERSION_PUBSPEC}) : sur main, la version doit être X.Y.Z+N (plus de suffixe -test depuis le 2026-12-02)."
+            exit 1
+          fi
+          if ! [[ "${VERSION_PUBSPEC}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\+[0-9]+$ ]]; then
+            echo "::error::Version de pubspec.yaml illisible : « ${VERSION_PUBSPEC} » (attendu X.Y.Z+N)."
+            exit 1
+          fi
+          ETIQUETTE="v${XYZ}"
+          echo "Version de main : ${VERSION_PUBSPEC} ; release concernée : ${ETIQUETTE}"
+
+          # 1. La release existe.
+          if ! INFO="$(gh release view "${ETIQUETTE}" --repo "${GITHUB_REPOSITORY}" --json isDraft,isPrerelease,assets 2>&1)"; then
+            echo "${INFO}"
+            echo "::error::Release ${ETIQUETTE} introuvable : la version de test ${XYZ} n'a pas été publiée sur test (étiquette ${ETIQUETTE} et sa compilation), ou sa compilation n'est pas terminée. Rien n'est publié. Voir docs/DEPLOIEMENT.md, sections 2 et 5."
+            exit 1
+          fi
+          if [ "$(jq -r '.isDraft' <<< "${INFO}")" = "true" ]; then
+            echo "::error::La release ${ETIQUETTE} est un brouillon : elle n'a pas été créée par le workflow. À vérifier à la main sur GitHub."
+            exit 1
+          fi
+          if [ "$(jq -r '.isPrerelease' <<< "${INFO}")" = "false" ]; then
+            echo "::notice::La release ${ETIQUETTE} est déjà publiée : rien à faire."
+            exit 0
+          fi
+
+          # 2. Les cinq fichiers aux noms figés sont présents et non vides (même liste que le
+          # job « Release GitHub »).
+          NOMS="$(jq -r '.assets[] | select(.size > 0) | .name' <<< "${INFO}")"
+          echo "Fichiers de la release :"
+          echo "${NOMS}"
+          ATTENDUS=(
+            "bibliotheque_perso-${XYZ}-windows.zip"
+            "bibliotheque_perso-${XYZ}-installation.exe"
+            "bibliotheque_perso-${XYZ}-installation.exe.sha256"
+            "bibliotheque_perso-${XYZ}-linux.tar.gz"
+            "bibliotheque_perso-${XYZ}-android.apk"
+          )
+          MANQUANTS=()
+          for nom in "${ATTENDUS[@]}"; do
+            grep -Fxq -- "${nom}" <<< "${NOMS}" || MANQUANTS+=("${nom}")
+          done
+          if [ "${#MANQUANTS[@]}" -gt 0 ]; then
+            echo "::error::Release ${ETIQUETTE} incomplète, fichier(s) absent(s) ou vide(s) : ${MANQUANTS[*]}. Elle reste en pré-version. Relancer la compilation de l'étiquette ${ETIQUETTE}, puis relancer ce job."
+            exit 1
+          fi
+
+          # 3. Le code publié contient le code testé. L'étiquette est posée sur le commit de
+          # fusion de dev dans test (DEPLOIEMENT.md §2), qui n'entre jamais dans main (main
+          # fusionne dev, pas test). On accepte donc :
+          # - le commit étiqueté lui-même, s'il est un ancêtre de main ;
+          # - sinon, son 2e parent (le commit de dev fusionné dans test), s'il est un ancêtre
+          #   de main ET si le code (dossiers ci-dessous) est identique entre les deux.
+          git fetch --no-tags --force origin "+refs/tags/${ETIQUETTE}:refs/tags/${ETIQUETTE}"
+          COMMIT_TESTE="$(git rev-parse "${ETIQUETTE}^{commit}")"
+          CODE_APPLI=(lib test pubspec.yaml pubspec.lock android windows linux assets installateur outils paquets)
+          est_ancetre() {
+            # 0 = ancêtre, 1 = non ; toute autre erreur de git arrête le job.
+            local code=0
+            git merge-base --is-ancestor "$1" "${GITHUB_SHA}" || code=$?
+            if [ "${code}" -gt 1 ]; then
+              echo "::error::git merge-base --is-ancestor $1 a échoué (code ${code})."
+              exit 1
+            fi
+            return "${code}"
+          }
+          if est_ancetre "${COMMIT_TESTE}"; then
+            echo "Commit de ${ETIQUETTE} (${COMMIT_TESTE}) contenu dans main."
+            COMMIT_DEV="${COMMIT_TESTE}"
+          elif COMMIT_DEV="$(git rev-parse --verify -q "${COMMIT_TESTE}^2")" \
+              && est_ancetre "${COMMIT_DEV}" \
+              && git diff --quiet "${COMMIT_TESTE}" "${COMMIT_DEV}" -- "${CODE_APPLI[@]}"; then
+            echo "Commit de dev testé (${COMMIT_DEV}, 2e parent de ${ETIQUETTE}) contenu dans main, code identique à celui de l'étiquette."
+          else
+            echo "::error::Le code testé (étiquette ${ETIQUETTE}, commit ${COMMIT_TESTE}) n'est pas contenu dans main (${GITHUB_SHA}) : la release reste en pré-version. Fusionner dans main le commit de dev qui a servi à la version de test."
+            exit 1
+          fi
+          # Code ajouté sur dev après la version de test : la release garde les fichiers
+          # testés, mais le code source de main va plus loin. Signalé, pas bloquant.
+          if ! git diff --quiet "${COMMIT_DEV}" "${GITHUB_SHA}" -- "${CODE_APPLI[@]}"; then
+            echo "::warning::Le code de main diffère de celui de la version de test ${ETIQUETTE} (dossiers : ${CODE_APPLI[*]}). La release publiée garde les fichiers testés."
+            git diff --stat "${COMMIT_DEV}" "${GITHUB_SHA}" -- "${CODE_APPLI[@]}" || true
+          fi
+
+          # 4. Promotion : version publiée, dernière, titre sans « (version de test) ».
+          gh release edit "${ETIQUETTE}" --repo "${GITHUB_REPOSITORY}" \
+            --prerelease=false --latest --title "${XYZ}"
+
+          # Contrôle : c'est bien la release que l'application lira (/releases/latest).
+          DERNIERE="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq '.tag_name')"
+          if [ "${DERNIERE}" != "${ETIQUETTE}" ]; then
+            echo "::error::Après promotion, /releases/latest renvoie ${DERNIERE} au lieu de ${ETIQUETTE}."
+            exit 1
+          fi
+          echo "::notice::Release ${ETIQUETTE} publiée (Latest) avec ses cinq fichiers."

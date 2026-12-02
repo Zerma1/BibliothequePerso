@@ -54,7 +54,7 @@ limité à son scope :
 ## Branches et versions (détail : PLAYBOOK.md section 12)
 
 - **On code uniquement sur `dev`**, et on y teste en local. `test` reçoit les versions de
-  test (`X.Y.Z-test`) à essayer par le client ; `main` sert seulement à publier les versions
+  test (`X.Y.Z`, release en pré-version) à essayer par le client ; `main` sert seulement à publier les versions
   validées par le client. Ne jamais commiter sur `test` ni sur `main` : procédure dans
   `docs/DEPLOIEMENT.md`.
 - Sauvegarde de `dev` (règle du client, 2026-12-02) : l'orchestrateur fait commiter et pousser
@@ -62,11 +62,15 @@ limité à son scope :
   de sécurité, la tâche planifiée Windows « BibliothequePerso - push dev » lance
   `outils/sauvegarde_dev.ps1` chaque heure (commit « Sauvegarde automatique : … » si dev a
   changé ; journal dans `%LOCALAPPDATA%\bibliotheque_perso_sauvegarde_dev.log`).
-- Versions de test : **`X.Y.Z-test`** sur `test` (Z+1 à chaque itération de corrections),
-  toujours accompagnées de `testUtilisateur/plan_de_tests_vX.Y.Z-test.md` ; le client est
-  prévenu quand une version de test est prête.
-- Versions au format `X.Y.Z` : X = rupture, Y = nouvelle fonctionnalité, Z = correction.
-  Dans `pubspec.yaml` : `version: X.Y.Z+N`. Étiquette `vX.Y.Z` sur `main` à chaque version.
+- Versions de test (règle du client, 2026-12-02) : **plus jamais de suffixe « -test »**. Une
+  version de test est `X.Y.Z` avec l'étiquette `vX.Y.Z` posée sur `test` (release en
+  pré-version) ; Z+1 à chaque correction, une étiquette n'est jamais réutilisée ; toujours
+  accompagnée de `testUtilisateur/plan_de_tests_vX.Y.Z.md` ; le client est prévenu quand elle
+  est prête. Validation : `dev` fusionné dans `main` **sans nouvelle étiquette**, la release
+  du même numéro est promue en version publiée par la compilation GitHub. Étiquettes `-test`
+  historiques jusqu'à `v0.5.4-test`.
+- Versions au format `X.Y.Z` : X = rupture, Y = nouvelle fonctionnalité, Z = correction ou
+  version de test. Dans `pubspec.yaml` : `version: X.Y.Z+N`.
 
 ## Environnement
 
@@ -80,8 +84,9 @@ limité à son scope :
 
 - `main` : version **0.5.2** (publiée directement à la demande du client, 2026-12-02, sans
   attendre les retours de la 0.5.2-test, pour la mise à jour depuis Android ; étiquette v0.5.2).
-- `test` : **0.5.2-test** (tickets #11 icône Android, #12/#13 texte du ticket copié) ; les
-  tests du plan `testUtilisateur/plan_de_tests_v0.5.2-test.md` se font sur la 0.5.2.
+- `test` : **0.5.4** (2026-12-02 ; première version sans « -test », pré-version ; la 0.5.3-test n'a pas eu de release, E24 ; APK signé avec la clé de publication fixe, E23 ; clé
+  dans `D:\dev\cles_android`, secrets GitHub `ANDROID_KEYSTORE_BASE64` et
+  `ANDROID_KEYSTORE_PASSWORD`) ; plan `testUtilisateur/plan_de_tests_v0.5.4.md`.
   Nouveautés suivantes (tickets #9, #10, #3) : 0.6.0-test.
 - Publication sur `main` : `main` n'est pas un ancêtre de `test` (commits `livraisons/`) ;
   on fusionne `dev` dans `main` avec `--no-ff` (comme 0.3.3 et 0.4.1).

@@ -12,13 +12,24 @@ Le chemin d'une version est toujours : `dev` → `test` (essai par le client) �
 
 ## Numéros de version
 
-Format `X.Y.Z` (voir PLAYBOOK.md section 12). Une version de test porte le numéro de la version
-visée suivi de `-test.N` : `0.1.0-test.1`, puis `0.1.0-test.2` si une correction est
-nécessaire, puis `0.1.0` sur `main` une fois validée.
+Format `X.Y.Z` (voir PLAYBOOK.md section 12). **Une version de test porte directement son vrai
+numéro** (règle du client, 2026-12-02) : pas de suffixe. Si le client la valide, c'est ce même
+numéro, avec les mêmes fichiers, qui est publié.
 
-- Dans `pubspec.yaml` : `version: 0.1.0+N` (Flutter n'accepte pas `-test` dans le numéro de
-  build Android ; le `+N` augmente à chaque version de test).
-- Étiquettes Git : `v0.1.0-test.1` sur `test`, `v0.1.0` sur `main`.
+- Dans `pubspec.yaml` : `version: X.Y.Z+N` (jamais de suffixe ; le `+N` augmente à chaque
+  version).
+- Étiquette Git : **`vX.Y.Z`, posée sur la branche `test`** (section 2), et c'est la seule :
+  aucune étiquette n'est posée sur `main` lors de la publication (section 5).
+- Release GitHub `vX.Y.Z` : créée en **pré-version** (*pre-release*) par la compilation
+  automatique, donc **jamais proposée en mise à jour** par l'application (elle ne lit que
+  `/releases/latest`, qui ignore les pré-versions). À la validation, elle passe en **version
+  publiée et dernière** (« Latest ») automatiquement, sans recompilation (section 5).
+
+**Historique** : jusqu'à la 0.5.4, les versions de test portaient un suffixe (`X.Y.Z-test`,
+au tout début `X.Y.Z-test.N`), avec une étiquette `vX.Y.Z-test` sur `test` puis une étiquette
+`vX.Y.Z` sur `main` et une seconde compilation. La dernière étiquette de ce type est
+`v0.5.4-test`. Ces étiquettes et leurs releases restent valables (toujours des pré-versions) ;
+le workflow les reconnaît encore.
 
 ### Choisir le numéro de la version suivante
 
@@ -28,17 +39,20 @@ Après chaque publication sur `main` (version `X.Y.Z`), la version suivante pren
 - **`X.Y.(Z+1)`** si elle ne contient **que** des corrections de bugs de `X.Y.Z` ;
 - **`(X+1).0.0`** si elle casse l'existant (données à refaire, habitudes à changer).
 
-**Versions de test (règle du client, 2026-11-17)** : une version publiée sur `test` s'appelle
-**`X.Y.Z-test`** (ex. `0.2.0-test`). Le suffixe « -test » signale seulement qu'elle est sur la
-branche `test` et attend les retours de l'équipe de test. Une nouvelle itération de corrections
-pendant les tests augmente **Z** (`0.2.1-test`, `0.2.2-test`…). Une fois validée, la version
-passe sur `main` sous le même numéro sans « -test » (`0.2.1`).
+**Versions de test (règle du client, 2026-12-02)** : une version publiée sur `test` porte un
+vrai numéro **`X.Y.Z`** (ex. `0.6.0`) ; c'est sa release *pre-release* et la branche `test` qui
+signalent qu'elle attend les retours de l'équipe de test. Une nouvelle itération de corrections
+pendant les tests augmente **Z** (`0.6.1`, `0.6.2`…). Une fois validée, la version passe sur
+`main` sous **le même numéro** (`0.6.2`), avec les fichiers déjà testés.
 **Deux versions de test n'ont jamais le même numéro** : chaque nouvelle publication sur
-`test` augmente au moins Z, même s'il ne s'agit que de tests (`0.2.0-test`, `0.2.1-test`,
-`0.2.2-test`…). Une étiquette déjà publiée n'est jamais réutilisée ni déplacée.
+`test` augmente au moins Z, même s'il ne s'agit que de tests. Une étiquette déjà publiée
+n'est jamais réutilisée ni déplacée. Conséquence : une version de test abandonnée (corrigée
+par la suivante) laisse un numéro qui ne sera jamais publié (ex. `0.6.0` et `0.6.1` restent en
+pré-version, `0.6.2` est publiée) ; c'est normal.
 **Chaque version de test contient sa liste de tests à effectuer** :
-`testUtilisateur/plan_de_tests_vX.Y.Z-test.md`, et les retours vont dans
-`testUtilisateur/retour/vX.Y.Z-test/`.
+`testUtilisateur/plan_de_tests_vX.Y.Z.md`, et les retours vont dans
+`testUtilisateur/retour/vX.Y.Z/` (jusqu'à la 0.5.4 : `plan_de_tests_vX.Y.Z-test.md` et
+`retour/vX.Y.Z-test/`).
 Le numéro de build `+N` de `pubspec.yaml` augmente toujours, quelle que soit la version.
 
 ## 1. Préparer une version de test (sur `dev`)
@@ -63,12 +77,17 @@ Ensuite :
 
 ```powershell
 git switch test
-git merge --no-ff -X theirs dev -m "Version de test X.Y.Z-test"
+git merge --no-ff -X theirs dev -m "Version de test X.Y.Z"
 git diff --quiet dev -- lib test pubspec.yaml docs .github   # doit être vrai : code identique à dev
-git tag -a vX.Y.Z-test -m "Version de test X.Y.Z-test"
+git tag -a vX.Y.Z -m "Version de test X.Y.Z"
 git push origin test --follow-tags
 git switch dev
 ```
+
+L'étiquette `vX.Y.Z` est posée sur ce commit de fusion de `test`, qui n'est pas dans `main` :
+la compilation automatique en fait donc une **pré-version** (section 3 bis). Le commit de
+`dev` fusionné (2e parent du commit étiqueté) est celui qui sera fusionné dans `main` à la
+validation (section 5).
 
 `test` contient des commits propres (les fichiers de `livraisons/`) que `dev` n'a pas : une
 avance rapide est donc impossible, on **fusionne** en donnant la priorité à `dev`
@@ -95,12 +114,13 @@ git switch dev
 | Android | `build\app\outputs\flutter-apk\app-release.apk` | le fichier `.apk` |
 | Linux | `build/linux/x64/release/bundle/` | **à construire sous Linux ou WSL2** : `flutter build linux --release`, puis compresser le dossier `bundle` |
 
-Nommer les fichiers avec la version : `bibliotheque_perso-0.1.0-test.1-windows.zip`,
-`bibliotheque_perso-0.1.0-test.1-android.apk`, `bibliotheque_perso-0.1.0-test.1-linux.tar.gz`.
+Nommer les fichiers avec la version : `bibliotheque_perso-X.Y.Z-windows.zip`,
+`bibliotheque_perso-X.Y.Z-android.apk`, `bibliotheque_perso-X.Y.Z-linux.tar.gz`.
 
 Limites actuelles :
-- l'APK est signé avec la **clé de développement** de Flutter : il s'installe, mais une future
-  version signée avec une vraie clé demandera de désinstaller l'ancienne ;
+- l'APK est signé avec la **clé de publication** si `android/key.properties` existe sur le PC
+  (sinon clé de développement, avec un avertissement de Gradle) : voir « Signature de
+  l'APK » (section 3 bis) ;
 - la version Linux ne se construit pas sous Windows : utiliser la compilation automatique
   ci-dessous, qui construit les trois plateformes en même temps.
 
@@ -114,9 +134,10 @@ temps** sur les machines de GitHub.
 | Événement | Ce qui est fait |
 |-----------|-----------------|
 | Push sur la branche `test` | analyse + tests, puis les trois compilations ; fichiers en **artefacts** |
-| Étiquette `v*` poussée (`v0.1.0-test.4`, `v0.1.0`…) | idem, puis **release GitHub** avec les cinq fichiers (section « Où trouver les fichiers ») : *pre-release* si l'étiquette contient `-test.`, release normale sinon |
-| Lancement manuel | onglet **Actions** → « Compilation » → « Run workflow » (choisir la branche ou l'étiquette) |
-| Push sur `dev` ou `main` | **rien** (économie de minutes) |
+| Étiquette `v*` poussée (`v0.6.0`…) | idem, puis **release GitHub** avec les cinq fichiers (section « Où trouver les fichiers ») : *pre-release* si le commit étiqueté n'est pas contenu dans `main` (cas normal : étiquette posée sur `test`) ou si l'étiquette finit par `-test` (anciennes étiquettes) ; release publiée sinon |
+| Push sur `main` (fusion de `dev` validée, section 5) | **seulement** le job « Publier la version validée » : la release `vX.Y.Z` (X.Y.Z de `pubspec.yaml`) passe de *pre-release* à release publiée et « Latest », avec les mêmes fichiers. **Aucune compilation.** |
+| Lancement manuel | onglet **Actions** → « Compilation » → « Run workflow » (choisir la branche ou l'étiquette) : compilation |
+| Push sur `dev` | **rien** (économie de minutes) |
 | Push sur `test` ne touchant que `livraisons/` (section 4) | **rien** (`paths-ignore`) |
 
 Le filtre `paths-ignore: livraisons/**` ne concerne que les push de branche : d'après la
@@ -130,9 +151,12 @@ GitHub lance alors deux exécutions, mais celle de la branche voit que le commit
 ### Étapes
 
 1. **Préparation** : calcule la version des fichiers. Pour une étiquette, c'est l'étiquette
-   sans le `v` (`0.1.0-test.4`) ; le workflow échoue si elle ne commence pas par le `X.Y.Z`
+   sans le `v` (`0.6.0`) ; le workflow échoue si elle ne commence pas par le `X.Y.Z`
    de `pubspec.yaml`. Sans étiquette : `X.Y.Z-build.N` lu dans `pubspec.yaml`
-   (ex. `0.1.0-build.3`).
+   (ex. `0.6.0-build.3`). Pour une étiquette, elle décide aussi pré-version ou version
+   publiée : étiquette finissant par `-test` → pré-version ; sinon `git fetch origin main` puis
+   `git merge-base --is-ancestor <commit étiqueté> origin/main` : vrai → version publiée, faux
+   → pré-version (toute autre erreur de git fait échouer le job).
 2. **Analyse et tests** : `flutter analyze` puis `flutter test` (sous Linux). En cas d'échec,
    rien n'est compilé.
 3. **En parallèle** (Flutter 3.50.0, révision `ab2912035e`, vérifiée à chaque job) :
@@ -148,16 +172,35 @@ GitHub lance alors deux exécutions, mais celle de la branche voit que le commit
      dossier `bibliotheque_perso-<version>/`) ;
    - Android (`ubuntu-latest`, Java 17) : `flutter build apk --release`.
 4. **Release GitHub** (étiquettes seulement) : créée avec le seul `GITHUB_TOKEN` fourni par
-   GitHub, **aucun secret à créer**. Si la release existe déjà (relance du workflow), ses
-   fichiers sont remplacés.
+   GitHub, titre `X.Y.Z (version de test)` pour une pré-version. Les seuls secrets à créer
+   servent à la signature de l'APK (« Signature de l'APK » ci-dessous). Si la release existe
+   déjà (relance du workflow), ses fichiers sont remplacés (son état pré-version / publiée
+   n'est pas modifié).
+5. **Publier la version validée** (push sur `main` seulement, job léger sous Linux) : lit
+   `X.Y.Z` dans `pubspec.yaml`, puis vérifie, dans cet ordre :
+   - `pubspec.yaml` n'a pas de suffixe (`-test`…) → sinon échec ;
+   - la release `vX.Y.Z` existe et n'est pas un brouillon → sinon échec ;
+   - si elle est **déjà publiée** : rien à faire, succès (cas d'un second push sur `main`) ;
+   - elle contient les **cinq fichiers aux noms figés**, non vides → sinon échec ;
+   - le code testé est dans `main` : le commit étiqueté `vX.Y.Z` est un ancêtre de `main`, ou,
+     cas normal, son 2e parent (le commit de `dev` fusionné dans `test`) est un ancêtre de
+     `main` **et** le code (`lib test pubspec.yaml pubspec.lock android windows linux assets
+     installateur outils paquets`) est identique entre ce commit et l'étiquette → sinon échec.
+     Si `main` contient du code plus récent que la version testée, un **avertissement** est
+     affiché (la release garde les fichiers testés) ;
+   - puis `gh release edit vX.Y.Z --prerelease=false --latest --title X.Y.Z`, et contrôle que
+     `/releases/latest` renvoie bien `vX.Y.Z`.
+   En cas d'échec, la release reste en pré-version (l'application ne la propose pas) et le
+   message `::error::` du job dit quoi faire ; après correction, relancer le job (« Re-run
+   jobs ») ou pousser à nouveau sur `main`.
 
 ### Où trouver les fichiers
 
 - `bibliotheque_perso-<version>-windows.zip`, `bibliotheque_perso-<version>-installation.exe`,
   `bibliotheque_perso-<version>-installation.exe.sha256`,
   `bibliotheque_perso-<version>-linux.tar.gz`, `bibliotheque_perso-<version>-android.apk`.
-  `<version>` est l'étiquette sans le `v` (`0.4.0`, `0.4.0-test`) ou `X.Y.Z-build.N` sans
-  étiquette. L'installateur est renommé avec cette version (Inno Setup le produit sous le
+  `<version>` est l'étiquette sans le `v` (`0.6.0` ; anciennement `0.4.0-test`) ou
+  `X.Y.Z-build.N` sans étiquette. L'installateur est renommé avec cette version (Inno Setup le produit sous le
   nom `bibliotheque_perso-X.Y.Z-installation.exe`, sans suffixe) ; la version affichée par
   l'installateur reste `X.Y.Z` de `pubspec.yaml`.
 
@@ -175,9 +218,11 @@ doivent plus changer** (sinon les versions déjà installées ne trouvent plus l
 Exemple de contenu du `.sha256` :
 `574f2a4ac49af7d2700d5a80f40da2b6768b16618f57f1d5c0024321e3421372  bibliotheque_perso-0.3.3-installation.exe`
 
-Les releases de test (`vX.Y.Z-test`, *pre-release*) contiennent les mêmes fichiers nommés
-`bibliotheque_perso-X.Y.Z-test-installation.exe` et `.exe.sha256`. Les releases antérieures
-à 0.4.0 n'ont pas d'installateur. Vérification à la main sous Windows :
+Une version de test est une release `vX.Y.Z` en *pre-release* : mêmes noms de fichiers que la
+version publiée, puisque c'est la même release qui est promue à la validation. Les anciennes
+releases de test (`vX.Y.Z-test`, jusqu'à `v0.5.4-test`, *pre-release*) contiennent les mêmes
+fichiers nommés `bibliotheque_perso-X.Y.Z-test-installation.exe` et `.exe.sha256`. Les
+releases antérieures à 0.4.0 n'ont pas d'installateur. Vérification à la main sous Windows :
 `(Get-FileHash bibliotheque_perso-X.Y.Z-installation.exe -Algorithm SHA256).Hash`
 (majuscules : comparer sans tenir compte de la casse) ; sous Linux : `sha256sum -c <fichier>.sha256`.
 - **Artefacts** (toutes les exécutions) : https://github.com/Zerma1/BibliothequePerso/actions
@@ -196,16 +241,62 @@ créée à la main) ne sont plus nécessaires ; elles restent valables en secour
 
 ### Signature de l'APK
 
-Aucune clé de signature n'est utilisée : l'APK est signé avec la **clé de développement**
-(`signingConfig "debug"` dans `android/app/build.gradle.kts`), comme les builds faits à la
-main. Attention : cette clé est **propre à chaque machine** (`~/.android/debug.keystore`),
-et les machines de GitHub sont neuves à chaque exécution : la clé change donc très
-probablement **à chaque compilation**. Conséquence : un APK compilé par GitHub ne peut sans
-doute pas s'installer par-dessus une version précédente (ni celle du PC, ni une autre de
-GitHub) ; Android refuse la mise à jour et il faut désinstaller l'application, ce qui efface
-ses données. Tant que ce point n'est pas réglé, pour mettre à jour un téléphone qui garde ses
-données, utiliser l'APK compilé sur le PC (section 3). Solution prévue : une vraie clé de
-publication stockée dans un secret GitHub (décision du client).
+Android n'accepte une mise à jour que si elle est signée par **la même clé** que la version
+installée. Jusqu'à la 0.5.2, l'APK était signé avec la clé de développement, différente à
+chaque compilation GitHub : la mise à jour était refusée (E23 de `docs/JOURNAL_ERREURS.md`).
+À partir de la version qui suit la 0.5.2, tous les APK de publication sont signés avec **une clé de publication fixe**
+(décision du client, 2026-12-02).
+
+**La clé** (sur le PC du client, hors du dépôt) : `D:\dev\cles_android\`
+- `bibliotheque_perso_publication.jks` : magasin PKCS12, alias `publication`, mot de passe
+  du magasin = mot de passe de la clé ;
+- `key.properties` : fichier au format Flutter (`storeFile`, `storePassword`, `keyAlias`,
+  `keyPassword`) ;
+- empreinte SHA-256 du certificat (publique, sert à vérifier) :
+  `2D:39:87:83:99:44:B2:CB:65:C6:81:CE:99:E3:EE:3B:91:38:B3:32:45:AB:2D:2B:22:E7:A5:2B:81:A3:8B:52`.
+
+**Sauvegarde obligatoire** : copier le dossier `D:\dev\cles_android` **hors du PC** (clé USB,
+coffre de mots de passe, stockage chiffré…), et le mot de passe à part. **Perdre la clé ou son
+mot de passe = plus aucune mise à jour possible** de l'application Android : il faudrait une
+nouvelle clé, donc désinstaller l'application sur chaque téléphone. Ne jamais commiter la clé,
+`key.properties` ni le mot de passe (`android/.gitignore` ignore `key.properties`, `*.jks`,
+`*.keystore`).
+
+**Comment Gradle trouve la clé** (`android/app/build.gradle.kts`), dans cet ordre :
+1. la variable d'environnement `BIBLIOTHEQUE_CLE_ANDROID_PROPRIETES` (chemin d'un
+   `key.properties`) : utilisée par la compilation automatique ;
+2. `android/key.properties` (sur le PC : copie de `D:\dev\cles_android\key.properties`, ignorée
+   par Git) :
+   `Copy-Item D:\dev\cles_android\key.properties android\key.properties` ;
+3. sinon : clé de développement et avertissement « ATTENTION : aucune clé de publication
+   Android » dans la sortie de Gradle. Un tel APK sert aux essais, **jamais à une
+   publication** (il ne met pas à jour une version installée depuis GitHub).
+
+Un `storeFile` relatif est résolu depuis le dossier du fichier de propriétés.
+
+**Compilation automatique** : deux secrets GitHub (dépôt > Settings > Secrets and variables >
+Actions > « New repository secret ») :
+- `ANDROID_KEYSTORE_BASE64` : le `.jks` encodé en base64 (contenu de
+  `D:\dev\cles_android\secret_ANDROID_KEYSTORE_BASE64.txt`, ou
+  `[Convert]::ToBase64String([IO.File]::ReadAllBytes('D:\dev\cles_android\bibliotheque_perso_publication.jks'))`) ;
+- `ANDROID_KEYSTORE_PASSWORD` : le mot de passe.
+
+Le job « Android » décode la clé dans un dossier temporaire du runner, écrit un
+`key.properties`, compile, puis **vérifie le certificat** de l'APK avec `apksigner verify
+--print-certs` (empreinte SHA-256 ci-dessus écrite en dur dans le workflow) et efface la clé,
+même en cas d'échec. Si un secret manque ou si l'empreinte diffère, le job échoue : aucun APK
+n'est publié avec une autre clé.
+
+**Vérifier un APK à la main** (PC) :
+`D:\dev\android-sdk\build-tools\36.0.0\apksigner.bat verify --print-certs <fichier>.apk` :
+la ligne « Signer #1 certificate SHA-256 digest » doit valoir
+`2d3987839944b2cb65c681ce99e3ee3b9138b33245ab2d2b22e7a52b81a38b52`.
+
+**Passage à la clé de publication (une seule fois)** : la première version signée avec la
+nouvelle clé ne peut pas mettre à jour une version signée avec la clé de développement. Sur
+chaque téléphone, une **dernière désinstallation** est nécessaire : dans l'application,
+**exporter** la bibliothèque (progression comprise), désinstaller, installer le nouvel APK,
+puis **importer** l'export. Les mises à jour suivantes s'installent par-dessus, sans perte.
 
 ### Coût
 
@@ -224,16 +315,16 @@ simplement le dépôt**, les fichiers à installer de l'étape 3 sont commités 
 `test`, dans `livraisons/<version>/` :
 
 ```
-livraisons/0.1.0-test.1/
-    bibliotheque_perso-0.1.0-test.1-windows.zip
-    bibliotheque_perso-0.1.0-test.1-android.apk
+livraisons/X.Y.Z/
+    bibliotheque_perso-X.Y.Z-windows.zip
+    bibliotheque_perso-X.Y.Z-android.apk
     LISEZMOI.md          (comment installer)
 ```
 
 ```powershell
 git switch test
-git add -f livraisons/0.1.0-test.1     # -f : le dossier est ignoré sur dev
-git commit -m "Fichiers à installer de la version 0.1.0-test.1"
+git add -f livraisons/X.Y.Z     # -f : le dossier est ignoré sur dev
+git commit -m "Fichiers à installer de la version de test X.Y.Z"
 git push origin test
 git switch dev
 ```
@@ -252,10 +343,10 @@ ne relance pas la compilation automatique (`paths-ignore`, section 3 bis).
 
 ### « Release » GitHub : créée par le workflow
 
-Pour **chaque étiquette** `v*` poussée (`v0.1.0-test.N` sur `test`, `v0.1.0` sur `main`), la
-release GitHub est désormais **créée automatiquement** par le workflow de compilation
-(section 3 bis), avec les cinq fichiers (zip Windows, installateur et son empreinte
-`.sha256`, tar.gz Linux, apk) ; *pre-release* pour une version de test. Les noms de
+Pour **chaque étiquette** `vX.Y.Z` poussée sur `test`, la release GitHub est **créée
+automatiquement** par le workflow de compilation (section 3 bis), en *pre-release*, avec les
+cinq fichiers (zip Windows, installateur et son empreinte `.sha256`, tar.gz Linux, apk). À la
+validation, la même release est promue en version publiée (section 5). Les noms de
 l'installateur et de son empreinte sont **figés** (section 3 bis, « Noms figés »). Les
 fichiers de `livraisons/` sur `test` restent le moyen du client pour télécharger en
 déplacement (téléchargement du dépôt), la release étant l'autre accès.
@@ -263,29 +354,59 @@ déplacement (téléchargement du dépôt), la release étant l'autre accès.
 En secours seulement (workflow en échec), la release se crée à la main :
 
 1. Sur https://github.com/Zerma1/BibliothequePerso/releases, « Draft a new release ».
-2. Choisir l'étiquette `v0.1.0-test.1`, branche `test`.
-3. Titre : `0.1.0-test.1 (version de test)`. Texte : copier la section correspondante de
+2. Choisir l'étiquette `vX.Y.Z`, branche `test`.
+3. Titre : `X.Y.Z (version de test)`. Texte : copier la section correspondante de
    `docs/VERSIONS.md`.
-4. Joindre les fichiers de l'étape 3.
-5. Cocher **« Set as a pre-release »** pour une version de test (pas pour `main`).
+4. Joindre les fichiers de l'étape 3, **avec les noms figés** (section 3 bis), sinon la
+   promotion de la section 5 échoue.
+5. Cocher **« Set as a pre-release »**.
 6. Publier.
 
 ## 5. Valider puis publier sur `main`
 
-Après essai par le client et son accord explicite :
+Après essai par le client et son accord explicite, on fusionne dans `main` **le commit de
+`dev` qui a servi à la version de test** (normalement `dev` lui-même, s'il n'a pas avancé
+depuis ; sinon ce commit, qui est le 2e parent du commit étiqueté `vX.Y.Z` sur `test`).
+**Pas d'étiquette** : `vX.Y.Z` existe déjà sur `test`. `main` n'est pas un ancêtre de `test`
+(commits de `livraisons/`) : on fusionne `dev`, pas `test`, avec `--no-ff`.
 
 ```powershell
 git switch main
-git merge --ff-only test
-git tag -a v0.1.0 -m "Version 0.1.0"
-git push origin main --follow-tags
+git pull
+git merge --no-ff dev -m "Version X.Y.Z (validée par le client)"
+git push origin main
 git switch dev
 ```
 
-La release est créée automatiquement par le workflow à l'étiquette vX.Y.Z (release normale,
-pas *pre-release* : section 3 bis).
+(Conflit possible dans `.gitignore` : voir E22 de `docs/JOURNAL_ERREURS.md`.)
+
+Le push sur `main` lance **seulement** le job « Publier la version validée » du workflow
+(section 3 bis, étape 5) : la release `vX.Y.Z` passe de *pre-release* à release publiée et
+« Latest », **avec les fichiers déjà testés** (aucune recompilation). L'application la propose
+alors en mise à jour.
+
+**Vérifier ensuite sur GitHub** :
+- onglet Actions : l'exécution « Compilation » du push sur `main` est verte, avec le seul job
+  « Publier la version validée » (les autres apparaissent ignorés) ;
+- https://github.com/Zerma1/BibliothequePerso/releases : `vX.Y.Z` porte le badge **« Latest »**
+  (plus « Pre-release »), titre `X.Y.Z`, cinq fichiers.
+
+Si le job échoue, son message `::error::` explique la cause (release absente ou incomplète,
+code testé absent de `main`, suffixe dans `pubspec.yaml`) ; corriger puis relancer le job.
+En secours, la même promotion se fait à la main : release `vX.Y.Z` → « Edit » → décocher
+« Set as a pre-release », cocher « Set as the latest release », titre `X.Y.Z`, « Update
+release ».
+
+**Versions testées avant la règle du 2026-12-02** (étiquette `vX.Y.Z-test`, jusqu'à
+`v0.5.4-test`) : il n'existe pas de release `vX.Y.Z` à promouvoir, le job échoue donc
+(« Release vX.Y.Z introuvable »). Pour publier une telle version, appliquer l'ancienne
+procédure : étiquette `vX.Y.Z` sur le commit de fusion de `main`, puis
+`git push origin main --follow-tags` ; la compilation de cette étiquette (commit contenu dans
+`main`) crée une release publiée. Relancer ensuite le job de promotion : il constatera que la
+release est déjà publiée.
 
 ## En cas de problème sur une version de test
 
 Ne jamais corriger sur `test` : corriger sur `dev`, puis publier une nouvelle version de test
-(`0.1.0-test.2`) en suivant à nouveau cette procédure.
+avec Z+1 (`X.Y.(Z+1)`) en suivant à nouveau cette procédure. La version de test abandonnée
+reste en *pre-release* (jamais proposée en mise à jour).

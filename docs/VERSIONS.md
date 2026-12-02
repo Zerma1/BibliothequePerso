@@ -6,6 +6,28 @@
 > restent telles quelles ; la prochaine version de test est la **0.2.0-test** (règle du client :
 > chaque version de test a son propre numéro `X.Y.Z-test`, Z+1 à chaque nouvelle itération).
 
+## 0.5.4 — version de test (pré-version), Windows, Android et Linux (2026-12-02)
+
+Première version de test sans suffixe « -test » (règle du client, 2026-12-02) : étiquette
+`v0.5.4` sur `test`, release en pré-version. Même application que la 0.5.4-test ; seule la
+compilation GitHub change (pré-version décidée par la branche, promotion automatique sur
+`main`). Plan de tests : `testUtilisateur/plan_de_tests_v0.5.4.md`.
+
+## 0.5.4-test — version de test, Windows, Android et Linux (2026-12-02)
+
+Même contenu que la 0.5.3-test, dont la release n'a pas été créée : le contrôle de l'empreinte
+du certificat ne reconnaissait pas la forme « V2 Signer: … » de l'apksigner de GitHub (E24 ;
+l'APK était pourtant bien signé avec la clé fixe). Première version signée avec la clé fixe.
+Plan de tests : `testUtilisateur/plan_de_tests_v0.5.4-test.md`.
+
+## 0.5.3-test — version de test (2026-12-02) — release non publiée
+
+Correction E23 : APK Android signé avec une clé de publication fixe (secrets GitHub
+`ANDROID_KEYSTORE_BASE64` et `ANDROID_KEYSTORE_PASSWORD`, empreinte du certificat vérifiée par
+la compilation) ; jusque-là, chaque APK de GitHub avait une clé différente et Android refusait
+la mise à jour. Passage à cette version : dernière désinstallation (export puis import). Plan
+de tests : `testUtilisateur/plan_de_tests_v0.5.3-test.md`.
+
 ## 0.5.2 — publiée sur `main` (2026-12-02)
 
 Même code que la 0.5.2-test, publiée directement à la demande du client (mise à jour depuis

@@ -410,3 +410,48 @@ l'exécution de l'étiquette (ou lancer le workflow à la main) après tout ajou
   d'écriture limité à `.gitignore`). Si Copilot s'arrête en cours, inspecter le worktree
   (`git status`, conflits restants) et le relancer seulement pour les étapes restantes.
 - **Statut** : résolu (`main` = 799aa97, étiquette `v0.5.1`).
+
+### E23 — Android : la mise à jour par l'APK de GitHub est refusée (conflit avec le paquet présent)
+- **Date(s)** : 2026-12-02
+- **Commande** : (client, téléphone Android) installer `bibliotheque_perso-0.5.2-android.apk`
+  de la release `v0.5.2` par-dessus la 0.5.1 installée depuis la release `v0.5.1`.
+- **Erreur** : Android arrête l'installation : conflit avec un paquet déjà présent.
+- **Raison** : l'APK est signé avec la clé de développement (`signingConfig "debug"` dans
+  `android/app/build.gradle.kts`) ; les machines GitHub sont neuves à chaque exécution, donc
+  chaque compilation a une clé différente. Android refuse une mise à jour signée par une autre
+  clé. Risque déjà décrit dans `docs/DEPLOIEMENT.md` (« Signature de l'APK »), jamais réglé.
+- **Solution** : à faire — une clé de publication fixe (keystore), gardée en secret GitHub et
+  sauvegardée par le client ; `build.gradle.kts` et `compilation.yml` signent avec elle. Le
+  passage à cette clé impose une dernière désinstallation (exporter puis réimporter la
+  bibliothèque, progression comprise).
+- **Prévention** : ne jamais publier d'APK signé par une clé qui change ; perdre la clé de
+  publication empêcherait toute mise à jour future (la sauvegarder hors du PC).
+- **Statut** : résolu côté compilation (0.5.4-test signée avec la clé fixe, empreinte vérifiée) ; à confirmer sur téléphone par une mise à jour sans désinstaller à la version suivante.
+
+### E24 — CI : « Certificat de l'APK inattendu (… trouvé : aucun) » à l'étape « Vérifier la signature »
+- **Date(s)** : 2026-12-02
+- **Commande** : workflow Compilation sur l'étiquette `v0.5.3-test` (exécution 46933332159), job
+  Android, étape « Vérifier la signature » (`apksigner verify --print-certs` puis `sed`).
+- **Erreur** : `Error: Certificat de l'APK inattendu (attendu 2d39…8b52, trouvé : aucun).`
+  Les secrets et la compilation avaient réussi (étapes précédentes vertes).
+- **Raison** : (à confirmer avec le journal de l'étape) le `sed` n'attend que la forme
+  `Signer #N certificate SHA-256 digest:` (celle d'apksigner 36.0.0 du PC) ; l'apksigner du
+  runner écrit la ligne autrement. Le test local avait été fait sur la sortie du PC seulement.
+- **Solution** : à faire — reconnaître toute ligne contenant `certificate SHA-256 digest:`,
+  dédoublonner, exiger une seule empreinte égale à l'attendue. Nouvelle version 0.5.4-test
+  (l'étiquette v0.5.3-test, déjà publiée, n'est pas réutilisée).
+- **Prévention** : un contrôle sur la sortie d'un outil doit accepter ses variantes de format
+  connues et afficher la sortie brute pour le diagnostic.
+- **Statut** : résolu (exécution 46935042527 de `v0.5.4-test` : 6 jobs verts, empreinte reconnue sous la forme « V2 Signer: … »).
+
+### E25 — PowerShell : « ambiguous argument 'YwBvAG0AbQBpAHQA' » avec une révision git `^{commit}`
+- **Date(s)** : 2026-12-02 (orchestrateur, puis integrateur-plateformes)
+- **Commande** : `git rev-parse v0.5.1^{commit}` (et `v0.5.4-test^{commit}`) sous PowerShell.
+- **Erreur** : `fatal: ambiguous argument 'YwBvAG0AbQBpAHQA': unknown revision` ; un argument
+  `-encodedCommand` apparaît dans la sortie.
+- **Raison** : sans guillemets, PowerShell lit `{commit}` comme un bloc de script et le passe
+  à git encodé en base64 avec `-encodedCommand`.
+- **Solution** : mettre la révision entre guillemets simples : `git rev-parse 'v0.5.1^{commit}'`.
+- **Prévention** : sous PowerShell, toujours entourer de guillemets simples les révisions git
+  contenant `^{…}` ou `@{…}`.
+- **Statut** : résolu.
