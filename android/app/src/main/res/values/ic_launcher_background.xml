@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Couleurs du fond de l'icône adaptative (dégradé de outils/generer_logo.py). -->
+<resources>
+    <color name="ic_launcher_fond_haut">#3F51B5</color>
+    <color name="ic_launcher_fond_bas">#281E6E</color>
+</resources>

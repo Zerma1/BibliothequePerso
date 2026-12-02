@@ -7,6 +7,7 @@ import 'package:bibliotheque_perso/modeles/erreur_base_de_donnees.dart';
 import 'package:bibliotheque_perso/modeles/ticket.dart';
 import 'package:bibliotheque_perso/services/service_tickets.dart';
 import 'package:bibliotheque_perso/widgets/textes.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -208,6 +209,154 @@ void main() {
     expect(find.text(Textes.commentaires), findsNothing);
     // Page de création inconnue (ticket d'une session précédente).
     expect(find.text(Textes.rouvrirPageCreation), findsNothing);
+  });
+
+  group('texte du ticket copié (tickets #12 et #13)', () {
+    const corps =
+        '**Type :** Bug\n\n### Description\n\nÇa plante & ça « coupe »\n\n'
+        '---\nRepère : BP-0000000000aa (ne pas modifier)\n';
+    late List<String?> copies;
+    late bool copieRefusee;
+
+    setUp(() {
+      copies = <String?>[];
+      copieRefusee = false;
+      service.urlCreation = Uri.https(
+        'github.com',
+        '/exemple/depot/issues/new',
+        <String, String>{
+          'template': 'bug.md',
+          'title': '[Bug] Plantage',
+          'body': corps,
+        },
+      );
+    });
+
+    // Presse-papiers simulé : le canal `flutter/platform` reçoit
+    // `Clipboard.setData` avec `{text: …}`.
+    void simulerPressePapiers(WidgetTester tester) {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (appel) async {
+          if (appel.method == 'Clipboard.setData') {
+            if (copieRefusee) {
+              throw PlatformException(code: 'refus', message: 'Refusé');
+            }
+            copies.add(
+              (appel.arguments as Map<Object?, Object?>)['text'] as String?,
+            );
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+    }
+
+    Future<void> creerTicket(WidgetTester tester) async {
+      await tester.tap(find.text(Textes.nouveauTicket));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextFormField, Textes.libelleTitreTicket),
+        'Plantage',
+      );
+      await tester.tap(find.text(Textes.continuerSurGithub));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets(
+      'Android : texte copié, fenêtre explicative, puis page ouverte',
+      (tester) async {
+        simulerPressePapiers(tester);
+        await afficher(tester, taille: const Size(400, 900));
+        await creerTicket(tester);
+
+        expect(copies, <String?>[corps]);
+        expect(find.text(Textes.titreTexteTicketCopie), findsOneWidget);
+        expect(find.text(Textes.texteTicketCopie), findsOneWidget);
+        expect(liensOuverts, isEmpty);
+
+        await tester.tap(find.text(Textes.continuerSurGithub));
+        await tester.pumpAndSettle();
+        expect(liensOuverts, <Uri>[service.urlCreation]);
+        expect(find.text(Textes.titreTexteTicketCopie), findsNothing);
+        expect(find.text(Textes.ticketPrepare), findsOneWidget);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+
+    testWidgets(
+      'Android : « Annuler » n\'ouvre pas GitHub, le ticket reste listé',
+      (tester) async {
+        simulerPressePapiers(tester);
+        await afficher(tester, taille: const Size(400, 900));
+        await creerTicket(tester);
+
+        await tester.tap(find.text(Textes.annuler));
+        await tester.pumpAndSettle();
+        expect(liensOuverts, isEmpty);
+        expect(find.text(Textes.ticketPrepare), findsNothing);
+        expect(find.text('Plantage'), findsOneWidget);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+
+    testWidgets(
+      'Android : copie refusée, le texte est affiché pour être sélectionné',
+      (tester) async {
+        copieRefusee = true;
+        simulerPressePapiers(tester);
+        await afficher(tester, taille: const Size(400, 900));
+        await creerTicket(tester);
+
+        expect(copies, isEmpty);
+        expect(find.text(Textes.texteTicketNonCopie), findsOneWidget);
+        expect(find.text(Textes.titreTexteTicketNonCopie), findsOneWidget);
+        expect(find.text(Textes.titreTexteTicketCopie), findsNothing);
+        expect(find.widgetWithText(SelectableText, corps), findsOneWidget);
+
+        await tester.tap(find.text(Textes.continuerSurGithub));
+        await tester.pumpAndSettle();
+        expect(liensOuverts, <Uri>[service.urlCreation]);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+
+    testWidgets(
+      'Windows : copie discrète, sans fenêtre, mentionnée dans le message',
+      (tester) async {
+        simulerPressePapiers(tester);
+        await afficher(tester);
+        await creerTicket(tester);
+
+        expect(copies, <String?>[corps]);
+        expect(find.text(Textes.titreTexteTicketCopie), findsNothing);
+        expect(liensOuverts, <Uri>[service.urlCreation]);
+        expect(find.text(Textes.ticketPrepareTexteCopie), findsOneWidget);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    );
+
+    testWidgets(
+      'Windows : « Rouvrir la page de création » copie de nouveau le texte',
+      (tester) async {
+        simulerPressePapiers(tester);
+        await afficher(tester);
+        await creerTicket(tester);
+        await tester.tap(find.text('Plantage'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text(Textes.rouvrirPageCreation));
+        await tester.pumpAndSettle();
+        expect(copies, <String?>[corps, corps]);
+        expect(liensOuverts, <Uri>[service.urlCreation, service.urlCreation]);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    );
   });
 
   testWidgets('Paramètres : section « Aide et retours » avec la pastille', (

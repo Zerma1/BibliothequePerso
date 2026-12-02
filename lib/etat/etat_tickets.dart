@@ -68,6 +68,24 @@ class EtatTickets extends EtatNotifiant {
     return id == null ? null : _urlsCreation[id];
   }
 
+  /// Texte (Markdown) du [ticket] tel qu'il est envoyé à GitHub, repère
+  /// `BP-…` compris, ou `null` si la page de création n'est pas connue.
+  ///
+  /// Sur Android, la page GitHub peut remplacer ce texte par le modèle vide
+  /// (tickets #12 et #13) : l'interface le copie dans le presse-papiers pour
+  /// que l'utilisateur puisse le coller.
+  // Relu dans le paramètre `body` de l'adresse construite par le service,
+  // pour ne pas dupliquer sa construction.
+  // LIMITE : si l'adresse a dû être raccourcie, c'est le texte raccourci
+  // (avec la mention de troncature et le repère) qui est renvoyé ; le
+  // service ne fournit pas le texte complet.
+  String? texteCreation(Ticket ticket) {
+    final adresse = urlCreation(ticket);
+    if (adresse == null) return null;
+    final texte = adresse.queryParameters['body'];
+    return texte == null || texte.trim().isEmpty ? null : texte;
+  }
+
   /// Page du [ticket] sur github.com, ou `null` s'il n'est pas retrouvé.
   Uri? urlPage(Ticket ticket) => ServiceTickets.urlPageTicket(ticket);
 
