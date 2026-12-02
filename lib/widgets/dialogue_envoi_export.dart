@@ -6,6 +6,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as chemins;
 
+import '../etat/description_erreur.dart';
 import '../etat/etat_export.dart';
 import 'constantes_interface.dart';
 import 'envoi_fichier_export.dart';
@@ -67,7 +68,12 @@ class _EtatDialogueEnvoiExport extends State<DialogueEnvoiExport> {
     );
     if (!mounted) return;
     final erreur = resultat.erreur;
-    final detail = erreur?.detail.trim() ?? '';
+    // Erreur imprévue : son détail est technique (souvent en anglais, parfois
+    // avec le chemin privé de l'application) ; il reste noté au journal et
+    // seul le message français est affiché.
+    final detail = erreur == null || erreur.nature == NatureErreur.inattendue
+        ? ''
+        : erreur.detail.trim();
     setState(() {
       _statuts[chemin] = erreur != null
           ? _Statut(

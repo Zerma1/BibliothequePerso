@@ -248,9 +248,11 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.textContaining(Textes.envoiImpossible), findsOneWidget);
+      // Erreur imprévue : le détail technique reste au journal, il n'est pas
+      // affiché (texte souvent en anglais, parfois avec un chemin privé).
       expect(
         find.textContaining('emplacement en lecture seule'),
-        findsOneWidget,
+        findsNothing,
       );
       expect(find.text(Textes.exportPret), findsOneWidget);
     });
