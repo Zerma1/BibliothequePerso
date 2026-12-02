@@ -71,11 +71,13 @@ limité à son scope :
 - Commandes : `flutter pub get`, `flutter analyze`, `flutter test`, `flutter run -d windows`,
   `flutter build windows`, `flutter build apk --release`.
 
-## État actuel (2026-11-17)
+## État actuel (2026-12-02)
 
-- `main` : version **0.2.5** (validée par le client, 2026-11-25).
-- `test` : **0.3.3-test** (un seul .exe 4 choix, base dans %APPDATA%\bibliotheque_perso, Parcourir…),
-  en attente des retours du client. Prochaine : 0.3.4-test.
+- `main` : version **0.4.1** (validée par le client, 2026-12-02 ; étiquette v0.4.1).
+- `test` : **0.4.1-test**, publiée sur `main` en 0.4.1. Prochaine version de test : 0.5.0-test
+  (nouvelle fonctionnalité) ou 0.4.2-test (corrections).
+- Publication sur `main` : `main` n'est pas un ancêtre de `test` (commits `livraisons/`) ;
+  on fusionne `dev` dans `main` avec `--no-ff` (comme 0.3.3 et 0.4.1).
 - Plateformes : Windows d'abord ; Android puis Linux seulement après validation.
 - Suivi des tâches dans `docs/TACHES_EN_COURS.md`.
 
