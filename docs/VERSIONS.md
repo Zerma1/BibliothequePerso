@@ -6,6 +6,14 @@
 > restent telles quelles ; la prochaine version de test est la **0.2.0-test** (règle du client :
 > chaque version de test a son propre numéro `X.Y.Z-test`, Z+1 à chaque nouvelle itération).
 
+## 0.5.3-test — version de test, Windows, Android et Linux (2026-12-02)
+
+Correction E23 : APK Android signé avec une clé de publication fixe (secrets GitHub
+`ANDROID_KEYSTORE_BASE64` et `ANDROID_KEYSTORE_PASSWORD`, empreinte du certificat vérifiée par
+la compilation) ; jusque-là, chaque APK de GitHub avait une clé différente et Android refusait
+la mise à jour. Passage à cette version : dernière désinstallation (export puis import). Plan
+de tests : `testUtilisateur/plan_de_tests_v0.5.3-test.md`.
+
 ## 0.5.2 — publiée sur `main` (2026-12-02)
 
 Même code que la 0.5.2-test, publiée directement à la demande du client (mise à jour depuis
