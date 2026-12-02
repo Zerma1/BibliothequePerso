@@ -314,6 +314,11 @@ l'exécution de l'étiquette (ou lancer le workflow à la main) après tout ajou
   `test/donnees`. 566 tests d'interface passent ainsi.
 - **Prévention** : recette valable tant que E16 est ouvert ; dès que `pdfrx` est importé dans
   `lib/`, ce contournement ne suffit plus (il faudra Visual Studio).
+- **Variante (2026-12-02)** : `flutter test test/ecrans/ecran_tickets_test.dart` dans le paquet
+  temporaire → « Method not found: 'native_window_taskbar_remove_listener' » puis « The Dart
+  compiler exited unexpectedly ». Raison : sans `pubspec.lock`, `pub get` a pris `nativeapi`
+  0.6.3, incompatible avec la copie locale de `cnativeapi` 0.6.2. Solution : **copier aussi
+  `pubspec.lock`** du projet dans le paquet temporaire avant `flutter pub get`.
 - **Statut** : contourné.
 
 ### E18 — Copilot CLI : actions refusées (dossier hors projet, écriture GitHub)
@@ -388,3 +393,20 @@ l'exécution de l'étiquette (ou lancer le workflow à la main) après tout ajou
 - **Prévention** : ne jamais envoyer un `.zip` avec `archive: false` s'il est retéléchargé par
   download-artifact ; après chaque étiquette, vérifier que la release existe avec ses 5 fichiers.
 - **Statut** : résolu (exécution 46864568642 de `v0.5.1-test` : 6 jobs verts, release créée avec ses 5 fichiers).
+
+### E22 — Publication sur main : conflit dans .gitignore lors de la fusion de dev
+- **Date(s)** : 2026-12-02
+- **Commande** : (Copilot, worktree de `main`) `git merge --no-ff origin/dev -m "Version 0.5.1 (validée par le client)"`.
+- **Erreur** : `CONFLICT (content): Merge conflict in .gitignore` ; la fusion a été annulée au
+  premier essai. Au deuxième essai, Copilot a résolu le fichier puis a reçu « Permission denied »
+  sur les commandes git suivantes (E18), laissant la fusion en cours dans le worktree.
+- **Raison** : `main` ajoute à la fin de `.gitignore` un bloc qui lui est propre (`/.idea/`,
+  `/build/`) et `dev` y avait ajouté `bibliotheque_perso.exe.WebView2/` au même endroit.
+- **Solution** : garder les deux blocs (celui de `main` puis celui de `dev`). Vérifié par
+  l'orchestrateur (aucun marqueur restant, seul fichier en conflit), puis Copilot relancé
+  seulement pour `git add .gitignore`, `git commit --no-edit`, l'étiquette et le push.
+- **Prévention** : à chaque publication sur `main`, s'attendre à ce conflit si `.gitignore` a
+  changé sur `dev` : donner la résolution dans la consigne de Copilot (avec l'outil
+  d'écriture limité à `.gitignore`). Si Copilot s'arrête en cours, inspecter le worktree
+  (`git status`, conflits restants) et le relancer seulement pour les étapes restantes.
+- **Statut** : résolu (`main` = 799aa97, étiquette `v0.5.1`).

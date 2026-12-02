@@ -58,14 +58,14 @@ class _EtatEcranTickets extends State<EcranTickets> {
       afficherResultat(context, resultat);
       return;
     }
-    final ouvert = await ouvrirPageGithub(
+    // Le texte du ticket est copié avant l'ouverture (tickets #12 et #13 :
+    // sur Android, GitHub peut l'effacer au profit du modèle vide).
+    await ouvrirCreationTicket(
       context,
       prepare.urlCreation,
+      texte: etat.texteCreation(prepare.ticket),
       ouvrir: widget.ouvrirLien,
     );
-    if (ouvert && context.mounted) {
-      afficherMessage(context, Textes.ticketPrepare);
-    }
   }
 
   void _ouvrirDetail(BuildContext context, Ticket ticket) {
@@ -454,9 +454,11 @@ class _EtatEcranDetailTicket extends State<EcranDetailTicket> {
                   // ticket préparé pendant cette session (voir EtatTickets).
                   if (urlPage == null && urlCreation != null)
                     FilledButton.tonalIcon(
-                      onPressed: () => ouvrirPageGithub(
+                      // Même copie du texte qu'à la création.
+                      onPressed: () => ouvrirCreationTicket(
                         context,
                         urlCreation,
+                        texte: etat.texteCreation(ticket),
                         ouvrir: widget.ouvrirLien,
                       ),
                       icon: const Icon(Icons.open_in_new),

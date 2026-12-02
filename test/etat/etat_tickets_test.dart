@@ -4,6 +4,8 @@ import 'package:bibliotheque_perso/etat/etat_tickets.dart';
 import 'package:bibliotheque_perso/modeles/erreur_base_de_donnees.dart';
 import 'package:bibliotheque_perso/modeles/ticket.dart';
 import 'package:bibliotheque_perso/services/service_tickets.dart';
+import 'package:bibliotheque_perso/sources/client_tickets_github.dart'
+    show construireUrlCreationTicket;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'faux_service_tickets.dart';
@@ -89,6 +91,46 @@ void main() {
       expect(etat.tickets.single.titre, 'Comment exporter ?');
       expect(etat.urlCreation(ticket), service.urlCreation);
       expect(etat.urlPage(ticket), isNull);
+    },
+  );
+
+  test('le texte du ticket est relu tel quel dans la page de création '
+      '(repère compris, caractères spéciaux)', () async {
+    final corps = ServiceTickets.construireCorps(
+      type: TypeTicket.bug,
+      description: "L'écran « Mes tickets » plante : 1 + 1 & 50 % ?",
+      repere: 'BP-0123456789ab',
+      versionApplication: '0.5.1',
+      systeme: 'android (14)',
+    );
+    service.urlCreation = construireUrlCreationTicket(
+      type: TypeTicket.bug,
+      titre: '[Bug] Plantage',
+      corps: corps,
+    );
+
+    final resultat = await etat.preparerTicket(
+      type: TypeTicket.bug,
+      titre: 'Plantage',
+      description: 'peu importe',
+    );
+
+    final texte = etat.texteCreation(resultat.donnee!.ticket);
+    expect(texte, corps);
+    expect(texte, contains('Repère : BP-0123456789ab'));
+  });
+
+  test(
+    "sans page de création connue ni paramètre « body », pas de texte",
+    () async {
+      // Adresse par défaut du faux service : aucun paramètre `body`.
+      final resultat = await etat.preparerTicket(
+        type: TypeTicket.bug,
+        titre: 'Plantage',
+        description: '',
+      );
+      expect(etat.texteCreation(resultat.donnee!.ticket), isNull);
+      expect(etat.texteCreation(ticketEnAttente()), isNull);
     },
   );
 
