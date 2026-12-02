@@ -2924,6 +2924,33 @@ abstract final class Textes {
   /// Adresse copiée.
   static const String adresseCopiee = 'Adresse copiée.';
 
+  /// Titre de la fenêtre affichée sur téléphone avant d'ouvrir la page de
+  /// création d'un ticket (tickets #12 et #13).
+  static const String titreTexteTicketCopie = 'Texte du ticket copié';
+
+  /// Titre de la même fenêtre quand le presse-papiers a refusé le texte.
+  static const String titreTexteTicketNonCopie = 'Texte du ticket à copier';
+
+  /// Explication de la copie du texte d'un ticket : sur téléphone, la page
+  /// GitHub peut remplacer la description par le modèle vide.
+  static const String texteTicketCopie =
+      'Le texte du ticket est copié. Si la page GitHub '
+      "n'affiche pas votre description, remplacez le contenu du champ de "
+      'texte par le texte copié (gardez la ligne « Repère : BP-… »).';
+
+  /// Explication si le presse-papiers a refusé le texte du ticket.
+  static const String texteTicketNonCopie =
+      "Le texte du ticket n'a pas pu être copié. Si la page GitHub "
+      "n'affiche pas votre description, sélectionnez le texte ci-dessous, "
+      'copiez-le et remplacez par lui le contenu du champ de texte (gardez '
+      'la ligne « Repère : BP-… »).';
+
+  /// Ticket préparé, page ouverte, texte copié (ordinateur : message
+  /// discret).
+  static const String ticketPrepareTexteCopie =
+      'Page GitHub ouverte : validez-y le ticket pour le publier. Son texte '
+      'est aussi copié : collez-le si la description est vide.';
+
   // ------------------------------------------------------------- Formatage
 
   /// Date au format français `jj/mm/aaaa`, en heure locale.

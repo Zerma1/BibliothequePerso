@@ -1,3 +1,8 @@
+## 0.5.2 (2026-12-02)
+
+- **Icône Android** : l'application affiche maintenant son propre logo sur le téléphone, adapté à la forme des icônes et aux thèmes d'Android.
+- **Tickets depuis Android** : le texte du ticket est copié avant l'ouverture de GitHub. Si la page affiche un modèle vide, remplacez-le par le texte copié pour que le ticket reste suivi dans « Mes tickets ».
+
 ## 0.5.1 (2026-12-02)
 
 - **Progression de lecture dans l'export** : cochez « Inclure la progression de lecture » pour garder le dernier chapitre lu de chaque titre dans le fichier exporté.

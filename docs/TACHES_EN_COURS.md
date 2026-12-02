@@ -36,6 +36,17 @@ grâce à un repère unique `BP-…` dans le texte du ticket.
   `flutter test` dans le projet et `flutter build windows` en local. Prévenir l'orchestrateur
   une fois fait (il lancera la suite complète des tests puis publiera la 0.5.0-test).
 
+### Version 0.5.1 (validée par le client et publiée sur `main`, 2026-12-02)
+- [ ] Vérifier la release `v0.5.1` (normale, pas *pre-release*), puis tests T du plan
+  0.5.1-test (étiquettes et type des tickets, modèles lus sur `main`) et test M3 (mise à jour
+  0.4.1 → 0.5.1 par le bandeau)
+- [ ] Ticket #4 (étiquettes absentes) : attendu tant que les modèles n'étaient pas sur `main` ;
+  répondre et fermer après les tests T (texte validé par le client)
+- [ ] Ticket #3 (0.5.1-test non trouvée par la recherche de mise à jour) : normal, seules les
+  releases validées sont proposées (`/releases/latest`). Question au client : ajouter un réglage
+  « Recevoir aussi les versions de test » ? Répondre au ticket ensuite
+- [ ] Ticket #2 : fermer avec un commentaire (fonction publiée en 0.5.1)
+
 ### Version 0.5.0-test (décision du client, 2026-12-02)
 Une seule version de test regroupant : compilation GitHub réparée (Windows, Android), ticket #2,
 étiquettes automatiques des tickets, notes de mise à jour (E5) — et livrée pour **Windows,
@@ -67,7 +78,7 @@ publiée avec la release, puis lancement de la mise à jour (`/ACTION=METTREAJOU
 - [x] Réseau : dernière release + téléchargement (developpeur-sources)
 - [x] Service : vérification quotidienne, réglage activé par défaut (developpeur-services) ; relance après mise à jour (/RELANCER)
 - [x] Interface : bandeau, progression, notes de version (developpeur-interface), assemblé dans main.dart
-- [ ] Vérifier la CI corrigée (E13) sur l'étiquette v0.4.1 (poussée le 2026-12-02) : la release doit contenir l'installateur et son .sha256
+- [x] CI vérifiée : `v0.5.1-test` compile Windows, Android, Linux et crée la release (installateur + .sha256 compris), 2026-12-02
 - [ ] Test M3 du plan 0.4.1-test (bandeau puis mise à jour) : possible seulement quand une version plus récente que 0.4.1 sera publiée sur `main`
 
 ### E2. Lecture des formats de liseuse (à faire après E1)
