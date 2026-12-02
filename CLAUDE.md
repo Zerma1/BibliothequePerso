@@ -54,7 +54,7 @@ limité à son scope :
 ## Branches et versions (détail : PLAYBOOK.md section 12)
 
 - **On code uniquement sur `dev`**, et on y teste en local. `test` reçoit les versions de
-  test (`X.Y.Z-test`) à essayer par le client ; `main` sert seulement à publier les versions
+  test (`X.Y.Z`, release en pré-version) à essayer par le client ; `main` sert seulement à publier les versions
   validées par le client. Ne jamais commiter sur `test` ni sur `main` : procédure dans
   `docs/DEPLOIEMENT.md`.
 - Sauvegarde de `dev` (règle du client, 2026-12-02) : l'orchestrateur fait commiter et pousser
@@ -62,11 +62,15 @@ limité à son scope :
   de sécurité, la tâche planifiée Windows « BibliothequePerso - push dev » lance
   `outils/sauvegarde_dev.ps1` chaque heure (commit « Sauvegarde automatique : … » si dev a
   changé ; journal dans `%LOCALAPPDATA%\bibliotheque_perso_sauvegarde_dev.log`).
-- Versions de test : **`X.Y.Z-test`** sur `test` (Z+1 à chaque itération de corrections),
-  toujours accompagnées de `testUtilisateur/plan_de_tests_vX.Y.Z-test.md` ; le client est
-  prévenu quand une version de test est prête.
-- Versions au format `X.Y.Z` : X = rupture, Y = nouvelle fonctionnalité, Z = correction.
-  Dans `pubspec.yaml` : `version: X.Y.Z+N`. Étiquette `vX.Y.Z` sur `main` à chaque version.
+- Versions de test (règle du client, 2026-12-02) : **plus jamais de suffixe « -test »**. Une
+  version de test est `X.Y.Z` avec l'étiquette `vX.Y.Z` posée sur `test` (release en
+  pré-version) ; Z+1 à chaque correction, une étiquette n'est jamais réutilisée ; toujours
+  accompagnée de `testUtilisateur/plan_de_tests_vX.Y.Z.md` ; le client est prévenu quand elle
+  est prête. Validation : `dev` fusionné dans `main` **sans nouvelle étiquette**, la release
+  du même numéro est promue en version publiée par la compilation GitHub. Étiquettes `-test`
+  historiques jusqu'à `v0.5.4-test`.
+- Versions au format `X.Y.Z` : X = rupture, Y = nouvelle fonctionnalité, Z = correction ou
+  version de test. Dans `pubspec.yaml` : `version: X.Y.Z+N`.
 
 ## Environnement
 

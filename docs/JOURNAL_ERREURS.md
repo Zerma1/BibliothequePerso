@@ -426,7 +426,7 @@ l'exécution de l'étiquette (ou lancer le workflow à la main) après tout ajou
   bibliothèque, progression comprise).
 - **Prévention** : ne jamais publier d'APK signé par une clé qui change ; perdre la clé de
   publication empêcherait toute mise à jour future (la sauvegarder hors du PC).
-- **Statut** : ouvert.
+- **Statut** : résolu côté compilation (0.5.4-test signée avec la clé fixe, empreinte vérifiée) ; à confirmer sur téléphone par une mise à jour sans désinstaller à la version suivante.
 
 ### E24 — CI : « Certificat de l'APK inattendu (… trouvé : aucun) » à l'étape « Vérifier la signature »
 - **Date(s)** : 2026-12-02
@@ -442,4 +442,16 @@ l'exécution de l'étiquette (ou lancer le workflow à la main) après tout ajou
   (l'étiquette v0.5.3-test, déjà publiée, n'est pas réutilisée).
 - **Prévention** : un contrôle sur la sortie d'un outil doit accepter ses variantes de format
   connues et afficher la sortie brute pour le diagnostic.
-- **Statut** : ouvert.
+- **Statut** : résolu (exécution 46935042527 de `v0.5.4-test` : 6 jobs verts, empreinte reconnue sous la forme « V2 Signer: … »).
+
+### E25 — PowerShell : « ambiguous argument 'YwBvAG0AbQBpAHQA' » avec une révision git `^{commit}`
+- **Date(s)** : 2026-12-02 (orchestrateur, puis integrateur-plateformes)
+- **Commande** : `git rev-parse v0.5.1^{commit}` (et `v0.5.4-test^{commit}`) sous PowerShell.
+- **Erreur** : `fatal: ambiguous argument 'YwBvAG0AbQBpAHQA': unknown revision` ; un argument
+  `-encodedCommand` apparaît dans la sortie.
+- **Raison** : sans guillemets, PowerShell lit `{commit}` comme un bloc de script et le passe
+  à git encodé en base64 avec `-encodedCommand`.
+- **Solution** : mettre la révision entre guillemets simples : `git rev-parse 'v0.5.1^{commit}'`.
+- **Prévention** : sous PowerShell, toujours entourer de guillemets simples les révisions git
+  contenant `^{…}` ou `@{…}`.
+- **Statut** : résolu.
