@@ -314,6 +314,8 @@ void main() {
     test('un numéro illisible, négatif ou absent est ignoré sans erreur', () {
       expect(ServiceImport.numeroChapitreImporte('3'), isNull);
       expect(ServiceImport.numeroChapitreImporte(-1), isNull);
+      // 0 (oneshot) marquerait tous les chapitres de numéro 0 : ignoré.
+      expect(ServiceImport.numeroChapitreImporte(0), isNull);
       expect(ServiceImport.numeroChapitreImporte(null), isNull);
       expect(ServiceImport.numeroChapitreImporte(double.nan), isNull);
       expect(ServiceImport.numeroChapitreImporte(7), 7.0);
@@ -462,6 +464,99 @@ void main() {
       expect(await cible.numerosLus(idTitre!), <double>[1, 2, 3]);
     });
 
+    test("un ancien fichier sans le champ progressionIncluse reprend la "
+        "progression à l'import", () async {
+      await remplirOrigine();
+      final idTitre = await preparerCible(chapitres: 5);
+      final json = jsonDecode(await jsonOrigine()) as Map<String, Object?>
+        ..remove('progressionIncluse');
+      final resultat = await cible.import().importerTexte(jsonEncode(json));
+      expect(resultat.erreurs, isEmpty);
+      expect(resultat.progressionReprise, isTrue);
+      expect(resultat.progressionsAppliquees, 1);
+      expect(await cible.numerosLus(idTitre!), <double>[1, 2, 3]);
+    });
+
+    test("progressionIncluse à false : le dernier chapitre lu présent dans "
+        "le fichier n'est ni appliqué ni gardé en attente", () async {
+      await remplirOrigine();
+      final idTitre = await preparerCible(chapitres: 5);
+      final json = jsonDecode(await jsonOrigine()) as Map<String, Object?>;
+      // Fichier incohérent (modifié à la main) : le champ l'emporte.
+      json['progressionIncluse'] = false;
+      final resultat = await cible.import().importerTexte(jsonEncode(json));
+      expect(resultat.erreurs, isEmpty);
+      expect(resultat.progressionReprise, isFalse);
+      expect(resultat.progressionsAppliquees, 0);
+      expect(resultat.progressionsEnAttente, 0);
+      expect(await cible.numerosLus(idTitre!), isEmpty);
+      expect(await cible.progressions.chargerProgressionsImportees(), isEmpty);
+    });
+
+    test("progressionIncluse à false pour un titre ajouté : rien n'est gardé "
+        'en attente', () async {
+      await remplirOrigine();
+      await preparerCible();
+      final json = jsonDecode(await jsonOrigine()) as Map<String, Object?>;
+      json['progressionIncluse'] = false;
+      final resultat = await cible.import().importerTexte(jsonEncode(json));
+      expect(resultat.titresAjoutes, 1);
+      expect(resultat.progressionsEnAttente, 0);
+      expect(await cible.progressions.chargerProgressionsImportees(), isEmpty);
+    });
+
+    test("progression locale en avance (lus jusqu'au 4, fichier au 3) : "
+        'aucun chapitre modifié et progression supprimée', () async {
+      await remplirOrigine();
+      final idTitre = await preparerCible(chapitres: 5, lusJusqua: 4);
+      final resultat = await cible.import().importerTexte(await jsonOrigine());
+      expect(resultat.erreurs, isEmpty);
+      expect(resultat.progressionsAppliquees, 0);
+      expect(resultat.progressionsEnAttente, 0);
+      expect(resultat.chapitresMarquesLus, 0);
+      expect(await cible.numerosLus(idTitre!), <double>[1, 2, 3, 4]);
+      expect(await cible.progressions.chargerProgressionsImportees(), isEmpty);
+    });
+
+    test('un dernier chapitre lu décimal (12.5) marque 12 et 12.5 mais pas '
+        '13', () async {
+      final source = await origine.sources.enregistrerSource(sourceMangaDex);
+      final titre = await origine.titres.enregistrerTitre(
+        Titre(idSource: source.id, urlTitre: urlTitreReference, nom: 'Titre'),
+      );
+      List<Chapitre> chapitres(int idTitre) => <Chapitre>[
+        for (final numero in const <double>[12, 12.5, 13])
+          Chapitre(
+            idTitre: idTitre,
+            urlChapitre: '$urlTitreReference/chapitre/$numero',
+            nom: 'Chapitre $numero',
+            numero: numero,
+            langue: 'fr',
+          ),
+      ];
+      await origine.chapitres.enregistrerChapitres(
+        chapitres(titre.id!),
+        idSource: source.id!,
+      );
+      await origine.chapitres.marquerLusJusqua(titre.id!, 12.5);
+
+      final sourceCible = await cible.sources.enregistrerSource(sourceMangaDex);
+      final titreCible = await cible.titres.enregistrerTitre(
+        Titre(
+          idSource: sourceCible.id,
+          urlTitre: urlTitreReference,
+          nom: 'Ici',
+        ),
+      );
+      await cible.chapitres.enregistrerChapitres(
+        chapitres(titreCible.id!),
+        idSource: sourceCible.id!,
+      );
+      final resultat = await cible.import().importerTexte(await jsonOrigine());
+      expect(resultat.chapitresMarquesLus, 2);
+      expect(await cible.numerosLus(titreCible.id!), <double>[12, 12.5]);
+    });
+
     test("sans dépôt des progressions, l'import ignore la progression sans "
         'erreur', () async {
       await remplirOrigine();
@@ -540,6 +635,28 @@ void main() {
       expect(resultat.nombreNouveauxChapitres, 6);
       expect(await cible.numerosLus(titre.id!), <double>[1, 2, 3]);
       expect(await cible.progressions.chargerProgressionsImportees(), isEmpty);
+    });
+
+    test("une fois appliquée par actualiserSiteDuTitre, la progression ne "
+        "marque plus les chapitres suivants qui paraissent ensuite", () async {
+      final titre = await importerSansChapitre();
+      mangaDex.chapitres[urlTitreReference] = _chapitresDuSite(
+        urlTitreReference,
+        4,
+      );
+      await bibliotheque.actualiserSiteDuTitre(titre, titre.idSource!);
+      expect(await cible.numerosLus(titre.id!), <double>[1, 2, 3]);
+      // Nouvelle parution : le chapitre 5 arrive, il reste non lu.
+      mangaDex.chapitres[urlTitreReference] = _chapitresDuSite(
+        urlTitreReference,
+        5,
+      );
+      final resultat = await bibliotheque.actualiserSiteDuTitre(
+        titre,
+        titre.idSource!,
+      );
+      expect(resultat.nombreNouveauxChapitres, 1);
+      expect(await cible.numerosLus(titre.id!), <double>[1, 2, 3]);
     });
 
     test(

@@ -139,11 +139,16 @@ List<SegmentNote> analyserGras(String texte) {
 }
 
 /// Compare deux numéros de version nombre par nombre (« 0.10.0 » après
-/// « 0.9.2 »). Renvoie 0 si l'un des deux n'a aucun nombre.
+/// « 0.9.2 »). Une section sans aucun nombre (« Prochaine version ») est
+/// plus grande que toute version numérotée, donc affichée en tête ; deux
+/// sections sans nombre sont égales. Ordre total, donc tri cohérent.
 int _comparerVersions(String a, String b) {
   final nombresA = _nombres.allMatches(a).map((m) => int.parse(m[0]!));
   final nombresB = _nombres.allMatches(b).map((m) => int.parse(m[0]!));
-  if (nombresA.isEmpty || nombresB.isEmpty) return 0;
+  if (nombresA.isEmpty || nombresB.isEmpty) {
+    if (nombresA.isEmpty && nombresB.isEmpty) return 0;
+    return nombresA.isEmpty ? 1 : -1;
+  }
   final listeA = nombresA.toList();
   final listeB = nombresB.toList();
   for (var i = 0; i < listeA.length && i < listeB.length; i++) {

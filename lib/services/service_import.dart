@@ -1091,8 +1091,10 @@ class ServiceImport {
     if (valeur is! num) return null;
     final numero = valeur.toDouble();
     // Un numéro négatif ne correspond à aucun chapitre réel : il ne doit
-    // rien marquer (et 0, oneshot, est exclu par le dépôt lui-même).
-    return numero.isFinite && numero >= 0 ? numero : null;
+    // rien marquer. 0 (oneshot ou chapitre sans numéro) est ignoré aussi :
+    // `DepotChapitres.marquerLusJusqua(…, 0)` marquerait tous les chapitres
+    // de numéro 0 du titre, pas seulement celui qui avait été lu.
+    return numero.isFinite && numero > 0 ? numero : null;
   }
 
   /// Description personnelle (format 5) d'un titre du fichier : sans espaces
