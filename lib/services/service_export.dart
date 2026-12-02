@@ -136,7 +136,14 @@ class ContenuExport {
     this.niveauxContenu = const <String>[],
     this.equivalences = const <EquivalenceExportee>[],
     this.archiveComplete = false,
+    this.progressionIncluse = true,
   });
+
+  /// `false` si le client a choisi d'exporter **sans** sa progression de
+  /// lecture (ticket #2) : `TitreExporte.dernierChapitreLu` est alors `null`
+  /// pour tous les titres, et le JSON l'indique (`progressionIncluse`) pour
+  /// que l'import ne confonde pas « non exportée » et « aucun chapitre lu ».
+  final bool progressionIncluse;
 
   /// Réglage « Archive complète » du client (format 4).
   final bool archiveComplete;
@@ -280,33 +287,45 @@ class ServiceExport {
   /// maintenant par défaut, heure locale). Si ces noms sont déjà pris (deux
   /// exports dans la même minute), `_2`, `_3`… est ajouté aux deux.
   ///
-  /// Un appel pendant un export en cours reçoit le résultat de celui-ci.
+  /// [inclureProgression] (ticket #2, activée par défaut) : `false` exporte
+  /// sans la progression de lecture (aucun « dernier chapitre lu », ni dans
+  /// le JSON ni dans le Markdown), par exemple pour partager sa liste.
+  ///
+  /// Un appel pendant un export en cours reçoit le résultat de celui-ci
+  /// (même s'il demandait une autre option : c'est un double clic).
   /// Lève une [ErreurService] si un fichier ne peut pas être écrit (aucun
   /// fichier n'est alors laissé à moitié), et laisse passer
   /// `ErreurBaseDeDonnees` si la base est illisible.
-  Future<ResultatExport> exporter({DateTime? date}) {
+  Future<ResultatExport> exporter({
+    DateTime? date,
+    bool inclureProgression = true,
+  }) {
     final enCours = _enCours;
     if (enCours != null) return enCours;
-    final nouveau = _exporter(date ?? _horloge()).then(
-      (resultat) {
-        Journal.actuel.info(
-          CategorieJournal.export,
-          'Export terminé : ${resultat.nombreTitres} titre(s), '
-          '${resultat.nombreSites} site(s) dans '
-          '${chemins.basename(resultat.cheminJson)}',
+    final nouveau =
+        _exporter(
+          date ?? _horloge(),
+          inclureProgression: inclureProgression,
+        ).then(
+          (resultat) {
+            Journal.actuel.info(
+              CategorieJournal.export,
+              'Export terminé : ${resultat.nombreTitres} titre(s), '
+              '${resultat.nombreSites} site(s) dans '
+              '${chemins.basename(resultat.cheminJson)}',
+            );
+            return resultat;
+          },
+          onError: (Object erreur, StackTrace pile) {
+            Journal.actuel.erreur(
+              CategorieJournal.export,
+              'Export impossible',
+              erreur: erreur,
+              pile: pile,
+            );
+            Error.throwWithStackTrace(erreur, pile);
+          },
         );
-        return resultat;
-      },
-      onError: (Object erreur, StackTrace pile) {
-        Journal.actuel.erreur(
-          CategorieJournal.export,
-          'Export impossible',
-          erreur: erreur,
-          pile: pile,
-        );
-        Error.throwWithStackTrace(erreur, pile);
-      },
-    );
     _enCours = nouveau;
     // Libéré après coup, réussite ou échec : un nouvel export reste possible.
     nouveau.then<void>(
@@ -316,8 +335,15 @@ class ServiceExport {
     return nouveau;
   }
 
-  Future<ResultatExport> _exporter(DateTime date) async {
-    final contenu = await chargerContenu(date: date);
+  Future<ResultatExport> _exporter(
+    DateTime date, {
+    required bool inclureProgression,
+  }) async {
+    final lu = await chargerContenu(date: date);
+    // Option appliquée après la lecture plutôt que dans `chargerContenu` :
+    // sa signature reste celle que l'interface (et ses faux services de
+    // test) connaît déjà.
+    final contenu = inclureProgression ? lu : sansProgression(lu);
     final json = produireJson(contenu);
     final markdown = produireMarkdown(contenu);
     try {
@@ -501,6 +527,33 @@ class ServiceExport {
     );
   }
 
+  /// Copie de [contenu] sans progression de lecture (ticket #2) : aucun
+  /// dernier chapitre lu, et [ContenuExport.progressionIncluse] à `false`.
+  /// Le reste (titres, nombres de chapitres, réglages…) est inchangé.
+  /// Fonction pure.
+  static ContenuExport sansProgression(ContenuExport contenu) => ContenuExport(
+    date: contenu.date,
+    versionApplication: contenu.versionApplication,
+    sources: contenu.sources,
+    titres: <TitreExporte>[
+      for (final exporte in contenu.titres)
+        TitreExporte(
+          titre: exporte.titre,
+          source: exporte.source,
+          listes: exporte.listes,
+          categories: exporte.categories,
+          nombreChapitres: exporte.nombreChapitres,
+          sitesSecondaires: exporte.sitesSecondaires,
+        ),
+    ],
+    listes: contenu.listes,
+    languesGenerales: contenu.languesGenerales,
+    niveauxContenu: contenu.niveauxContenu,
+    equivalences: contenu.equivalences,
+    archiveComplete: contenu.archiveComplete,
+    progressionIncluse: false,
+  );
+
   /// Chapitre lu de plus grand numéro (à égalité, le plus récemment publié),
   /// ou `null` si aucun n'est lu. Fonction pure.
   ///
@@ -570,6 +623,15 @@ class ServiceExport {
   ///
   /// Format 5 (compatible) : `titres[].descriptionPerso` (description
   /// personnelle du client, `null` si aucune).
+  ///
+  /// Ticket #2 (ajout compatible, **sans changer de version**) :
+  /// `progressionIncluse` (booléen, à la racine). `false` : le client a
+  /// exporté sans sa progression, et `titres[].dernierChapitreLu` vaut
+  /// `null` partout ; `true` : un `null` veut dire « aucun chapitre lu ».
+  /// Absent (fichiers plus anciens) : la progression y est toujours
+  /// incluse. La version reste 5 parce qu'un lecteur qui ignore ce champ
+  /// n'interprète rien de travers (il ne reprend pas la progression) ;
+  /// passer à 6 ferait refuser ces fichiers par l'application 0.4.1.
   static String produireJson(ContenuExport contenu) {
     Map<String, Object?> versSource(Source source) => <String, Object?>{
       'nom': source.nom,
@@ -664,6 +726,9 @@ class ServiceExport {
       'version': versionFormatExport,
       'dateExport': contenu.date.toUtc().toIso8601String(),
       'versionApplication': contenu.versionApplication,
+      // Ticket #2 : distingue « progression non exportée » de « aucun
+      // chapitre lu » (voir le commentaire de la méthode).
+      'progressionIncluse': contenu.progressionIncluse,
       'reglages': <String, Object?>{
         'langues': contenu.languesGenerales,
         'niveauxContenu': contenu.niveauxContenu,
@@ -700,7 +765,8 @@ class ServiceExport {
   /// si des titres n'appartiennent à aucune liste, puis les catégories
   /// regroupées (s'il y en a), puis les sites. Chaque
   /// titre est un lien `[Nom](url)` suivi de son site, de ses catégories et
-  /// du dernier chapitre lu. Un titre présent dans plusieurs listes apparaît
+  /// du dernier chapitre lu (sauf export sans progression,
+  /// [ContenuExport.progressionIncluse]). Un titre présent dans plusieurs listes apparaît
   /// dans chacune.
   static String produireMarkdown(ContenuExport contenu) {
     final tampon = StringBuffer();
@@ -726,7 +792,9 @@ class ServiceExport {
         return;
       }
       for (final exporte in titres) {
-        tampon.writeln(_ligneTitre(exporte));
+        tampon.writeln(
+          _ligneTitre(exporte, progression: contenu.progressionIncluse),
+        );
       }
     }
 
@@ -784,7 +852,10 @@ class ServiceExport {
     return tampon.toString();
   }
 
-  static String _ligneTitre(TitreExporte exporte) {
+  /// Ligne Markdown d'un titre ; [progression] à `false` (export sans
+  /// progression) : ni « dernier chapitre lu » ni « aucun chapitre lu »,
+  /// qui serait faux.
+  static String _ligneTitre(TitreExporte exporte, {required bool progression}) {
     final details = <String>[
       exporte.source == null
           ? 'site inconnu'
@@ -794,12 +865,13 @@ class ServiceExport {
         'autres sites : ${<String>[for (final site in exporte.sitesSecondaires) '${_lien(site.source?.nom ?? 'site inconnu', site.url)}${site.estLienSeul ? ' (lien seul)' : ''}'].join(', ')}',
       if (exporte.categories.isNotEmpty)
         'catégories : ${echapperMarkdown(exporte.categories.join(', '))}',
-      if (exporte.dernierChapitreLu case final chapitre?)
-        'dernier chapitre lu : '
-            '${_numeroLisible(chapitre.numero)}'
-            '${chapitre.langue.isEmpty ? '' : ' (${chapitre.langue})'}'
-      else
-        'aucun chapitre lu',
+      if (progression)
+        if (exporte.dernierChapitreLu case final chapitre?)
+          'dernier chapitre lu : '
+              '${_numeroLisible(chapitre.numero)}'
+              '${chapitre.langue.isEmpty ? '' : ' (${chapitre.langue})'}'
+        else
+          'aucun chapitre lu',
     ];
     return '- ${_lien(exporte.titre.nom, exporte.titre.urlTitre)} — '
         '${details.join(' · ')}';

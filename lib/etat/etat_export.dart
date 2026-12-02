@@ -27,6 +27,7 @@ class EtatExport extends EtatNotifiant {
 
   bool _estEnCours = false;
   bool _estEnImport = false;
+  bool _inclureProgression = true;
   ResultatExport? _dernierResultat;
   DescriptionErreur? _erreur;
 
@@ -48,8 +49,20 @@ class EtatExport extends EtatNotifiant {
   /// Dossier où les exports sont écrits (bouton « Ouvrir le dossier »).
   String get dossierExports => _service.dossierExports;
 
-  /// Exporte les titres et les sites. Une `ErreurService` (fichier non
-  /// écrit) ou une `ErreurBaseDeDonnees` devient un message lisible.
+  /// `true` (par défaut) si le prochain export écrit la progression de
+  /// lecture (ticket #2). Choix gardé pendant la session seulement.
+  bool get inclureProgression => _inclureProgression;
+
+  /// Coche ou décoche « Inclure la progression de lecture ».
+  void modifierInclureProgression(bool inclure) {
+    if (inclure == _inclureProgression) return;
+    _inclureProgression = inclure;
+    notifier();
+  }
+
+  /// Exporte les titres et les sites, avec la progression de lecture si
+  /// [inclureProgression]. Une `ErreurService` (fichier non écrit) ou une
+  /// `ErreurBaseDeDonnees` devient un message lisible.
   ///
   /// Un second appel pendant l'export (double clic) reçoit le même résultat :
   /// le service n'écrit qu'une paire de fichiers.
@@ -58,7 +71,9 @@ class EtatExport extends EtatNotifiant {
     _erreur = null;
     notifier();
     try {
-      final resultat = await _service.exporter();
+      final resultat = await _service.exporter(
+        inclureProgression: _inclureProgression,
+      );
       _dernierResultat = resultat;
       return ResultatAction<ResultatExport>.reussite(resultat);
     } catch (exception, pile) {
@@ -95,7 +110,14 @@ class EtatExport extends EtatNotifiant {
   /// Importe le fichier [chemin] (fusion sans doublon, voir
   /// `ServiceImport`). Un fichier refusé (`ErreurService`) devient un
   /// message lisible ; les lignes en erreur sont dans le résultat.
-  Future<ResultatAction<ResultatImport>> importer(String chemin) async {
+  ///
+  /// [reprendreProgression] (ticket #2, par défaut `true`) : marque lus les
+  /// chapitres jusqu'au dernier chapitre lu du fichier, seulement si
+  /// l'appareil est moins avancé (règle appliquée par le service).
+  Future<ResultatAction<ResultatImport>> importer(
+    String chemin, {
+    bool reprendreProgression = true,
+  }) async {
     final service = _serviceImport;
     final nettoye = chemin.trim();
     if (service == null || nettoye.isEmpty) {
@@ -107,7 +129,10 @@ class EtatExport extends EtatNotifiant {
     _erreur = null;
     notifier();
     try {
-      final resultat = await service.importerFichier(nettoye);
+      final resultat = await service.importerFichier(
+        nettoye,
+        reprendreProgression: reprendreProgression,
+      );
       return ResultatAction<ResultatImport>.reussite(resultat);
     } catch (exception, pile) {
       final description = DescriptionErreur.depuis(exception, pile);

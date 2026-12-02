@@ -20,9 +20,42 @@ grâce à un repère unique `BP-…` dans le texte du ticket.
 - [x] Réseau : lecture des issues et commentaires, URL de création (developpeur-sources)
 - [x] Service tickets (developpeur-services)
 - [x] Écran « Mes tickets » + création + assemblage (developpeur-interface, orchestrateur)
-- [ ] À faire valider par le client : section « Aide et retours » entre Démarrage et Journal ;
-  point sur l'onglet Paramètres ; bouton « Continuer sur GitHub » ; type par défaut Bug ;
-  commentaires en texte brut (Markdown non mis en forme)
+- [x] Validé par le client (0.4.1-test, 2026-12-02 ; publiée sur `main` en 0.4.1) : place de
+  « Aide et retours », type par défaut Bug, point rouge sur l'onglet Paramètres
+- [ ] Remarque du client (0.4.1-test) : le ticket prend automatiquement le type et l'étiquette
+  GitHub selon son type (Suggestion → type « Feature » + étiquette `enhancement` ; Bug → type
+  « Bug » + étiquette `bug`). Sans jeton, la page « New issue » accepte `labels=` dans l'URL
+  seulement pour qui a les droits d'écriture : // LIMITE à vérifier dans la doc GitHub
+  (paramètres d'URL `labels`, `type`, ou modèles d'issue `.github/ISSUE_TEMPLATE/` avec
+  `labels:`/`type:` dans l'en-tête).
+
+### À faire par le client
+- [ ] **Réinstaller Visual Studio Build Tools** (E16, E19) : dans un terminal PowerShell, lancer
+  `winget install --id Microsoft.VisualStudio.2022.BuildTools --exact --force --accept-package-agreements --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"`
+  puis **accepter la demande d'autorisation administrateur** de Windows (10 à 20 min). Bloque :
+  `flutter test` dans le projet et `flutter build windows` en local. Prévenir l'orchestrateur
+  une fois fait (il lancera la suite complète des tests puis publiera la 0.5.0-test).
+
+### Version 0.5.0-test (décision du client, 2026-12-02)
+Une seule version de test regroupant : compilation GitHub réparée (Windows, Android), ticket #2,
+étiquettes automatiques des tickets, notes de mise à jour (E5) — et livrée pour **Windows,
+Android et Linux** (feu vert du client pour Android et Linux). Le plan de tests contiendra des
+tests Android et Linux.
+
+### E4. Ticket GitHub #2 — suivi à l'export (suggestion, 2026-12-02)
+Exporter aussi la progression de lecture (dernier chapitre lu), au choix de l'utilisateur, pour
+synchroniser un autre appareil ; à l'import, reprendre la progression si elle est présente.
+- [ ] À cadrer avec le client, puis données/services/interface (prochaine version : 0.5.0-test)
+
+### E5. Notes de mise à jour dans « À propos » (demande du client, 2026-12-02)
+Dans Paramètres → « À propos », une entrée « Notes de mise à jour » qui ouvre la liste des
+versions (la plus récente en haut) avec leurs nouveautés, lisibles sans connexion.
+- [ ] Contenu : fichier embarqué dans l'application (asset, integrateur-plateformes), rédigé
+  pour l'utilisateur à partir de `docs/VERSIONS.md` (sans les détails techniques : CI,
+  paquets…) ; à compléter à chaque version, comme `docs/VERSIONS.md`
+- [ ] Interface : entrée dans `_SectionAPropos` (`lib/ecrans/ecran_parametres.dart`) et écran
+  ou fenêtre de lecture (developpeur-interface) ; idéalement, après une mise à jour, proposer
+  une fois « Voir les nouveautés »
 
 ### E3. Mise à jour automatique (demande du client, 2026-11-27)
 Une fois par jour, l'application consulte la dernière release GitHub publiée depuis `main`
@@ -34,7 +67,8 @@ publiée avec la release, puis lancement de la mise à jour (`/ACTION=METTREAJOU
 - [x] Réseau : dernière release + téléchargement (developpeur-sources)
 - [x] Service : vérification quotidienne, réglage activé par défaut (developpeur-services) ; relance après mise à jour (/RELANCER)
 - [x] Interface : bandeau, progression, notes de version (developpeur-interface), assemblé dans main.dart
-- [ ] Vérifier la CI corrigée (E13) à la prochaine étiquette : sans release, la mise à jour automatique ne trouve rien
+- [ ] Vérifier la CI corrigée (E13) sur l'étiquette v0.4.1 (poussée le 2026-12-02) : la release doit contenir l'installateur et son .sha256
+- [ ] Test M3 du plan 0.4.1-test (bandeau puis mise à jour) : possible seulement quand une version plus récente que 0.4.1 sera publiée sur `main`
 
 ### E2. Lecture des formats de liseuse (à faire après E1)
 Décisions du client : **CBZ, PDF, EPUB d'abord** (CBR, MOBI/AZW3 ensuite si une bibliothèque

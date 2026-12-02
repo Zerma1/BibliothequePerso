@@ -65,4 +65,44 @@ void main() {
 
     expect(resultat.erreur!.nature, NatureErreur.baseDeDonnees);
   });
+
+  group('progression de lecture (ticket #2)', () {
+    test('incluse par défaut dans l\'export', () async {
+      expect(etat.inclureProgression, isTrue);
+
+      await etat.exporter();
+
+      expect(service.inclureProgressionRecus, <bool>[true]);
+    });
+
+    test('décochée : l\'export la transmet ; une seule notification par '
+        'changement', () async {
+      var notifications = 0;
+      etat.addListener(() => notifications++);
+
+      etat.modifierInclureProgression(false);
+      etat.modifierInclureProgression(false);
+      expect(etat.inclureProgression, isFalse);
+      expect(notifications, 1);
+
+      await etat.exporter();
+      etat.modifierInclureProgression(true);
+      await etat.exporter();
+
+      expect(service.inclureProgressionRecus, <bool>[false, true]);
+    });
+
+    test('l\'import reprend la progression par défaut, sauf demande '
+        'contraire', () async {
+      final importation = FauxServiceImport();
+      final avecImport = EtatExport(service, serviceImport: importation);
+      addTearDown(avecImport.dispose);
+
+      await avecImport.importer('C:/a.json');
+      await avecImport.importer('C:/b.json', reprendreProgression: false);
+
+      expect(importation.chemins, <String>['C:/a.json', 'C:/b.json']);
+      expect(importation.reprendreProgressionRecus, <bool>[true, false]);
+    });
+  });
 }

@@ -59,6 +59,22 @@ add_subdirectory("runner")
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+# flutter_inappwebview_windows (6.2.0-beta.3 -> plugin 0.7.0-beta.3) est compile en C++17
+# et inclut les en-tetes C++/WinRT du Windows SDK. En C++17, winrt/base.h n'a pas
+# <coroutine> (C++20) et inclut <experimental/coroutine>. Depuis MSVC Build Tools 14.51
+# (Visual Studio 2026, image GitHub windows-latest = windows-2025-vs2026), cet en-tete
+# provoque l'erreur STL1011 (error C2338) sauf si la macro ci-dessous est definie.
+# Sources : microsoft/STL, stl/inc/experimental/coroutine (_EMIT_STL_ERROR(STL1011, ...
+# « You can define _SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS to suppress this
+# error for now. ») et wiki « Changelog », section MSVC Build Tools 14.51 (PR #5804).
+# Avec MSVC 14.44 (Visual Studio 2022) la macro est sans effet. Voir JOURNAL_ERREURS.md.
+# LIMITE : Microsoft annonce le retrait prochain de ces en-tetes ; il faudra alors une
+# version du plugin compilee en C++20 (ou forcer CXX_STANDARD 20 sur sa cible, a tester).
+if(TARGET flutter_inappwebview_windows_plugin)
+  target_compile_definitions(flutter_inappwebview_windows_plugin PRIVATE
+    _SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)
+endif()
+
 
 # === Installation ===
 # Support files are copied into place next to the executable, so that it can
