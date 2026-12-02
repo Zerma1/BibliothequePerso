@@ -6,6 +6,11 @@
 > restent telles quelles ; la prochaine version de test est la **0.2.0-test** (règle du client :
 > chaque version de test a son propre numéro `X.Y.Z-test`, Z+1 à chaque nouvelle itération).
 
+## 0.5.2 — publiée sur `main` (2026-12-02)
+
+Même code que la 0.5.2-test, publiée directement à la demande du client (mise à jour depuis
+l'application Android), sans attendre ses retours de test.
+
 ## 0.5.2-test — version de test, Windows, Android et Linux (2026-12-02)
 
 Corrections de la 0.5.1 (tickets GitHub du client). Plan de tests :

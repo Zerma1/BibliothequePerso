@@ -78,10 +78,10 @@ limité à son scope :
 
 ## État actuel (2026-12-02)
 
-- `main` : version **0.5.1** (validée par le client, 2026-12-02 ; étiquette v0.5.1 ;
-  Windows, Android et Linux).
-- `test` : **0.5.2-test** (2026-12-02 ; tickets #11 icône Android, #12/#13 texte du ticket
-  copié), en attente des retours du client (`testUtilisateur/plan_de_tests_v0.5.2-test.md`).
+- `main` : version **0.5.2** (publiée directement à la demande du client, 2026-12-02, sans
+  attendre les retours de la 0.5.2-test, pour la mise à jour depuis Android ; étiquette v0.5.2).
+- `test` : **0.5.2-test** (tickets #11 icône Android, #12/#13 texte du ticket copié) ; les
+  tests du plan `testUtilisateur/plan_de_tests_v0.5.2-test.md` se font sur la 0.5.2.
   Nouveautés suivantes (tickets #9, #10, #3) : 0.6.0-test.
 - Publication sur `main` : `main` n'est pas un ancêtre de `test` (commits `livraisons/`) ;
   on fusionne `dev` dans `main` avec `--no-ff` (comme 0.3.3 et 0.4.1).
