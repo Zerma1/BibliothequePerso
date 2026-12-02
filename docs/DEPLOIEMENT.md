@@ -99,8 +99,9 @@ Nommer les fichiers avec la version : `bibliotheque_perso-0.1.0-test.1-windows.z
 `bibliotheque_perso-0.1.0-test.1-android.apk`, `bibliotheque_perso-0.1.0-test.1-linux.tar.gz`.
 
 Limites actuelles :
-- l'APK est signé avec la **clé de développement** de Flutter : il s'installe, mais une future
-  version signée avec une vraie clé demandera de désinstaller l'ancienne ;
+- l'APK est signé avec la **clé de publication** si `android/key.properties` existe sur le PC
+  (sinon clé de développement, avec un avertissement de Gradle) : voir « Signature de
+  l'APK » (section 3 bis) ;
 - la version Linux ne se construit pas sous Windows : utiliser la compilation automatique
   ci-dessous, qui construit les trois plateformes en même temps.
 
@@ -148,7 +149,8 @@ GitHub lance alors deux exécutions, mais celle de la branche voit que le commit
      dossier `bibliotheque_perso-<version>/`) ;
    - Android (`ubuntu-latest`, Java 17) : `flutter build apk --release`.
 4. **Release GitHub** (étiquettes seulement) : créée avec le seul `GITHUB_TOKEN` fourni par
-   GitHub, **aucun secret à créer**. Si la release existe déjà (relance du workflow), ses
+   GitHub. Les seuls secrets à créer servent à la signature de l'APK (« Signature de
+   l'APK » ci-dessous). Si la release existe déjà (relance du workflow), ses
    fichiers sont remplacés.
 
 ### Où trouver les fichiers
@@ -196,16 +198,62 @@ créée à la main) ne sont plus nécessaires ; elles restent valables en secour
 
 ### Signature de l'APK
 
-Aucune clé de signature n'est utilisée : l'APK est signé avec la **clé de développement**
-(`signingConfig "debug"` dans `android/app/build.gradle.kts`), comme les builds faits à la
-main. Attention : cette clé est **propre à chaque machine** (`~/.android/debug.keystore`),
-et les machines de GitHub sont neuves à chaque exécution : la clé change donc très
-probablement **à chaque compilation**. Conséquence : un APK compilé par GitHub ne peut sans
-doute pas s'installer par-dessus une version précédente (ni celle du PC, ni une autre de
-GitHub) ; Android refuse la mise à jour et il faut désinstaller l'application, ce qui efface
-ses données. Tant que ce point n'est pas réglé, pour mettre à jour un téléphone qui garde ses
-données, utiliser l'APK compilé sur le PC (section 3). Solution prévue : une vraie clé de
-publication stockée dans un secret GitHub (décision du client).
+Android n'accepte une mise à jour que si elle est signée par **la même clé** que la version
+installée. Jusqu'à la 0.5.2, l'APK était signé avec la clé de développement, différente à
+chaque compilation GitHub : la mise à jour était refusée (E23 de `docs/JOURNAL_ERREURS.md`).
+À partir de la version qui suit la 0.5.2, tous les APK de publication sont signés avec **une clé de publication fixe**
+(décision du client, 2026-12-02).
+
+**La clé** (sur le PC du client, hors du dépôt) : `D:\dev\cles_android\`
+- `bibliotheque_perso_publication.jks` : magasin PKCS12, alias `publication`, mot de passe
+  du magasin = mot de passe de la clé ;
+- `key.properties` : fichier au format Flutter (`storeFile`, `storePassword`, `keyAlias`,
+  `keyPassword`) ;
+- empreinte SHA-256 du certificat (publique, sert à vérifier) :
+  `2D:39:87:83:99:44:B2:CB:65:C6:81:CE:99:E3:EE:3B:91:38:B3:32:45:AB:2D:2B:22:E7:A5:2B:81:A3:8B:52`.
+
+**Sauvegarde obligatoire** : copier le dossier `D:\dev\cles_android` **hors du PC** (clé USB,
+coffre de mots de passe, stockage chiffré…), et le mot de passe à part. **Perdre la clé ou son
+mot de passe = plus aucune mise à jour possible** de l'application Android : il faudrait une
+nouvelle clé, donc désinstaller l'application sur chaque téléphone. Ne jamais commiter la clé,
+`key.properties` ni le mot de passe (`android/.gitignore` ignore `key.properties`, `*.jks`,
+`*.keystore`).
+
+**Comment Gradle trouve la clé** (`android/app/build.gradle.kts`), dans cet ordre :
+1. la variable d'environnement `BIBLIOTHEQUE_CLE_ANDROID_PROPRIETES` (chemin d'un
+   `key.properties`) : utilisée par la compilation automatique ;
+2. `android/key.properties` (sur le PC : copie de `D:\dev\cles_android\key.properties`, ignorée
+   par Git) :
+   `Copy-Item D:\dev\cles_android\key.properties android\key.properties` ;
+3. sinon : clé de développement et avertissement « ATTENTION : aucune clé de publication
+   Android » dans la sortie de Gradle. Un tel APK sert aux essais, **jamais à une
+   publication** (il ne met pas à jour une version installée depuis GitHub).
+
+Un `storeFile` relatif est résolu depuis le dossier du fichier de propriétés.
+
+**Compilation automatique** : deux secrets GitHub (dépôt > Settings > Secrets and variables >
+Actions > « New repository secret ») :
+- `ANDROID_KEYSTORE_BASE64` : le `.jks` encodé en base64 (contenu de
+  `D:\dev\cles_android\secret_ANDROID_KEYSTORE_BASE64.txt`, ou
+  `[Convert]::ToBase64String([IO.File]::ReadAllBytes('D:\dev\cles_android\bibliotheque_perso_publication.jks'))`) ;
+- `ANDROID_KEYSTORE_PASSWORD` : le mot de passe.
+
+Le job « Android » décode la clé dans un dossier temporaire du runner, écrit un
+`key.properties`, compile, puis **vérifie le certificat** de l'APK avec `apksigner verify
+--print-certs` (empreinte SHA-256 ci-dessus écrite en dur dans le workflow) et efface la clé,
+même en cas d'échec. Si un secret manque ou si l'empreinte diffère, le job échoue : aucun APK
+n'est publié avec une autre clé.
+
+**Vérifier un APK à la main** (PC) :
+`D:\dev\android-sdk\build-tools\36.0.0\apksigner.bat verify --print-certs <fichier>.apk` :
+la ligne « Signer #1 certificate SHA-256 digest » doit valoir
+`2d3987839944b2cb65c681ce99e3ee3b9138b33245ab2d2b22e7a52b81a38b52`.
+
+**Passage à la clé de publication (une seule fois)** : la première version signée avec la
+nouvelle clé ne peut pas mettre à jour une version signée avec la clé de développement. Sur
+chaque téléphone, une **dernière désinstallation** est nécessaire : dans l'application,
+**exporter** la bibliothèque (progression comprise), désinstaller, installer le nouvel APK,
+puis **importer** l'export. Les mises à jour suivantes s'installent par-dessus, sans perte.
 
 ### Coût
 

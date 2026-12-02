@@ -30,6 +30,13 @@ grâce à un repère unique `BP-…` dans le texte du ticket.
   `labels:`/`type:` dans l'en-tête).
 
 ### À faire par le client
+- [ ] **Secrets GitHub de la clé Android** (E23) : sur github.com, dépôt BibliothequePerso →
+  Settings → Secrets and variables → Actions → New repository secret, deux fois :
+  `ANDROID_KEYSTORE_BASE64` = contenu de `D:\dev\cles_android\secret_ANDROID_KEYSTORE_BASE64.txt`,
+  `ANDROID_KEYSTORE_PASSWORD` = contenu de `D:\dev\cles_android\secret_ANDROID_KEYSTORE_PASSWORD.txt`.
+  Puis supprimer ces deux fichiers `secret_*.txt`. Bloque la publication de la 0.5.3.
+- [ ] **Sauvegarder `D:\dev\cles_android`** (clé `.jks` + `key.properties`) hors du PC (NAS, clé
+  USB) : sans elle, plus aucune mise à jour Android possible sans désinstaller.
 - [ ] **Réinstaller Visual Studio Build Tools** (E16, E19) : dans un terminal PowerShell, lancer
   `winget install --id Microsoft.VisualStudio.2022.BuildTools --exact --force --accept-package-agreements --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"`
   puis **accepter la demande d'autorisation administrateur** de Windows (10 à 20 min). Bloque :

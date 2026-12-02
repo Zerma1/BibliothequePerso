@@ -410,3 +410,20 @@ l'exécution de l'étiquette (ou lancer le workflow à la main) après tout ajou
   d'écriture limité à `.gitignore`). Si Copilot s'arrête en cours, inspecter le worktree
   (`git status`, conflits restants) et le relancer seulement pour les étapes restantes.
 - **Statut** : résolu (`main` = 799aa97, étiquette `v0.5.1`).
+
+### E23 — Android : la mise à jour par l'APK de GitHub est refusée (conflit avec le paquet présent)
+- **Date(s)** : 2026-12-02
+- **Commande** : (client, téléphone Android) installer `bibliotheque_perso-0.5.2-android.apk`
+  de la release `v0.5.2` par-dessus la 0.5.1 installée depuis la release `v0.5.1`.
+- **Erreur** : Android arrête l'installation : conflit avec un paquet déjà présent.
+- **Raison** : l'APK est signé avec la clé de développement (`signingConfig "debug"` dans
+  `android/app/build.gradle.kts`) ; les machines GitHub sont neuves à chaque exécution, donc
+  chaque compilation a une clé différente. Android refuse une mise à jour signée par une autre
+  clé. Risque déjà décrit dans `docs/DEPLOIEMENT.md` (« Signature de l'APK »), jamais réglé.
+- **Solution** : à faire — une clé de publication fixe (keystore), gardée en secret GitHub et
+  sauvegardée par le client ; `build.gradle.kts` et `compilation.yml` signent avec elle. Le
+  passage à cette clé impose une dernière désinstallation (exporter puis réimporter la
+  bibliothèque, progression comprise).
+- **Prévention** : ne jamais publier d'APK signé par une clé qui change ; perdre la clé de
+  publication empêcherait toute mise à jour future (la sauvegarder hors du PC).
+- **Statut** : ouvert.
