@@ -388,7 +388,7 @@ Demandées par le client le 2026-11-15. Le code actuel ne doit pas les fermer :
 | Branche | Rôle |
 |---------|------|
 | `dev` | **Tout le développement se fait ici.** On y code, on y teste en local (`flutter analyze`, `flutter test`, lancement de l'application). |
-| `test` | **Versions de test** à essayer par le client avant publication (`X.Y.Z-test.N`). On n'y code jamais : `dev` y est avancé quand il a passé les vérifications. |
+| `test` | **Versions de test** à essayer par le client avant publication (`X.Y.Z`, release GitHub en pré-version). On n'y code jamais : `dev` y est avancé quand il a passé les vérifications. |
 | `main` | **Réservée au déploiement des versions.** On n'y code jamais directement. |
 
 - Aucun agent ne commite sur `main`.
@@ -396,7 +396,13 @@ Demandées par le client le 2026-11-15. Le code actuel ne doit pas les fermer :
   `docs/DEPLOIEMENT.md`).
 - Une version passe de `test` à `main` seulement quand le client l'a validée et que
   `flutter analyze` et `flutter test` ne signalent aucun problème.
-- La fusion vers `main` est suivie d'une étiquette Git `vX.Y.Z` (exemple : `v1.4.2`).
+- Règle du client (2026-12-02) : **pas de suffixe « -test »**. L'étiquette Git `vX.Y.Z`
+  (exemple : `v1.4.2`) est posée sur `test` ; sa release GitHub est une pré-version, jamais
+  proposée par la mise à jour automatique. Une correction pendant les tests prend un nouveau
+  numéro (Z+1) ; une étiquette n'est jamais réutilisée. À la validation, `dev` est fusionné
+  dans `main` sans nouvelle étiquette et la release du même numéro devient la version
+  publiée (procédure : `docs/DEPLOIEMENT.md`). Étiquettes `-test` historiques jusqu'à
+  `v0.5.4-test`.
 
 ### Numéro de version : `X.Y.Z`
 | Partie | Quand l'augmenter | Exemple |
