@@ -6,11 +6,10 @@
 # - lancement manuel      : onglet Actions > Compilation > « Run workflow ».
 # Rien n'est lancé sur `dev` (économie de minutes GitHub).
 #
-# Aucun secret à créer : seul le GITHUB_TOKEN fourni par GitHub est utilisé.
-# Aucune clé de signature : l'APK est signé avec la clé de développement de Flutter
-# (android/app/build.gradle.kts, signingConfig "debug"), comme les builds faits à la main.
-# LIMITE : la machine GitHub étant neuve à chaque exécution, cette clé change très
-# probablement d'une compilation à l'autre (mise à jour impossible sans désinstaller).
+# Secrets : GITHUB_TOKEN (fourni par GitHub) et, pour la clé de publication Android (E23),
+# ANDROID_KEYSTORE_BASE64 (keystore en base64) et ANDROID_KEYSTORE_PASSWORD, créés par le
+# client. L'APK est toujours signé avec cette clé fixe ; son certificat est vérifié
+# (job « Android », docs/DEPLOIEMENT.md « Signature de l'APK »).
 
 name: Compilation
 
@@ -364,7 +363,7 @@ jobs:
           retention-days: 30
 
   # ---------------------------------------------------------------------------
-  # Android : APK de publication (signé avec la clé de développement).
+  # Android : APK de publication (signé avec la clé de publication fixe).
   # ---------------------------------------------------------------------------
   android:
     name: Android
@@ -404,8 +403,67 @@ jobs:
       - name: Dépendances
         run: flutter pub get
 
+      # Clé de publication fixe (E23, docs/DEPLOIEMENT.md « Signature de l'APK ») : sans elle,
+      # chaque machine GitHub signerait avec une clé de développement différente et Android
+      # refuserait la mise à jour. Secrets créés par le client dans GitHub (Settings > Secrets
+      # and variables > Actions). Un secret absent fait échouer le job : jamais d'APK publié
+      # avec une autre clé. Pas de `set -x` : les secrets ne doivent pas apparaître.
+      - name: Préparer la clé de publication
+        shell: bash
+        env:
+          CLE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          CLE_MOT_DE_PASSE: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CLE_BASE64}" ] || [ -z "${CLE_MOT_DE_PASSE}" ]; then
+            echo "::error::Secret ANDROID_KEYSTORE_BASE64 ou ANDROID_KEYSTORE_PASSWORD absent : APK non signé avec la clé de publication, compilation arrêtée."
+            exit 1
+          fi
+          DOSSIER_CLE="${RUNNER_TEMP}/cle_android"
+          mkdir -p "${DOSSIER_CLE}"
+          chmod 700 "${DOSSIER_CLE}"
+          printf '%s' "${CLE_BASE64}" | tr -d ' \r\n' | base64 -d > "${DOSSIER_CLE}/publication.jks"
+          # Format Flutter standard, lu par android/app/build.gradle.kts.
+          {
+            printf 'storeFile=%s\n' "${DOSSIER_CLE}/publication.jks"
+            printf 'storePassword=%s\n' "${CLE_MOT_DE_PASSE}"
+            printf 'keyAlias=publication\n'
+            printf 'keyPassword=%s\n' "${CLE_MOT_DE_PASSE}"
+          } > "${DOSSIER_CLE}/key.properties"
+          chmod 600 "${DOSSIER_CLE}/publication.jks" "${DOSSIER_CLE}/key.properties"
+          echo "BIBLIOTHEQUE_CLE_ANDROID_PROPRIETES=${DOSSIER_CLE}/key.properties" >> "${GITHUB_ENV}"
+
       - name: Compiler
         run: flutter build apk --release
+
+      # Le certificat de l'APK doit être celui de la clé de publication. Empreinte SHA-256
+      # publique du certificat (2D:39:87:…:8B:52), au format d'apksigner : minuscules, sans
+      # deux-points. apksigner vient des build-tools de l'Android SDK du runner (la version
+      # la plus récente installée).
+      - name: Vérifier la signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          EMPREINTE_ATTENDUE="2d3987839944b2cb65c681ce99e3ee3b9138b33245ab2d2b22e7a52b81a38b52"
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          [ -n "${SDK}" ] || { echo "::error::ANDROID_HOME introuvable."; exit 1; }
+          BUILD_TOOLS="$(ls -d "${SDK}"/build-tools/*/ | sort -V | tail -n 1)"
+          APKSIGNER="${BUILD_TOOLS}apksigner"
+          [ -x "${APKSIGNER}" ] || { echo "::error::apksigner introuvable : ${APKSIGNER}"; exit 1; }
+          APK="build/app/outputs/flutter-apk/app-release.apk"
+          SORTIE="$("${APKSIGNER}" verify --print-certs "${APK}")"
+          echo "${SORTIE}"
+          EMPREINTES="$(printf '%s\n' "${SORTIE}" | sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: *//p' | tr -d ' \r')"
+          if [ "${EMPREINTES}" != "${EMPREINTE_ATTENDUE}" ]; then
+            echo "::error::Certificat de l'APK inattendu (attendu ${EMPREINTE_ATTENDUE}, trouvé : ${EMPREINTES:-aucun})."
+            exit 1
+          fi
+          echo "Signature conforme : clé de publication."
+
+      - name: Effacer la clé de publication
+        if: always()
+        shell: bash
+        run: rm -rf "${RUNNER_TEMP}/cle_android"
 
       - name: Renommer
         shell: bash
