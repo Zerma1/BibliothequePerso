@@ -29,6 +29,13 @@ grâce à un repère unique `BP-…` dans le texte du ticket.
   (paramètres d'URL `labels`, `type`, ou modèles d'issue `.github/ISSUE_TEMPLATE/` avec
   `labels:`/`type:` dans l'en-tête).
 
+### À faire par le client
+- [ ] **Réinstaller Visual Studio Build Tools** (E16, E19) : dans un terminal PowerShell, lancer
+  `winget install --id Microsoft.VisualStudio.2022.BuildTools --exact --force --accept-package-agreements --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"`
+  puis **accepter la demande d'autorisation administrateur** de Windows (10 à 20 min). Bloque :
+  `flutter test` dans le projet et `flutter build windows` en local. Prévenir l'orchestrateur
+  une fois fait (il lancera la suite complète des tests puis publiera la 0.5.0-test).
+
 ### Version 0.5.0-test (décision du client, 2026-12-02)
 Une seule version de test regroupant : compilation GitHub réparée (Windows, Android), ticket #2,
 étiquettes automatiques des tickets, notes de mise à jour (E5) — et livrée pour **Windows,

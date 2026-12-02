@@ -335,3 +335,35 @@ l'exécution de l'étiquette (ou lancer le workflow à la main) après tout ajou
 - **Prévention** : toujours passer `--add-dir` pour un dossier hors projet ; ne pas demander
   à Copilot de vérifications intermédiaires dans la même consigne que des écritures.
 - **Statut** : contourné.
+
+### E19 — winget : « Un package existant a déjà été installé… Mise à niveau introuvable »
+- **Date(s)** : 2026-12-02
+- **Commande** : `winget install --id Microsoft.VisualStudio.2022.BuildTools --exact --override
+  "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"`
+- **Erreur** : « Un package existant a déjà été installé. Tentative de mise à niveau… Aucune
+  version de package plus récente n'est disponible » ; code de sortie 43.
+- **Raison** : les fichiers de Visual Studio ont été supprimés (E16) mais son inscription dans
+  « Applications installées » est restée : winget le croit encore présent.
+- **Solution** : ajouter `--force` à la même commande pour réinstaller.
+- **Prévention** : après une suppression manuelle d'un logiciel, réinstaller avec `--force`.
+- **Suite (même jour)** : avec `--force`, « Échec du programme d'installation avec le code de
+  sortie : 1602 » (winget : code 6). 1602 = installation annulée par l'utilisateur : la demande
+  d'autorisation administrateur (UAC) n'a pas été acceptée, l'installateur étant lancé depuis la
+  session de Claude. Solution : le client lance la commande lui-même et accepte l'UAC.
+- **Statut** : ouvert (réinstallation à faire par le client).
+
+### E20 — « There are multiple heroes that share the same tag within a subtree »
+- **Date(s)** : 2026-12-02
+- **Commande** : `flutter test test/etat test/ecrans test/widgets` (test « ouvre les notes de
+  version » depuis l'accueil).
+- **Erreur** : « There are multiple heroes that share the same tag within a subtree …
+  <default FloatingActionButton tag> » (vérification de Flutter en mode débogage).
+- **Raison** : l'accueil garde tous ses onglets en vie dans un `IndexedStack` ; les boutons
+  flottants de la Bibliothèque et des Sources ont la même étiquette Hero par défaut. Toute
+  ouverture d'écran par le `Navigator` de l'accueil déclenchait l'erreur en mode débogage.
+- **Solution** : `lib/ecrans/ecran_accueil.dart` : chaque onglet enveloppé dans
+  `HeroMode(enabled: i == _indexOnglet)` (structure de l'arbre inchangée, état des onglets
+  conservé).
+- **Prévention** : dans un `IndexedStack`, désactiver les Hero des enfants cachés, ou donner un
+  `heroTag` unique à chaque `FloatingActionButton`.
+- **Statut** : résolu.

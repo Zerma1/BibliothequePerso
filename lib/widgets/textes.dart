@@ -2673,6 +2673,15 @@ abstract final class Textes {
       'Vos tickets sont publiés sur la page GitHub (publique) de '
       "l'application. Leur avancée et les réponses sont suivies ici.";
 
+  // ---------------------------- « Voir les nouveautés » après une mise à jour
+
+  /// Bandeau de l'accueil, proposé une seule fois après une mise à jour.
+  static String nouveautesDeLaVersion(String version) =>
+      'Nouveautés de la version $version';
+
+  /// Bouton du bandeau qui ouvre les notes de mise à jour.
+  static const String voirLesNouveautes = 'Voir les nouveautés';
+
   // ------------------------------------- Mise à jour de l'application (0.4)
 
   /// Bandeau de l'accueil : nouvelle version publiée.

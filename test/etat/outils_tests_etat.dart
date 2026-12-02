@@ -21,6 +21,7 @@ import 'package:bibliotheque_perso/etat/etat_dossier_chapitres.dart';
 import 'package:bibliotheque_perso/etat/etat_export.dart';
 import 'package:bibliotheque_perso/etat/etat_journal.dart';
 import 'package:bibliotheque_perso/etat/etat_mises_a_jour.dart';
+import 'package:bibliotheque_perso/etat/etat_nouveautes.dart';
 import 'package:bibliotheque_perso/etat/etat_parametres.dart';
 import 'package:bibliotheque_perso/etat/etat_parutions.dart';
 import 'package:bibliotheque_perso/etat/etat_rapports_erreur.dart';
@@ -48,6 +49,7 @@ import 'package:bibliotheque_perso/services/service_export.dart';
 import 'package:bibliotheque_perso/services/service_import.dart';
 import 'package:bibliotheque_perso/services/service_journal.dart';
 import 'package:bibliotheque_perso/services/service_mises_a_jour.dart';
+import 'package:bibliotheque_perso/services/service_nouveautes.dart';
 import 'package:bibliotheque_perso/services/service_parametres.dart';
 import 'package:bibliotheque_perso/services/service_rapports_erreur.dart';
 import 'package:bibliotheque_perso/services/service_telechargement.dart';
@@ -2584,6 +2586,45 @@ class FauxServiceDossierChapitres implements ServiceDossierChapitres {
   }
 }
 
+/// Faux `ServiceNouveautes` en mémoire : même règle que le vrai service
+/// (installation neuve : version enregistrée, rien de proposé), appels notés.
+class FauxServiceNouveautes implements ServiceNouveautes {
+  /// Crée le faux service ; [derniereVersionVue] `null` = installation neuve.
+  FauxServiceNouveautes({this.derniereVersionVue});
+
+  /// Dernière version vue enregistrée, ou `null`.
+  String? derniereVersionVue;
+
+  /// Versions passées à [enregistrerDerniereVersionVue], dans l'ordre.
+  final List<String> versionsEnregistrees = <String>[];
+
+  /// Nombre d'appels à [verifierNouveautesAuDemarrage].
+  int verifications = 0;
+
+  @override
+  Future<String?> chargerDerniereVersionVue() async => derniereVersionVue;
+
+  @override
+  Future<void> enregistrerDerniereVersionVue(String version) async {
+    versionsEnregistrees.add(version);
+    derniereVersionVue = version;
+  }
+
+  @override
+  Future<bool> verifierNouveautesAuDemarrage(String versionInstallee) async {
+    verifications++;
+    final derniere = derniereVersionVue;
+    if (derniere == null) {
+      await enregistrerDerniereVersionVue(versionInstallee);
+      return false;
+    }
+    return ServiceNouveautes.doitProposerNouveautes(
+      versionInstallee: versionInstallee,
+      derniereVersionVue: derniere,
+    );
+  }
+}
+
 // ------------------------------------------------------------------ Widgets
 
 /// Enveloppe [enfant] dans les fournisseurs de l'application et un
@@ -2601,6 +2642,8 @@ Widget envelopper(
   FauxServiceCategories? categories,
   FauxServiceDossierChapitres? dossierChapitres,
   FauxServiceJournal? journal,
+  FauxServiceNouveautes? nouveautes,
+  String versionInstallee = '0.0.0',
   Future<int> Function(String chemin)? mesurerTailleJournal,
   Future<List<String>> Function()? listerExports,
   bool verifierMisesAJourAuDemarrage = false,
@@ -2696,6 +2739,14 @@ Widget envelopper(
           create: (_) =>
               EtatJournal(journal, mesurerTaille: mesurerTailleJournal)
                 ..charger(),
+        ),
+      // Bandeau « Nouveautés de la version » seulement si un faux service
+      // est fourni.
+      if (nouveautes != null)
+        ChangeNotifierProvider<EtatNouveautes>(
+          create: (_) =>
+              EtatNouveautes(nouveautes, versionInstallee: versionInstallee)
+                ..demarrer(),
         ),
     ],
     child: BibliothequePersoApp(accueil: enfant),
