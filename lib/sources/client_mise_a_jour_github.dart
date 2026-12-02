@@ -1,6 +1,7 @@
 /// Mise à jour automatique de l'application (version 0.4.0) : lecture de la
-/// dernière release publiée du dépôt public, puis téléchargement vérifié de
-/// son installateur. API REST publique de GitHub, **sans jeton**.
+/// dernière release publiée du dépôt public (ou, depuis la 0.5.5, de la
+/// liste des releases, versions de test comprises), puis téléchargement
+/// vérifié de son installateur. API REST publique de GitHub, **sans jeton**.
 ///
 /// Sources (relevées le 2026-11-27) :
 /// - docs.github.com, « Get the latest release » :
@@ -20,6 +21,7 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import '../modeles/journal.dart';
 import 'client_http_poli.dart';
 import 'constantes_sources.dart';
 import 'empreinte_sha256.dart';
@@ -112,8 +114,9 @@ class FichierRelease {
   final int taille;
 }
 
-/// Dernière release publiée du dépôt (résultat de
-/// [ClientMiseAJourGithub.recupererDerniereVersion]).
+/// Release du dépôt (résultat de
+/// [ClientMiseAJourGithub.recupererDerniereVersion] ou de
+/// [ClientMiseAJourGithub.recupererReleases]).
 class ReleaseApplication {
   /// Crée la description d'une release.
   const ReleaseApplication({
@@ -125,13 +128,25 @@ class ReleaseApplication {
     required this.urlPage,
     required this.installateur,
     required this.fichierEmpreinte,
+    this.preVersion = false,
+    this.apk,
+    this.fichierEmpreinteApk,
   });
 
-  /// Étiquette git (`tag_name`), toujours `vX.Y.Z`.
+  /// Étiquette git (`tag_name`) : `vX.Y.Z`, ou `vX.Y.Z-test` pour les
+  /// anciennes versions de test (jusqu'à `v0.5.4-test`, seulement dans
+  /// [ClientMiseAJourGithub.recupererReleases]).
   final String etiquette;
 
-  /// Version lue dans l'étiquette.
+  /// Version lue dans l'étiquette, sans le suffixe `-test`.
   final VersionApplication version;
+
+  /// `true` si la release est une pré-version (`prerelease`) : version de
+  /// test pas encore validée par le client.
+  final bool preVersion;
+
+  /// `true` pour une ancienne étiquette de test `vX.Y.Z-test`.
+  bool get estEtiquetteTest => etiquette.endsWith(suffixeEtiquetteTest);
 
   /// Titre de la release (`name`), ou `null` s'il est vide.
   final String? nom;
@@ -158,7 +173,23 @@ class ReleaseApplication {
   /// être proposé.
   bool get estTelechargeable =>
       installateur != null && fichierEmpreinte != null;
+
+  /// APK Android `bibliotheque_perso-X.Y.Z-android.apk`, ou `null`.
+  final FichierRelease? apk;
+
+  /// Empreinte `bibliotheque_perso-X.Y.Z-android.apk.sha256`, ou `null`
+  /// (publiée seulement à partir de la 0.5.5).
+  final FichierRelease? fichierEmpreinteApk;
+
+  /// `true` si l'APK **et** son empreinte sont présents (téléchargement
+  /// vérifiable sous Android).
+  bool get estTelechargeableAndroid =>
+      apk != null && fichierEmpreinteApk != null;
 }
+
+/// Suffixe des anciennes étiquettes de test (`v0.5.4-test`), retiré avant
+/// la lecture de la version.
+const String suffixeEtiquetteTest = '-test';
 
 /// L'installateur téléchargé n'a pas l'empreinte SHA-256 attendue (fichier
 /// abîmé ou remplacé) : le fichier a été supprimé.
@@ -221,6 +252,109 @@ class ClientMiseAJourGithub {
       path: '/repos/$proprietaireDepotTickets/$nomDepotTickets/releases/latest',
     );
     final url = uri.toString();
+    final valeur = await _recupererJson(uri, nullSi404: true);
+    if (valeur == null) {
+      return null;
+    }
+    if (valeur is! Map<String, Object?>) {
+      throw ErreurSource(url, 'JSON inattendu : un objet était attendu');
+    }
+    return _lireRelease(valeur, url, accepterEtiquetteTest: false);
+  }
+
+  /// Lit les [nombreReleasesListees] releases les plus récentes du dépôt,
+  /// pré-versions (versions de test) comprises.
+  ///
+  /// docs.github.com, « List releases » :
+  /// `GET /repos/{owner}/{repo}/releases?per_page=N`, « This returns a list
+  /// of releases, which does not include regular Git tags that have not been
+  /// associated with a release » ; les brouillons n'apparaissent que pour
+  /// qui a les droits d'écriture (jamais ici, sans jeton) et sont ignorés
+  /// (`draft: true`) par sécurité.
+  ///
+  /// Sont aussi ignorées, sans erreur (avertissement au journal) : les
+  /// releases dont l'étiquette n'est ni `vX.Y.Z` ni `vX.Y.Z-test`, dont le
+  /// JSON est inattendu (adresse de fichier hors du dépôt comprise), et
+  /// celles qui n'ont **aucun** fichier téléchargeable (ni installateur
+  /// Windows avec son empreinte, ni APK) : release ancienne, ou envoi en
+  /// cours. À l'appelant de vérifier [ReleaseApplication.estTelechargeable]
+  /// ou [ReleaseApplication.estTelechargeableAndroid] selon la plateforme.
+  ///
+  /// Résultat trié par version décroissante ; à version égale, l'étiquette
+  /// `vX.Y.Z` avant `vX.Y.Z-test`, puis la plus récente d'abord. Liste vide
+  /// si le dépôt n'a aucune release (GitHub renvoie `[]`).
+  ///
+  /// LIMITE : une seule page est lue ; une release plus ancienne que les
+  /// [nombreReleasesListees] dernières n'est jamais proposée.
+  ///
+  /// Lève [ErreurLimiteGithub] si la limite de requêtes est atteinte, une
+  /// [ErreurSource] si la réponse n'est pas une liste JSON (ou réseau absent,
+  /// ou 404 : dépôt introuvable).
+  Future<List<ReleaseApplication>> recupererReleases() async {
+    final uri = Uri(
+      scheme: 'https',
+      host: hoteApiGithub,
+      path: '/repos/$proprietaireDepotTickets/$nomDepotTickets/releases',
+      queryParameters: <String, String>{'per_page': '$nombreReleasesListees'},
+    );
+    final url = uri.toString();
+    final valeur = await _recupererJson(uri, nullSi404: false);
+    if (valeur is! List<Object?>) {
+      throw ErreurSource(url, 'JSON inattendu : une liste était attendue');
+    }
+    final releases = <ReleaseApplication>[];
+    for (final element in valeur) {
+      if (element is! Map<String, Object?>) {
+        throw ErreurSource(
+          url,
+          'JSON inattendu : la liste doit contenir des objets',
+        );
+      }
+      // Brouillon : pas encore publié, jamais proposé.
+      if (element['draft'] == true) {
+        continue;
+      }
+      final ReleaseApplication release;
+      try {
+        release = _lireRelease(element, url, accepterEtiquetteTest: true);
+      } on ErreurSource catch (erreur) {
+        // Une release illisible ne doit pas empêcher de proposer les autres.
+        Journal.actuel.avertissement(
+          CategorieJournal.sources,
+          'Release ignorée (« ${element['tag_name']} ») : ${erreur.message}',
+        );
+        continue;
+      }
+      if (!release.estTelechargeable && release.apk == null) {
+        Journal.actuel.info(
+          CategorieJournal.sources,
+          'Release ignorée (« ${release.etiquette} ») : aucun fichier '
+          'téléchargeable',
+        );
+        continue;
+      }
+      releases.add(release);
+    }
+    releases.sort((a, b) {
+      final parVersion = b.version.compareTo(a.version);
+      if (parVersion != 0) return parVersion;
+      if (a.estEtiquetteTest != b.estEtiquetteTest) {
+        return a.estEtiquetteTest ? 1 : -1;
+      }
+      final dateA = a.datePublication;
+      final dateB = b.datePublication;
+      if (dateA == null || dateB == null) {
+        return (dateA == null ? 1 : 0) - (dateB == null ? 1 : 0);
+      }
+      return dateB.compareTo(dateA);
+    });
+    return releases;
+  }
+
+  /// Requête GET vers l'API (suivi de la limite) et décodage du JSON.
+  /// Renvoie `null` sur un 404 si [nullSi404].
+  Future<Object?> _recupererJson(Uri uri, {required bool nullSi404}) async {
+    final url = uri.toString();
     _limite.verifierAvantRequete(url);
     final ReponseOctets reponse;
     try {
@@ -233,16 +367,14 @@ class ClientMiseAJourGithub {
       if (limite != null) {
         throw limite;
       }
-      if (erreur.codeStatut == 404) {
+      if (nullSi404 && erreur.codeStatut == 404) {
         return null;
       }
       rethrow;
     }
     _limite.noterReponse(reponse.enTetes);
-
-    final Object? valeur;
     try {
-      valeur = jsonDecode(utf8.decode(reponse.octets));
+      return jsonDecode(utf8.decode(reponse.octets));
     } on FormatException catch (erreur) {
       throw ErreurSource(
         url,
@@ -251,39 +383,59 @@ class ClientMiseAJourGithub {
         codeStatut: reponse.codeStatut,
       );
     }
-    if (valeur is! Map<String, Object?>) {
-      throw ErreurSource(
-        url,
-        'JSON inattendu : un objet était attendu',
-        codeStatut: reponse.codeStatut,
-      );
-    }
-    return _lireRelease(valeur, url);
   }
 
-  ReleaseApplication _lireRelease(Map<String, Object?> objet, String url) {
+  /// Lit une release ; [accepterEtiquetteTest] autorise `vX.Y.Z-test`.
+  ReleaseApplication _lireRelease(
+    Map<String, Object?> objet,
+    String url, {
+    required bool accepterEtiquetteTest,
+  }) {
     final etiquette = objet.lireTexte('tag_name', url);
-    // Seules les releases `vX.Y.Z` (publiées depuis `main`) sont des mises à
-    // jour ; une étiquette de test publiée par erreur sans « pre-release »
-    // ne doit pas être proposée.
-    final version = etiquette.startsWith('v')
-        ? VersionApplication.analyser(etiquette.substring(1))
-        : null;
+    // Pour la dernière release publiée, seules les étiquettes `vX.Y.Z` sont
+    // des mises à jour : une étiquette de test publiée par erreur sans
+    // « pre-release » ne doit pas être proposée. Dans la liste, les
+    // anciennes étiquettes `vX.Y.Z-test` sont lues (version sans suffixe).
+    var texteVersion = etiquette.startsWith('v') ? etiquette.substring(1) : '';
+    if (accepterEtiquetteTest && texteVersion.endsWith(suffixeEtiquetteTest)) {
+      texteVersion = texteVersion.substring(
+        0,
+        texteVersion.length - suffixeEtiquetteTest.length,
+      );
+    }
+    final version = VersionApplication.analyser(texteVersion);
     if (version == null) {
       throw ErreurSource(
         url,
-        "Dernière release inattendue : étiquette « $etiquette » au lieu de "
-        'vX.Y.Z',
+        "Release inattendue : étiquette « $etiquette » au lieu de "
+        '${accepterEtiquetteTest ? 'vX.Y.Z ou vX.Y.Z-test' : 'vX.Y.Z'}',
       );
     }
+    final prerelease = objet['prerelease'];
+    if (prerelease != null && prerelease is! bool) {
+      throw ErreurSource(
+        url,
+        'Structure JSON inattendue : « prerelease » doit être un booléen',
+      );
+    }
+    // Les fichiers portent l'étiquette sans le `v` (« Noms figés » :
+    // `bibliotheque_perso-0.5.4-test-installation.exe` pour `v0.5.4-test`).
+    final versionFichiers = etiquette.substring(1);
     final nomInstallateur =
-        '$prefixeNomInstallateur$version$suffixeNomInstallateur';
+        '$prefixeNomInstallateur$versionFichiers$suffixeNomInstallateur';
     final nomEmpreinte = '$nomInstallateur$extensionFichierEmpreinte';
-    FichierRelease? installateur;
-    FichierRelease? empreinte;
+    final nomApk = '$prefixeNomInstallateur$versionFichiers$suffixeNomApk';
+    final nomEmpreinteApk = '$nomApk$extensionFichierEmpreinte';
+    final attendus = <String>{
+      nomInstallateur,
+      nomEmpreinte,
+      nomApk,
+      nomEmpreinteApk,
+    };
+    final lus = <String, FichierRelease>{};
     for (final fichier in objet.lireListeObjets('assets', url)) {
       final nom = fichier.lireTexte('name', url);
-      if (nom != nomInstallateur && nom != nomEmpreinte) {
+      if (!attendus.contains(nom)) {
         continue;
       }
       // `open` : envoi du fichier pas encore terminé, il n'est pas
@@ -292,16 +444,11 @@ class ClientMiseAJourGithub {
       if (etat != null && etat != 'uploaded') {
         continue;
       }
-      final lu = FichierRelease(
+      lus[nom] = FichierRelease(
         nom: nom,
-        url: _lireUrlFichier(fichier, url),
+        url: _lireUrlFichier(fichier, url, etiquette: etiquette, nom: nom),
         taille: fichier.lireEntier('size', url),
       );
-      if (nom == nomInstallateur) {
-        installateur = lu;
-      } else {
-        empreinte = lu;
-      }
     }
     final nom = objet.lireTexteOptionnel('name', url);
     final datePublication = objet.lireTexteOptionnel('published_at', url);
@@ -314,38 +461,109 @@ class ClientMiseAJourGithub {
           ? null
           : DateTime.tryParse(datePublication)?.toUtc(),
       urlPage: objet.lireTexte('html_url', url),
-      installateur: installateur,
-      fichierEmpreinte: empreinte,
+      installateur: lus[nomInstallateur],
+      fichierEmpreinte: lus[nomEmpreinte],
+      preVersion: prerelease == true,
+      apk: lus[nomApk],
+      fichierEmpreinteApk: lus[nomEmpreinteApk],
     );
   }
 
-  /// `browser_download_url` vérifiée : seulement en https sur github.com,
-  /// sous `/Zerma1/BibliothequePerso/releases/download/` (jamais un autre
-  /// hôte, pour ne pas exécuter un fichier venu d'ailleurs).
-  static Uri _lireUrlFichier(Map<String, Object?> fichier, String url) {
+  /// `browser_download_url` vérifiée : exactement
+  /// `https://github.com/Zerma1/BibliothequePerso/releases/download/`
+  /// `<etiquette>/<nom>` (jamais un autre hôte, dépôt ou release, pour ne pas
+  /// exécuter un fichier venu d'ailleurs).
+  ///
+  /// Refusés : port explicite, informations d'utilisateur, requête,
+  /// fragment, segment `.` ou `..` (même encodé, `%2e%2e`) et segment
+  /// contenant un séparateur après décodage (`%2f`, `%5c`).
+  static Uri _lireUrlFichier(
+    Map<String, Object?> fichier,
+    String url, {
+    required String etiquette,
+    required String nom,
+  }) {
     final texte = fichier.lireTexte('browser_download_url', url);
-    final adresse = Uri.tryParse(texte);
-    final prefixe =
-        '/$proprietaireDepotTickets/$nomDepotTickets/releases/download/';
-    if (adresse == null ||
-        adresse.scheme != 'https' ||
-        adresse.host != hoteSiteGithub ||
-        !adresse.path.startsWith(prefixe)) {
+    final cause = _causeRefusUrlFichier(texte, etiquette: etiquette, nom: nom);
+    if (cause != null) {
       throw ErreurSource(
         url,
-        'JSON inattendu : adresse de fichier hors des releases du dépôt '
-        '($texte)',
+        'JSON inattendu : adresse de fichier refusée, $cause ($texte)',
       );
     }
-    return adresse;
+    return Uri.parse(texte);
+  }
+
+  /// Raison du refus de l'adresse [texte], ou null si elle est acceptée.
+  static String? _causeRefusUrlFichier(
+    String texte, {
+    required String etiquette,
+    required String nom,
+  }) {
+    final adresse = Uri.tryParse(texte);
+    if (adresse == null) {
+      return 'adresse illisible';
+    }
+    if (adresse.scheme != 'https' || adresse.host != hoteSiteGithub) {
+      return 'https://$hoteSiteGithub attendu';
+    }
+    if (adresse.hasPort || adresse.userInfo.isNotEmpty) {
+      return "port ou informations d'utilisateur interdits";
+    }
+    if (adresse.hasQuery || adresse.hasFragment) {
+      return 'requête ou fragment interdits';
+    }
+    // Le texte brut est relu : `Uri.parse` retire les segments `.`/`..`
+    // (même `%2e%2e`) et le port par défaut `:443` (essai du 2026-12-02),
+    // qui ne se voient donc plus dans `adresse`.
+    const debut = 'https://$hoteSiteGithub/';
+    if (!texte.startsWith(debut)) {
+      return 'https://$hoteSiteGithub/ attendu au début, sans port ni '
+          "informations d'utilisateur";
+    }
+    final segments = <String>[];
+    for (final brut in texte.substring(debut.length).split('/')) {
+      final String segment;
+      try {
+        segment = Uri.decodeComponent(brut);
+      } on ArgumentError {
+        return 'encodage invalide';
+      } on FormatException {
+        return 'encodage invalide';
+      }
+      if (segment == '.' ||
+          segment == '..' ||
+          segment.contains('/') ||
+          segment.contains(r'\')) {
+        return 'segment « $segment » interdit';
+      }
+      segments.add(segment);
+    }
+    final attendus = <String>[
+      proprietaireDepotTickets,
+      nomDepotTickets,
+      'releases',
+      'download',
+      etiquette,
+      nom,
+    ];
+    // Comparaison par jointure : aucun segment ne contient `/` (vérifié
+    // ci-dessus), donc deux listes de même jointure sont égales.
+    final cheminAttendu = attendus.join('/');
+    if (segments.join('/') != cheminAttendu ||
+        adresse.pathSegments.join('/') != cheminAttendu) {
+      return 'chemin /$cheminAttendu attendu';
+    }
+    return null;
   }
 
   /// Télécharge le fichier `.sha256` [url] et renvoie l'empreinte (64
   /// hexadécimaux, en minuscules).
   ///
   /// Format attendu (« Noms figés ») : 64 hexadécimaux, deux espaces, puis
-  /// le nom du `.exe`, sur une ligne. Le nom lu doit valoir [nomFichierAttendu] ; à défaut, le dernier
-  /// segment de [url] sans `.sha256`. Lève une [ErreurSource] si le fichier
+  /// le nom du fichier vérifié (installateur ou APK), sur une ligne. Le nom
+  /// lu doit valoir [nomFichierAttendu] ; à défaut, le dernier segment de
+  /// [url] sans `.sha256`. Lève une [ErreurSource] si le fichier
   /// dépasse [tailleMaxFichierEmpreinte] octets, n'a pas ce format ou porte
   /// un autre nom.
   Future<String> recupererEmpreinteAttendue(
@@ -438,7 +656,7 @@ class ClientMiseAJourGithub {
     if (tailleAttendue != null && tailleAttendue > tailleMax) {
       throw ErreurSource(
         adresse,
-        'Installateur trop gros ($tailleAttendue o, maximum $tailleMax o)',
+        'Fichier trop gros ($tailleAttendue o, maximum $tailleMax o)',
       );
     }
     final partiel = File('$cheminDestination.part');
@@ -452,7 +670,7 @@ class ClientMiseAJourGithub {
         await reponse.flux.listen(null).cancel();
         throw ErreurSource(
           adresse,
-          'Installateur trop gros ($annoncee o, maximum $tailleMax o)',
+          'Fichier trop gros ($annoncee o, maximum $tailleMax o)',
           codeStatut: reponse.codeStatut,
         );
       }
@@ -469,7 +687,7 @@ class ClientMiseAJourGithub {
         if (recus > tailleMax) {
           throw ErreurSource(
             adresse,
-            'Installateur trop gros (plus de $tailleMax o)',
+            'Fichier trop gros (plus de $tailleMax o)',
             codeStatut: reponse.codeStatut,
           );
         }
@@ -482,7 +700,7 @@ class ClientMiseAJourGithub {
       if (tailleAttendue != null && recus != tailleAttendue) {
         throw ErreurSource(
           adresse,
-          'Installateur incomplet ($recus o reçus, $tailleAttendue o '
+          'Fichier incomplet ($recus o reçus, $tailleAttendue o '
           'attendus)',
           codeStatut: reponse.codeStatut,
           octetsRecus: recus,
@@ -492,7 +710,7 @@ class ClientMiseAJourGithub {
       if (obtenue != attendue) {
         throw ErreurEmpreinteInstallateur(
           adresse,
-          "Installateur refusé : son empreinte SHA-256 ne correspond pas à "
+          "Fichier refusé : son empreinte SHA-256 ne correspond pas à "
           'celle de la release (fichier abîmé ou remplacé)',
           empreinteAttendue: attendue,
           empreinteObtenue: obtenue,
@@ -504,7 +722,7 @@ class ClientMiseAJourGithub {
     } on FileSystemException catch (erreur) {
       throw ErreurSource(
         adresse,
-        "Écriture de l'installateur impossible (${erreur.path ?? ''})",
+        "Écriture du fichier téléchargé impossible (${erreur.path ?? ''})",
         cause: erreur,
       );
     } finally {

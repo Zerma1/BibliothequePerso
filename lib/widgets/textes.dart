@@ -2743,10 +2743,69 @@ abstract final class Textes {
   static const String sectionMiseAJourApplication =
       "Mise à jour de l'application";
 
-  /// Résumé de la section repliée.
-  static String resumeMiseAJourApplication(String version, bool active) =>
+  /// Résumé de la section repliée ; [versionsTest] : « Recevoir aussi les
+  /// versions de test » activé.
+  static String resumeMiseAJourApplication(
+    String version,
+    bool active, {
+    bool versionsTest = false,
+  }) =>
       'Version $version · '
-      '${active ? 'vérification quotidienne' : 'vérification désactivée'}';
+      '${active ? 'vérification quotidienne' : 'vérification désactivée'}'
+      '${versionsTest ? ' · versions de test' : ''}';
+
+  // ------------------------------ Versions de test et Android (0.5.5, #3)
+
+  /// Bandeau de l'accueil : nouvelle version de test publiée.
+  static String versionTestDisponible(String version) =>
+      'Version de test $version disponible';
+
+  /// Titre du dialogue des notes d'une version de test.
+  static String titreNotesVersionTest(String version) =>
+      'Nouveautés de la version de test $version';
+
+  /// Mention dans le dialogue des notes d'une version de test.
+  static const String versionDeTestMention =
+      "Version de test : elle n'est pas encore validée et peut contenir des "
+      'bugs.';
+
+  /// Résultat : nouvelle version de test disponible (Paramètres).
+  static String nouvelleVersionTestTrouvee(String version) =>
+      'La version de test $version est disponible.';
+
+  /// Interrupteur des versions de test (Paramètres).
+  static const String recevoirVersionsTest =
+      'Recevoir aussi les versions de test';
+
+  /// Explication sous l'interrupteur des versions de test.
+  static const String explicationVersionsTest =
+      'Les versions de test ne sont pas encore validées et peuvent contenir '
+      'des bugs. Elles servent à aider au débogage avant la publication.';
+
+  /// Android : installateur d'Android ouvert sur la mise à jour.
+  static const String installateurAndroidOuvert =
+      'Installateur ouvert : touchez « Mettre à jour ».';
+
+  /// Android : titre de la fenêtre qui demande l'autorisation d'installer.
+  static const String titreAutorisationInstallation = 'Autorisation nécessaire';
+
+  /// Android : explication de l'autorisation « Installer des applications
+  /// inconnues ».
+  static const String explicationAutorisationInstallation =
+      "Android doit autoriser l'application à installer ses mises à jour. "
+      'Ouvrez le réglage, activez « Autoriser cette source », puis revenez '
+      "ici : l'installation reprendra.";
+
+  /// Android : bouton qui ouvre le réglage des sources inconnues.
+  static const String ouvrirReglageInstallation = 'Ouvrir le réglage';
+
+  /// Android : le réglage des sources inconnues n'a pas pu être ouvert.
+  static const String reglageInstallationImpossible =
+      "Le réglage n'a pas pu être ouvert : cherchez « Installer des "
+      "applications inconnues » dans les réglages d'Android.";
+
+  /// Titre de la fenêtre d'échec de la mise à jour.
+  static const String titreEchecMiseAJour = 'Mise à jour impossible';
 
   /// Interrupteur de la vérification quotidienne.
   static const String verifierChaqueJour =

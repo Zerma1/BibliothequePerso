@@ -1,6 +1,6 @@
 // Tests de ClientMiseAJourGithub, de comparerVersions et du calcul SHA-256 :
-// réponses enregistrées (test/sources/exemples_json/github_release_latest.json)
-// et flux simulés, aucun appel réseau réel.
+// réponses enregistrées (test/sources/exemples_json/github_release_latest.json
+// et github_releases_liste.json) et flux simulés, aucun appel réseau réel.
 
 import 'dart:async';
 import 'dart:convert';
@@ -247,6 +247,298 @@ void main() {
         throwsA(isA<ErreurLimiteGithub>()),
       );
       expect(requetes, hasLength(1));
+    });
+  });
+
+  group('recupererDerniereVersion (APK)', () {
+    test('APK et son empreinte lus ; ancien nom .apk ignoré', () async {
+      final json = _release();
+      final fichiers = json['assets']! as List<Object?>;
+      // L'exemple contient `bibliotheque_perso-0.4.0.apk` (pas le nom figé).
+      var release = await creer((_) async => reponseJson(jsonEncode(json)))
+          .recupererDerniereVersion();
+      expect(release!.apk, isNull);
+      expect(release.preVersion, isFalse);
+      fichiers.addAll(<Object?>[
+        <String, Object?>{
+          'name': 'bibliotheque_perso-0.4.0-android.apk',
+          'state': 'uploaded',
+          'size': 1234,
+          'browser_download_url':
+              'https://github.com/Zerma1/BibliothequePerso/releases/download/'
+              'v0.4.0/bibliotheque_perso-0.4.0-android.apk',
+        },
+        <String, Object?>{
+          'name': 'bibliotheque_perso-0.4.0-android.apk.sha256',
+          'state': 'uploaded',
+          'size': 104,
+          'browser_download_url':
+              'https://github.com/Zerma1/BibliothequePerso/releases/download/'
+              'v0.4.0/bibliotheque_perso-0.4.0-android.apk.sha256',
+        },
+      ]);
+      release = await creer((_) async => reponseJson(jsonEncode(json)))
+          .recupererDerniereVersion();
+      expect(release!.apk!.taille, 1234);
+      expect(
+        release.fichierEmpreinteApk!.url.path,
+        '/Zerma1/BibliothequePerso/releases/download/v0.4.0/'
+        'bibliotheque_perso-0.4.0-android.apk.sha256',
+      );
+      expect(release.estTelechargeableAndroid, isTrue);
+    });
+
+    test("adresse de l'APK hors du dépôt : ErreurSource", () async {
+      final json = _release();
+      (json['assets']! as List<Object?>).add(<String, Object?>{
+        'name': 'bibliotheque_perso-0.4.0-android.apk',
+        'state': 'uploaded',
+        'size': 1234,
+        'browser_download_url':
+            'https://github.com/Autre/Depot/releases/download/v0.4.0/'
+            'bibliotheque_perso-0.4.0-android.apk',
+      });
+      await expectLater(
+        creer((_) async => reponseJson(jsonEncode(json)))
+            .recupererDerniereVersion(),
+        throwsA(isA<ErreurSource>()),
+      );
+    });
+  });
+
+  group('adresses de fichiers', () {
+    const debut =
+        'https://github.com/Zerma1/BibliothequePerso/releases/download';
+    const nomExe = 'bibliotheque_perso-0.4.0-installation.exe';
+
+    /// Release d'exemple dont l'installateur a l'adresse [adresse].
+    Future<ReleaseApplication?> lireAvec(String adresse) {
+      final json = _release();
+      ((json['assets']! as List<Object?>).first!
+              as Map<String, Object?>)['browser_download_url'] =
+          adresse;
+      return creer((_) async => reponseJson(jsonEncode(json)))
+          .recupererDerniereVersion();
+    }
+
+    test('adresse exacte de la release : acceptée', () async {
+      final release = await lireAvec('$debut/v0.4.0/$nomExe');
+      expect(release!.installateur!.url.toString(), _urlExe);
+    });
+
+    test('adresses détournées : ErreurSource', () async {
+      final refusees = <String, String>{
+        'port explicite':
+            'https://github.com:8443/Zerma1/BibliothequePerso/'
+            'releases/download/v0.4.0/$nomExe',
+        'port par défaut':
+            'https://github.com:443/Zerma1/BibliothequePerso/'
+            'releases/download/v0.4.0/$nomExe',
+        'userInfo':
+            'https://pirate@github.com/Zerma1/BibliothequePerso/'
+            'releases/download/v0.4.0/$nomExe',
+        'requête': '$debut/v0.4.0/$nomExe?x=1',
+        'fragment': '$debut/v0.4.0/$nomExe#x',
+        '..': '$debut/v0.4.0/../v0.4.0/$nomExe',
+        '.': '$debut/v0.4.0/./$nomExe',
+        '%2e%2e': '$debut/v0.4.0/%2e%2e/v0.4.0/$nomExe',
+        '%2E%2E': '$debut/v0.4.0/%2E%2E/v0.4.0/$nomExe',
+        '%2f': '$debut/v0.4.0%2f$nomExe',
+        '%5c': '$debut/v0.4.0/x%5c$nomExe',
+        'mauvais dépôt':
+            'https://github.com/Zerma1/AutreDepot/releases/'
+            'download/v0.4.0/$nomExe',
+        'mauvais propriétaire':
+            'https://github.com/Autre/BibliothequePerso/'
+            'releases/download/v0.4.0/$nomExe',
+        'mauvaise étiquette': '$debut/v0.3.9/$nomExe',
+        'segment en trop': '$debut/v0.4.0/x/$nomExe',
+        'autre nom': '$debut/v0.4.0/autre.exe',
+        'http':
+            'http://github.com/Zerma1/BibliothequePerso/releases/'
+            'download/v0.4.0/$nomExe',
+        'autre hôte':
+            'https://objects.githubusercontent.com/Zerma1/'
+            'BibliothequePerso/releases/download/v0.4.0/$nomExe',
+        'encodage invalide': '$debut/v0.4.0/%zz$nomExe',
+      };
+      for (final cas in refusees.entries) {
+        await expectLater(
+          lireAvec(cas.value),
+          throwsA(
+            isA<ErreurSource>().having(
+              (erreur) => erreur.message,
+              'message',
+              contains('adresse de fichier refusée'),
+            ),
+          ),
+          reason: cas.key,
+        );
+      }
+    });
+  });
+
+  group('recupererReleases', () {
+    Future<List<ReleaseApplication>> lireListe() => creer(
+      (_) async =>
+          reponseJson(lireExemple('exemples_json/github_releases_liste.json')),
+    ).recupererReleases();
+
+    test("point d'accès, en-têtes et taille de page", () async {
+      await lireListe();
+      expect(
+        requetes.single.url.toString(),
+        'https://api.github.com/repos/Zerma1/BibliothequePerso/releases'
+        '?per_page=30',
+      );
+      expect(requetes.single.headers['Accept'], 'application/vnd.github+json');
+    });
+
+    test(
+      'garde publiées, pré-versions et anciennes -test, triées par version',
+      () async {
+        final releases = await lireListe();
+        // Ignorées : brouillon v0.5.6, « nightly », v0.5.3 (envoi en cours),
+        // v0.5.2 (adresse hors du dépôt), v0.3.3 (aucun fichier utile).
+        expect(releases.map((r) => r.etiquette), <String>[
+          'v0.5.5',
+          'v0.5.4',
+          'v0.5.4-test',
+          'v0.4.1',
+        ]);
+        expect(releases.map((r) => r.preVersion), <bool>[
+          true,
+          false,
+          true,
+          false,
+        ]);
+      },
+    );
+
+    test('pré-version complète : installateur et APK vérifiables', () async {
+      final release = (await lireListe()).first;
+      expect(release.version, const VersionApplication(0, 5, 5));
+      expect(release.estEtiquetteTest, isFalse);
+      expect(release.nom, '0.5.5');
+      expect(release.datePublication, DateTime.utc(2026, 12, 2, 18, 20));
+      expect(release.installateur!.taille, 31457281);
+      expect(release.estTelechargeable, isTrue);
+      expect(
+        release.apk!.url.toString(),
+        'https://github.com/Zerma1/BibliothequePerso/releases/download/v0.5.5/'
+        'bibliotheque_perso-0.5.5-android.apk',
+      );
+      expect(
+        release.fichierEmpreinteApk!.nom,
+        'bibliotheque_perso-0.5.5-android.apk.sha256',
+      );
+      expect(release.estTelechargeableAndroid, isTrue);
+    });
+
+    test('APK sans empreinte (avant 0.5.5) : champ null', () async {
+      final release = (await lireListe())[1];
+      expect(release.version, const VersionApplication(0, 5, 4));
+      expect(release.apk!.taille, 52428801);
+      expect(release.fichierEmpreinteApk, isNull);
+      expect(release.estTelechargeableAndroid, isFalse);
+      expect(release.estTelechargeable, isTrue);
+    });
+
+    test(
+      'ancienne étiquette -test : version sans suffixe, noms -test',
+      () async {
+        final release = (await lireListe())[2];
+        expect(release.version, const VersionApplication(0, 5, 4));
+        expect(release.estEtiquetteTest, isTrue);
+        expect(
+          release.installateur!.nom,
+          'bibliotheque_perso-0.5.4-test-installation.exe',
+        );
+        expect(release.fichierEmpreinte, isNotNull);
+        expect(release.apk!.nom, 'bibliotheque_perso-0.5.4-test-android.apk');
+      },
+    );
+
+    test('APK absent : champs null, nom vide rendu null', () async {
+      final release = (await lireListe()).last;
+      expect(release.apk, isNull);
+      expect(release.fichierEmpreinteApk, isNull);
+      expect(release.nom, isNull);
+    });
+
+    test('release avec seulement un APK : gardée', () async {
+      final json = <Object?>[
+        <String, Object?>{
+          'tag_name': 'v0.6.0',
+          'draft': false,
+          'prerelease': true,
+          'html_url':
+              'https://github.com/Zerma1/BibliothequePerso/releases/tag/v0.6.0',
+          'assets': <Object?>[
+            <String, Object?>{
+              'name': 'bibliotheque_perso-0.6.0-android.apk',
+              'state': 'uploaded',
+              'size': 10,
+              'browser_download_url':
+                  'https://github.com/Zerma1/BibliothequePerso/releases/'
+                  'download/v0.6.0/bibliotheque_perso-0.6.0-android.apk',
+            },
+          ],
+        },
+      ];
+      final releases = await creer((_) async => reponseJson(jsonEncode(json)))
+          .recupererReleases();
+      expect(releases.single.estTelechargeable, isFalse);
+      expect(releases.single.apk, isNotNull);
+    });
+
+    test('aucune release : liste vide', () async {
+      final releases = await creer((_) async => reponseJson('[]'))
+          .recupererReleases();
+      expect(releases, isEmpty);
+    });
+
+    test("réponse qui n'est pas une liste : ErreurSource", () async {
+      await expectLater(
+        creer((_) async => reponseJson('{"message":"x"}')).recupererReleases(),
+        throwsA(isA<ErreurSource>()),
+      );
+    });
+
+    test(
+      '404 (dépôt introuvable) : ErreurSource, pas une liste vide',
+      () async {
+        await expectLater(
+          creer(
+            (_) async => reponseJson('{"message":"Not Found"}', statut: 404),
+          ).recupererReleases(),
+          throwsA(
+            isA<ErreurSource>().having((e) => e.codeStatut, 'codeStatut', 404),
+          ),
+        );
+      },
+    );
+
+    test('limite atteinte : ErreurLimiteGithub', () async {
+      final reset =
+          horloge.maintenant
+              .add(const Duration(minutes: 30))
+              .millisecondsSinceEpoch ~/
+          1000;
+      final client = creer(
+        (_) async => http.Response(
+          '{"message":"API rate limit exceeded"}',
+          403,
+          headers: <String, String>{
+            'x-ratelimit-remaining': '0',
+            'x-ratelimit-reset': '$reset',
+          },
+        ),
+      );
+      await expectLater(
+        client.recupererReleases(),
+        throwsA(isA<ErreurLimiteGithub>()),
+      );
     });
   });
 

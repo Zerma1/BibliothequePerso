@@ -6,7 +6,19 @@
 > restent telles quelles ; la prochaine version de test est la **0.2.0-test** (règle du client :
 > chaque version de test a son propre numéro `X.Y.Z-test`, Z+1 à chaque nouvelle itération).
 
-## 0.5.4 — version de test (pré-version), Windows, Android et Linux (2026-12-02)
+## 0.5.5 — version de test (pré-version), Windows, Android et Linux (2026-12-02)
+
+Ticket #3 et mise à jour Android. Plan de tests : `testUtilisateur/plan_de_tests_v0.5.5.md`.
+- Réglage « Recevoir aussi les versions de test » (désactivé par défaut) : la vérification lit
+  la liste des releases (`recupererReleases`, pré-versions comprises) et propose la plus récente
+  utilisable sur la plateforme ; sinon `/releases/latest` comme avant.
+- Android : téléchargement de l'APK dans le cache (`mises_a_jour/`), vérification SHA-256 contre
+  `…-android.apk.sha256`, ouverture de l'installateur par un canal natif
+  (`bibliotheque_perso/installation_apk`, FileProvider, permission REQUEST_INSTALL_PACKAGES) ;
+  fenêtre menant au réglage « sources inconnues » si l'autorisation manque.
+- Compilation : empreinte de l'APK publiée, 6 fichiers par release à partir de la 0.5.5.
+
+## 0.5.4 — publiée sur `main` (2026-12-02), d'abord version de test (pré-version)
 
 Première version de test sans suffixe « -test » (règle du client, 2026-12-02) : étiquette
 `v0.5.4` sur `test`, release en pré-version. Même application que la 0.5.4-test ; seule la

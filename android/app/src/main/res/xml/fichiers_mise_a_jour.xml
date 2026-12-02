@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dossiers partagés par FournisseurFichiersMiseAJour (AndroidManifest.xml) : uniquement le
+     sous-dossier mises_a_jour/ du cache de l'application, où sont téléchargés les APK de mise
+     à jour avant d'être ouverts par l'installateur d'Android. -->
+<paths>
+    <cache-path name="mises_a_jour" path="mises_a_jour/" />
+</paths>
