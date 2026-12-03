@@ -319,6 +319,13 @@ l'exécution de l'étiquette (ou lancer le workflow à la main) après tout ajou
   compiler exited unexpectedly ». Raison : sans `pubspec.lock`, `pub get` a pris `nativeapi`
   0.6.3, incompatible avec la copie locale de `cnativeapi` 0.6.2. Solution : **copier aussi
   `pubspec.lock`** du projet dans le paquet temporaire avant `flutter pub get`.
+- **Variante 2 (2026-12-02, developpeur-services)** : « depends on flutter_inappwebview_linux
+  from path which doesn't exist (… "paquets\flutter_inappwebview_linux_vide"), version solving
+  failed ». Raison : le dossier `paquets/` du paquet temporaire avait disparu. Solution :
+  recréer `paquets/`, y copier `paquets/flutter_inappwebview_linux_vide` du projet et
+  `D:\dev\pub-cache\hosted\pub.dev\cnativeapi-0.6.2` sous le nom `cnativeapi_sans_hook`
+  (sans son dossier `hook/`), recopier `pubspec.lock`, puis `flutter pub get`. Toujours vérifier
+  que `paquets/` existe avant de lancer les tests.
 - **Statut** : contourné.
 
 ### E18 — Copilot CLI : actions refusées (dossier hors projet, écriture GitHub)
@@ -454,4 +461,40 @@ l'exécution de l'étiquette (ou lancer le workflow à la main) après tout ajou
 - **Solution** : mettre la révision entre guillemets simples : `git rev-parse 'v0.5.1^{commit}'`.
 - **Prévention** : sous PowerShell, toujours entourer de guillemets simples les révisions git
   contenant `^{…}` ou `@{…}`.
+- **Statut** : résolu.
+
+### E26 — `bash` lancé depuis PowerShell : « Classe non enregistrée … REGDB_E_CLASSNOTREG »
+- **Date(s)** : 2026-12-02 (integrateur-plateformes)
+- **Commande** : `bash -c '…'` depuis PowerShell, pour rejouer une étape du workflow.
+- **Erreur** : « Classe non enregistrée … Bash/CallMsi/Install/REGDB_E_CLASSNOTREG ».
+- **Raison** : `bash.exe` du PATH est le lanceur WSL, et WSL n'est pas installé.
+- **Solution** : appeler `C:\Program Files\Git\bin\bash.exe` (Git Bash).
+- **Prévention** : pour rejouer du bash de workflow sous Windows, toujours Git Bash par son chemin.
+- **Statut** : résolu.
+
+### E27 — Git Bash : `sha256sum` écrit « <hex> *nom » (mode binaire), contrôle de format en échec
+- **Date(s)** : 2026-12-02 (integrateur-plateformes)
+- **Commande** : `sha256sum "$NOM" > "$NOM.sha256"` puis `grep -Eq "^[0-9a-f]{64}  ${NOM//./\\.}\$"`.
+- **Erreur** : le contrôle échoue sans message ; la ligne produite est `<hex> *bibliotheque_perso-…apk`.
+- **Raison** : le `sha256sum` de Git Bash travaille en mode binaire (`*` au lieu du second
+  espace) ; et `` entre guillemets doubles ne produit pas d'antislash.
+- **Solution** : écrire la ligne avec `printf '%s  %s\n'` à partir du seul hash, valider le hash
+  par `[[ =~ ^[0-9a-f]{64}$ ]]`, puis `sha256sum -c`.
+- **Prévention** : ne pas dépendre du format exact de sortie de `sha256sum` (varie selon la
+  plateforme) ; construire la ligne soi-même.
+- **Statut** : résolu.
+
+### E28 — Dart : `Uri.parse` efface `..`, `%2e%2e` et le port `:443` (contrôle d'adresse contournable)
+- **Date(s)** : 2026-12-02 (developpeur-sources, relecture 0.5.5)
+- **Commande** : contrôle des adresses de fichiers de release (`lib/sources/client_mise_a_jour_github.dart`)
+  par `Uri.parse` puis `pathSegments` / `hasPort`.
+- **Erreur** : une adresse `https://github.com:443/Zerma1/x/../BibliothequePerso/…` ou avec
+  `%2e%2e` devient, après analyse, identique à une adresse valide : le contrôle l'accepte.
+- **Raison** : `Uri.parse` normalise le chemin (supprime `.` et `..`, y compris encodés) et
+  retire le port par défaut du schéma.
+- **Solution** : contrôler aussi le texte brut : préfixe exact `https://github.com/`, chaque
+  segment décodé par `Uri.decodeComponent` sans `.`, `..`, `/` ni `\` ; segments
+  attendus comparés un à un ; refus de `hasPort`, `userInfo`, requête et fragment.
+- **Prévention** : pour un contrôle de sécurité sur une adresse, ne jamais se fier seulement à
+  l'`Uri` normalisée.
 - **Statut** : résolu.

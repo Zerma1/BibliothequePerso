@@ -14,9 +14,11 @@ import '../etat/etat_theme.dart';
 import '../etat/etat_tickets.dart';
 import '../modeles/source.dart';
 import '../widgets/constantes_interface.dart';
+import '../widgets/dialogue_envoi_export.dart';
 import '../widgets/dialogue_import.dart';
 import '../widgets/dialogue_site.dart';
 import '../widgets/editeur_langues.dart';
+import '../widgets/envoi_fichier_export.dart';
 import '../widgets/jauge_reglage.dart';
 import '../widgets/messages.dart';
 import '../widgets/mise_a_jour_application.dart';
@@ -659,11 +661,32 @@ class _SectionExport extends StatelessWidget {
   const _SectionExport();
 
   Future<void> _exporter(BuildContext context, EtatExport etat) async {
+    // Lu avant l'attente : un test fournit un faux envoi (plateforme
+    // simulée) par `Provider<EnvoiFichierExport>`.
+    final envoi =
+        context.read<EnvoiFichierExport?>() ?? EnvoiFichierExport.systeme;
     final resultat = await etat.exporter();
     if (!context.mounted) return;
     final export = resultat.donnee;
     if (export == null) {
       afficherResultat(context, resultat);
+      return;
+    }
+    if (envoi.estNecessaire) {
+      // Android (ticket #17) : le dossier des exports est privé ; afficher
+      // ses chemins et « Ouvrir le dossier » ne servirait à rien. Le client
+      // choisit où enregistrer une copie de chaque fichier.
+      await showDialog<void>(
+        context: context,
+        builder: (_) => DialogueEnvoiExport(
+          etat: etat,
+          envoi: envoi,
+          cheminJson: export.cheminJson,
+          cheminMarkdown: export.cheminMarkdown,
+          nombreTitres: export.nombreTitres,
+          nombreSites: export.nombreSites,
+        ),
+      );
       return;
     }
     await showDialog<void>(

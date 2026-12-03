@@ -13,6 +13,10 @@
 /// `/VERYSILENT`, donc l'application ouverte est arrêtée sans question
 /// (`FermerApplication(..., not WizardSilent)`) et installation.json est
 /// gardé tel quel.
+///
+/// Version 0.5.5 (ticket #3) : réglage « Recevoir aussi les versions de
+/// test » (pré-versions GitHub) et, sous Android, installation directe de
+/// l'APK vérifié par l'installateur d'Android ([installerApk]).
 library;
 
 // Les paramètres nommés ne peuvent pas être privés en Dart : on garde des
@@ -22,12 +26,16 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:path_provider/path_provider.dart' show getTemporaryDirectory;
+
 import '../donnees/depot_parametres.dart';
 import '../modeles/journal.dart';
 import '../sources/client_mise_a_jour_github.dart';
 import '../sources/constantes_sources.dart';
+import '../sources/empreinte_sha256.dart';
 import '../sources/erreur_source.dart';
 import '../sources/limite_github.dart';
+import 'canal_installation_apk.dart';
 import 'erreur_service.dart';
 
 export '../sources/client_mise_a_jour_github.dart'
@@ -36,6 +44,8 @@ export '../sources/client_mise_a_jour_github.dart'
         ReleaseApplication,
         VersionApplication,
         FichierRelease;
+export 'canal_installation_apk.dart'
+    show CanalInstallationApk, ErreurInstallationApk;
 
 /// Lance un programme **détaché** (il survit à la fermeture de
 /// l'application) ; remplaçable dans les tests pour ne rien lancer.
@@ -85,7 +95,19 @@ class ApplicationAJour extends ResultatVerificationMiseAJour {
 /// Une version plus récente que celle de l'application est publiée.
 class NouvelleVersionDisponible extends ResultatVerificationMiseAJour {
   /// Crée le résultat.
-  const NouvelleVersionDisponible(this.release, {this.estIgnoree = false});
+  ///
+  /// [estTelechargeable] : calculé par le service selon la plateforme ; à
+  /// défaut, déduit de [release] pour la plateforme courante (APK et son
+  /// empreinte sous Android, installateur et son empreinte ailleurs).
+  NouvelleVersionDisponible(
+    this.release, {
+    this.estIgnoree = false,
+    bool? estTelechargeable,
+  }) : estTelechargeable =
+           estTelechargeable ??
+           (Platform.isAndroid
+               ? release.estTelechargeableAndroid
+               : release.estTelechargeable);
 
   /// Release publiée (notes, page, installateur).
   final ReleaseApplication release;
@@ -96,10 +118,17 @@ class NouvelleVersionDisponible extends ResultatVerificationMiseAJour {
   /// vérification automatique renvoie [ApplicationAJour].
   final bool estIgnoree;
 
-  /// `true` si l'installateur et son empreinte sont joints : le
+  /// `true` si le fichier de cette plateforme et son empreinte sont joints
+  /// (Windows et Linux : installateur `.exe` ; Android : APK) : le
   /// téléchargement peut être proposé. Sinon, seul le lien vers
   /// [ReleaseApplication.urlPage] est utilisable.
-  bool get estTelechargeable => release.estTelechargeable;
+  final bool estTelechargeable;
+
+  /// `true` si la version proposée est une version de test (pré-version
+  /// GitHub, ou ancienne étiquette `vX.Y.Z-test`) : l'interface l'affiche
+  /// comme « version de test ». Possible seulement si le client a activé
+  /// « Recevoir aussi les versions de test ».
+  bool get estVersionDeTest => release.preVersion || release.estEtiquetteTest;
 }
 
 /// La vérification a échoué ; [message] est lisible tel quel.
@@ -137,6 +166,57 @@ class ResultatLancementInstallation {
   final String? messageErreur;
 }
 
+/// Résultat de [ServiceMiseAJourApplication.installerApk] (Android ; jamais
+/// une exception).
+sealed class ResultatInstallationApk {
+  const ResultatInstallationApk();
+}
+
+/// L'installateur d'Android est ouvert sur l'APK vérifié : le client
+/// confirme lui-même. L'application ne doit **pas** se fermer (Android
+/// l'arrête pendant l'installation ; si le client annule, elle continue).
+class InstallateurApkOuvert extends ResultatInstallationApk {
+  /// Crée le résultat.
+  const InstallateurApkOuvert(this.fichier);
+
+  /// APK téléchargé et vérifié.
+  final File fichier;
+}
+
+/// L'application n'a pas l'autorisation « Installer des applications
+/// inconnues » : l'interface explique et propose d'ouvrir le réglage
+/// ([ServiceMiseAJourApplication.ouvrirReglageSourcesInconnues]), puis de
+/// relancer [ServiceMiseAJourApplication.installerApk]. Rien n'a été
+/// téléchargé.
+class AutorisationInstallationNecessaire extends ResultatInstallationApk {
+  /// Crée le résultat.
+  const AutorisationInstallationNecessaire();
+}
+
+/// Pas d'installation directe (hors Android, ou release sans APK
+/// vérifiable, comme toutes celles d'avant la 0.5.5) : page de la release à
+/// ouvrir dans le navigateur.
+class InstallationApkParPage extends ResultatInstallationApk {
+  /// Crée le résultat.
+  const InstallationApkParPage(this.urlPage);
+
+  /// Page de la release.
+  final Uri urlPage;
+}
+
+/// Échec du téléchargement, de la vérification ou de l'ouverture de
+/// l'installateur ; [message] est lisible tel quel.
+class EchecInstallationApk extends ResultatInstallationApk {
+  /// Crée le résultat.
+  const EchecInstallationApk(this.message, {this.urlPage});
+
+  /// Explication en français, affichable telle quelle.
+  final String message;
+
+  /// Page de la release, en secours (installation à la main), ou `null`.
+  final Uri? urlPage;
+}
+
 /// Vérification quotidienne, téléchargement vérifié et lancement de
 /// l'installateur de la dernière version de l'application.
 class ServiceMiseAJourApplication {
@@ -145,21 +225,28 @@ class ServiceMiseAJourApplication {
   /// [versionApplication] : version de l'application en cours
   /// (`X.Y.Z`, `X.Y.Z+N` ou `X.Y.Z-test` acceptés). [dossierTemporaire] :
   /// dossier parent du sous-dossier [nomDossierTelechargement] (par défaut
-  /// `Directory.systemTemp`). [lanceur], [estWindows] et [horloge]
-  /// remplacent le lancement réel, la plateforme et `DateTime.now` dans les
-  /// tests.
+  /// `Directory.systemTemp`) et, sous Android, du sous-dossier
+  /// [nomDossierTelechargementAndroid] (par défaut `getTemporaryDirectory()`
+  /// de path_provider, c'est-à-dire `Context.getCacheDir()`, vérifié dans
+  /// path_provider_android 2.3.1). [lanceur], [canalInstallation],
+  /// [estWindows], [estAndroid] et [horloge] remplacent le lancement réel,
+  /// le canal natif, la plateforme et `DateTime.now` dans les tests.
   ServiceMiseAJourApplication(
     this._depot,
     this._client, {
     required String versionApplication,
     Directory? dossierTemporaire,
     LanceurProcessus? lanceur,
+    CanalInstallationApk? canalInstallation,
     bool? estWindows,
+    bool? estAndroid,
     DateTime Function()? horloge,
   }) : _versionApplication = versionApplication,
        _dossierTemporaire = dossierTemporaire,
        _lanceur = lanceur ?? _lancerDetache,
+       _canal = canalInstallation ?? const CanalInstallationApkAndroid(),
        _estWindows = estWindows ?? Platform.isWindows,
+       _estAndroid = estAndroid ?? Platform.isAndroid,
        _horloge = horloge ?? DateTime.now;
 
   final DepotParametres _depot;
@@ -167,12 +254,25 @@ class ServiceMiseAJourApplication {
   final String _versionApplication;
   final Directory? _dossierTemporaire;
   final LanceurProcessus _lanceur;
+  final CanalInstallationApk _canal;
   final bool _estWindows;
+  final bool _estAndroid;
   final DateTime Function() _horloge;
 
   Future<ResultatVerificationMiseAJour>? _verificationEnCours;
   Future<File>? _telechargementEnCours;
+  Future<ResultatInstallationApk>? _installationApkEnCours;
   DateTime? _dernierEchec;
+
+  // Dernier APK téléchargé pendant cette session (chemin absolu, version et
+  // empreinte SHA-256 attendue) : après un installateur annulé ou une erreur
+  // du canal, un nouvel essai ne retélécharge pas tout. Règle du client :
+  // aucun APK non vérifié n'est passé à l'installateur ; la mémoire ne
+  // dispense donc pas de vérifier : l'empreinte du fichier est recalculée
+  // sur le disque avant chaque ouverture de l'installateur.
+  String? _cheminApkVerifie;
+  VersionApplication? _versionApkVerifie;
+  String? _empreinteApkVerifie;
 
   /// Clé : « Vérifier les mises à jour », entier 1 (activé, par défaut) ou 0.
   // Clés lues ici plutôt que par des méthodes de `ServiceParametres` : ce
@@ -190,8 +290,17 @@ class ServiceMiseAJourApplication {
   static const String cleVersionIgnoree =
       'application.mise_a_jour.version_ignoree';
 
+  /// Clé : « Recevoir aussi les versions de test », entier 1 (activé) ou 0
+  /// (par défaut). Table `parametres` clé/valeur : aucune migration.
+  static const String cleVersionsTest = 'application.mise_a_jour.versions_test';
+
   /// « Vérifier les mises à jour » tant que le client n'a rien choisi.
   static const bool verificationActiveeParDefaut = true;
+
+  /// « Recevoir aussi les versions de test » tant que le client n'a rien
+  /// choisi : non, une version de test n'est proposée qu'aux volontaires
+  /// (ticket #3).
+  static const bool versionsTestParDefaut = false;
 
   /// Écart minimal entre deux vérifications automatiques (demande du client :
   /// une fois par jour).
@@ -206,6 +315,11 @@ class ServiceMiseAJourApplication {
 
   /// Sous-dossier du dossier temporaire réservé aux installateurs.
   static const String nomDossierTelechargement = 'bibliotheque_perso_maj';
+
+  /// Sous-dossier du cache Android réservé aux APK : le canal natif
+  /// n'accepte que des fichiers sous `<cache>/mises_a_jour/`
+  /// (`InstallationApk.SOUS_DOSSIER` et `res/xml/fichiers_mise_a_jour.xml`).
+  static const String nomDossierTelechargementAndroid = 'mises_a_jour';
 
   /// Paramètres de l'installateur : mise à jour sans question, avec la
   /// barre de progression visible (`/SILENT`, et non `/VERYSILENT`, pour
@@ -250,6 +364,38 @@ class ServiceMiseAJourApplication {
   static String nomInstallateur(VersionApplication version) =>
       '$prefixeNomInstallateur$version$suffixeNomInstallateur';
 
+  /// Release à proposer parmi [releases] quand « Recevoir aussi les versions
+  /// de test » est activé (fonction pure) : la plus récente, pré-version ou
+  /// non, **utilisable sur cette plateforme** ; `null` si aucune.
+  ///
+  /// Utilisable : Windows, installateur et son empreinte joints (sinon rien
+  /// à installer) ; Android, APK joint (sans son empreinte, l'interface
+  /// ouvre la page de la release) ; autre plateforme (Linux), toute release
+  /// (seule la page est proposée). La comparaison avec la version installée
+  /// est faite par l'appelant.
+  static ReleaseApplication? choisirRelease(
+    List<ReleaseApplication> releases, {
+    required bool estWindows,
+    required bool estAndroid,
+  }) {
+    ReleaseApplication? choisie;
+    for (final release in releases) {
+      final utilisable = estWindows
+          ? release.estTelechargeable
+          : estAndroid
+          ? release.apk != null
+          : true;
+      if (!utilisable) continue;
+      // Strictement plus récente seulement : à version égale, on garde la
+      // première de la liste (`ClientMiseAJourGithub.recupererReleases`
+      // range `vX.Y.Z` avant `vX.Y.Z-test`, puis la plus récemment publiée).
+      if (choisie == null || release.version.compareTo(choisie.version) > 0) {
+        choisie = release;
+      }
+    }
+    return choisie;
+  }
+
   // ------------------------------------------------------------ Réglages
 
   /// `true` si « Vérifier les mises à jour » est activé
@@ -273,6 +419,35 @@ class ServiceMiseAJourApplication {
       CategorieJournal.parametres,
       'Réglage mises à jour de l\'application : '
       '${active ? 'vérification activée' : 'vérification désactivée'}',
+    );
+  }
+
+  /// `true` si « Recevoir aussi les versions de test » est activé
+  /// ([versionsTestParDefaut] si rien n'est enregistré, si la valeur est
+  /// illisible ou si la base ne répond pas).
+  Future<bool> chargerVersionsTestActivees() async {
+    try {
+      final valeur = await _depot.chargerEntier(cleVersionsTest);
+      if (valeur == 1) return true;
+      if (valeur == 0) return false;
+    } catch (erreur) {
+      _journaliserBase(
+        'lecture du réglage des versions de test impossible',
+        erreur,
+      );
+    }
+    return versionsTestParDefaut;
+  }
+
+  /// Active ou désactive « Recevoir aussi les versions de test ». Pris en
+  /// compte à la vérification suivante (l'interface peut relancer
+  /// [verifier] avec `forcee: true` pour l'appliquer tout de suite).
+  Future<void> enregistrerVersionsTestActivees(bool actives) async {
+    await _depot.enregistrerEntier(cleVersionsTest, actives ? 1 : 0);
+    Journal.actuel.info(
+      CategorieJournal.parametres,
+      "Réglage mises à jour de l'application : versions de test "
+      '${actives ? 'reçues' : 'non reçues'}',
     );
   }
 
@@ -368,9 +543,18 @@ class ServiceMiseAJourApplication {
         );
       }
 
+      // Lu avant la requête : le réglage choisit l'adresse interrogée (une
+      // seule requête dans les deux cas, limite de GitHub oblige).
+      final versionsTest = await chargerVersionsTestActivees();
       final ReleaseApplication? release;
       try {
-        release = await _client.recupererDerniereVersion();
+        release = versionsTest
+            ? choisirRelease(
+                await _client.recupererReleases(),
+                estWindows: _estWindows,
+                estAndroid: _estAndroid,
+              )
+            : await _client.recupererDerniereVersion();
       } on ErreurLimiteGithub catch (erreur) {
         _dernierEchec = maintenant;
         Journal.actuel.avertissement(
@@ -398,26 +582,38 @@ class ServiceMiseAJourApplication {
       _dernierEchec = null;
       await _enregistrerDerniereVerification(maintenant);
 
+      // Strictement plus récente : une version installée 0.5.4 ne se voit
+      // pas proposer `v0.5.4-test` (même version une fois le suffixe ôté).
       if (release == null || release.version.compareTo(actuelle) <= 0) {
         Journal.actuel.info(
           CategorieJournal.misesAJour,
           "Mise à jour de l'application : à jour ($actuelle, dernière "
-          '${release?.version ?? 'aucune'})',
+          '${release?.version ?? 'aucune'}'
+          '${versionsTest ? ', versions de test comprises' : ''})',
         );
         return ApplicationAJour(derniereVersion: release?.version);
       }
       final ignoree = await chargerVersionIgnoree() == release.version;
+      final telechargeable = _estAndroid
+          ? release.estTelechargeableAndroid
+          : release.estTelechargeable;
+      final nouvelle = NouvelleVersionDisponible(
+        release,
+        estIgnoree: ignoree,
+        estTelechargeable: telechargeable,
+      );
       Journal.actuel.info(
         CategorieJournal.misesAJour,
         "Mise à jour de l'application : ${release.version} disponible "
         '(actuelle $actuelle'
-        '${release.estTelechargeable ? '' : ', sans installateur'}'
+        '${nouvelle.estVersionDeTest ? ', version de test' : ''}'
+        '${telechargeable ? '' : ', sans fichier vérifiable'}'
         '${ignoree ? ', ignorée' : ''})',
       );
       if (ignoree && !forcee) {
         return ApplicationAJour(derniereVersion: release.version);
       }
-      return NouvelleVersionDisponible(release, estIgnoree: ignoree);
+      return nouvelle;
     } catch (erreur, pile) {
       _dernierEchec = _horloge().toUtc();
       Journal.actuel.erreur(
@@ -490,9 +686,37 @@ class ServiceMiseAJourApplication {
         'téléchargez-la depuis sa page.',
       );
     }
+    // LIMITE : le nom attendu est celui d'une étiquette `vX.Y.Z` ; une
+    // ancienne release `vX.Y.Z-test` (jusqu'à 0.5.4, donc jamais plus
+    // récente qu'une application qui a le réglage des versions de test)
+    // serait refusée faute de nom concordant dans son `.sha256`.
     final nom = nomInstallateur(release.version);
     final dossier = dossierTelechargement;
     await nettoyerInstallateurs();
+    final telecharge = await _telechargerVerifie(
+      fichier: installateur,
+      empreinte: empreinte,
+      nom: nom,
+      dossier: dossier,
+      version: release.version,
+      progression: progression,
+    );
+    return telecharge.fichier;
+  }
+
+  /// Télécharge [fichier] sous le nom [nom] dans [dossier] en vérifiant son
+  /// SHA-256 contre [empreinte] (installateur Windows ou APK) ; renvoie le
+  /// fichier et l'empreinte attendue (64 hexadécimaux minuscules). Lève une
+  /// [ErreurService] lisible ; rien n'est laissé sur le disque en cas
+  /// d'échec (`ClientMiseAJourGithub` supprime le `.part`).
+  Future<({File fichier, String empreinte})> _telechargerVerifie({
+    required FichierRelease fichier,
+    required FichierRelease empreinte,
+    required String nom,
+    required Directory dossier,
+    required VersionApplication version,
+    ProgressionTelechargement? progression,
+  }) async {
     try {
       // Empreinte d'abord : sans elle, rien n'est téléchargé.
       final attendue = await _client.recupererEmpreinteAttendue(
@@ -500,19 +724,19 @@ class ServiceMiseAJourApplication {
         nomFichierAttendu: nom,
       );
       await dossier.create(recursive: true);
-      final fichier = await _client.telechargerInstallateur(
-        installateur.url,
+      final telecharge = await _client.telechargerInstallateur(
+        fichier.url,
         '${dossier.path}${Platform.pathSeparator}$nom',
         empreinteAttendue: attendue,
-        tailleAttendue: installateur.taille,
+        tailleAttendue: fichier.taille,
         progression: progression,
       );
       Journal.actuel.info(
         CategorieJournal.misesAJour,
-        "Mise à jour de l'application : installateur ${release.version} "
-        'téléchargé et vérifié',
+        "Mise à jour de l'application : $nom ($version) téléchargé et "
+        'vérifié',
       );
-      return fichier;
+      return (fichier: telecharge, empreinte: attendue.toLowerCase());
     } on ErreurLimiteGithub catch (erreur) {
       throw ErreurService('${erreur.message}.', cause: erreur);
     } on ErreurEmpreinteInstallateur catch (erreur) {
@@ -554,12 +778,74 @@ class ServiceMiseAJourApplication {
   /// [dossierTelechargement]. Seuls les fichiers nommés comme un
   /// installateur de l'application sont touchés. Ne lève jamais ; à appeler
   /// aussi au démarrage, après une mise à jour.
+  ///
+  /// Sous Android, supprime aussi les APK (et `.part`) du dossier
+  /// [chargerDossierTelechargementAndroid] : après l'installation,
+  /// l'application redémarre et l'APK ne sert plus (il occupe des dizaines
+  /// de Mo dans le cache).
   Future<void> nettoyerInstallateurs() async {
-    final dossier = dossierTelechargement;
+    await _nettoyerDossier(dossierTelechargement, suffixeNomInstallateur);
+    if (_estAndroid) {
+      try {
+        await _nettoyerDossier(
+          await chargerDossierTelechargementAndroid(),
+          suffixeNomApk,
+        );
+      } catch (erreur) {
+        // path_provider indisponible : rien à nettoyer de sûr.
+        Journal.actuel.avertissement(
+          CategorieJournal.stockage,
+          "Mise à jour de l'application : dossier cache Android introuvable",
+          erreur: erreur,
+        );
+      }
+      _oublierApkVerifie();
+    }
+  }
+
+  void _oublierApkVerifie() {
+    _cheminApkVerifie = null;
+    _versionApkVerifie = null;
+    _empreinteApkVerifie = null;
+  }
+
+  /// `true` si le contenu actuel de [fichier] sur le disque a l'empreinte
+  /// SHA-256 [attendue] (minuscules). Lecture en flux (des dizaines de Mo :
+  /// jamais tout le fichier en mémoire) ; `false` si le fichier est absent
+  /// ou illisible. Ne lève jamais.
+  static Future<bool> _empreinteFichierConforme(
+    File fichier,
+    String attendue,
+  ) async {
+    try {
+      final calcul = CalculEmpreinteSha256();
+      await for (final morceau in fichier.openRead()) {
+        calcul.ajouter(morceau);
+      }
+      return calcul.terminer() == attendue;
+    } on FileSystemException {
+      return false;
+    }
+  }
+
+  /// Supprime [fichier] s'il existe (APK refusé) ; ne lève jamais.
+  static Future<void> _supprimerSansErreur(File fichier) async {
+    try {
+      if (await fichier.exists()) await fichier.delete();
+    } on FileSystemException {
+      // LIMITE : fichier verrouillé ; il sera supprimé au prochain
+      // nettoyage, et il n'est de toute façon jamais passé à l'installateur.
+    }
+  }
+
+  /// Supprime de [dossier] les fichiers nommés comme un fichier de mise à
+  /// jour terminé par [suffixe] (ou leur `.part`). Ne lève jamais.
+  Future<void> _nettoyerDossier(Directory dossier, String suffixe) async {
     try {
       if (!await dossier.exists()) return;
       await for (final element in dossier.list(followLinks: false)) {
-        if (element is! File || !_estNomInstallateur(_nomFichier(element))) {
+        if (element is! File ||
+            !_estNomFichierMiseAJour(_nomFichier(element), suffixe)) {
           continue;
         }
         try {
@@ -584,20 +870,27 @@ class ServiceMiseAJourApplication {
       .pathSegments
       .lastWhere((segment) => segment.isNotEmpty, orElse: () => '');
 
-  /// `true` pour `bibliotheque_perso-X.Y.Z-installation.exe` (ou `.part`).
-  static bool _estNomInstallateur(String nom) {
+  /// `true` pour `bibliotheque_perso-X.Y.Z<suffixe>` ou
+  /// `bibliotheque_perso-X.Y.Z-test<suffixe>` (ou leur `.part`) ; aucun
+  /// séparateur de chemin possible (version en chiffres et points).
+  static bool _estNomFichierMiseAJour(String nom, String suffixe) {
     var base = nom;
     if (base.endsWith('.part')) {
       base = base.substring(0, base.length - '.part'.length);
     }
-    if (!base.startsWith(prefixeNomInstallateur) ||
-        !base.endsWith(suffixeNomInstallateur)) {
+    if (!base.startsWith(prefixeNomInstallateur) || !base.endsWith(suffixe)) {
       return false;
     }
-    final version = base.substring(
+    var version = base.substring(
       prefixeNomInstallateur.length,
-      base.length - suffixeNomInstallateur.length,
+      base.length - suffixe.length,
     );
+    if (version.endsWith(suffixeEtiquetteTest)) {
+      version = version.substring(
+        0,
+        version.length - suffixeEtiquetteTest.length,
+      );
+    }
     return VersionApplication.analyser(version) != null;
   }
 
@@ -659,6 +952,221 @@ class ServiceMiseAJourApplication {
       );
     }
   }
+
+  // ------------------------------------------------------------ Android
+
+  /// `true` sur Android : l'APK peut être téléchargé, vérifié et ouvert dans
+  /// l'installateur d'Android par [installerApk] (si la release joint l'APK
+  /// et son empreinte : voir [NouvelleVersionDisponible.estTelechargeable]).
+  bool get installationAndroidPossible => _estAndroid;
+
+  /// Dossier réservé aux APK téléchargés
+  /// (`<cache de l'application>/mises_a_jour`, pas encore créé). Peut lever
+  /// l'erreur de path_provider.
+  Future<Directory> chargerDossierTelechargementAndroid() async {
+    final parent = _dossierTemporaire ?? await getTemporaryDirectory();
+    return Directory(
+      '${parent.path}${Platform.pathSeparator}'
+      '$nomDossierTelechargementAndroid',
+    );
+  }
+
+  /// Ouvre le réglage Android « Installer des applications inconnues » de
+  /// l'application (après [AutorisationInstallationNecessaire]) ; `true`
+  /// s'il s'est ouvert. Ne lève jamais (`false` hors Android ou en cas
+  /// d'erreur du canal).
+  Future<bool> ouvrirReglageSourcesInconnues() async {
+    if (!_estAndroid) return false;
+    try {
+      return await _canal.ouvrirReglageSourcesInconnues();
+    } catch (erreur) {
+      Journal.actuel.avertissement(
+        CategorieJournal.misesAJour,
+        "Mise à jour de l'application : réglage des sources inconnues non "
+        'ouvert',
+        erreur: erreur,
+      );
+      return false;
+    }
+  }
+
+  /// Android : télécharge l'APK de [release] dans
+  /// [chargerDossierTelechargementAndroid], vérifie son SHA-256 contre le
+  /// fichier `.sha256` joint (même mécanisme que l'installateur Windows),
+  /// puis ouvre l'installateur d'Android, où le client confirme lui-même.
+  ///
+  /// L'autorisation « Installer des applications inconnues » est demandée
+  /// **avant** le téléchargement : sans elle, rien n'est téléchargé
+  /// ([AutorisationInstallationNecessaire]). Sans APK vérifiable (releases
+  /// d'avant la 0.5.5) ou hors Android : [InstallationApkParPage]. Un appel
+  /// déjà en cours est partagé (une seule connexion). Ne lève jamais :
+  /// [EchecInstallationApk] porte un message lisible.
+  Future<ResultatInstallationApk> installerApk(
+    ReleaseApplication release, {
+    ProgressionTelechargement? progression,
+  }) {
+    final enCours = _installationApkEnCours;
+    if (enCours != null) return enCours;
+    final nouvelle = _installerApk(
+      release,
+      progression,
+    ).whenComplete(() => _installationApkEnCours = null);
+    _installationApkEnCours = nouvelle;
+    return nouvelle;
+  }
+
+  Future<ResultatInstallationApk> _installerApk(
+    ReleaseApplication release,
+    ProgressionTelechargement? progression,
+  ) async {
+    final page = Uri.tryParse(release.urlPage);
+    final apk = release.apk;
+    final empreinte = release.fichierEmpreinteApk;
+    if (!_estAndroid || apk == null || empreinte == null) {
+      // Sans empreinte, le fichier ne peut pas être vérifié : jamais
+      // d'installation directe, seulement la page (comportement d'avant la
+      // 0.5.5).
+      if (page != null) return InstallationApkParPage(page);
+      return const EchecInstallationApk(
+        "Cette version ne peut pas être installée depuis l'application.",
+      );
+    }
+    // Le nom vient de GitHub (déjà limité par le client aux noms attendus) :
+    // vérifié encore ici car il devient un nom de fichier.
+    if (!_estNomFichierMiseAJour(apk.nom, suffixeNomApk) ||
+        apk.nom.endsWith('.part')) {
+      return EchecInstallationApk(
+        "Le fichier de cette version a un nom inattendu : installez-la "
+        'depuis sa page.',
+        urlPage: page,
+      );
+    }
+    try {
+      // Autorisation d'abord : inutile de télécharger des dizaines de Mo si
+      // Android refusera d'ouvrir l'installateur.
+      if (!await _canal.peutInstaller()) {
+        Journal.actuel.info(
+          CategorieJournal.misesAJour,
+          "Mise à jour de l'application : autorisation d'installer "
+          'nécessaire',
+        );
+        return const AutorisationInstallationNecessaire();
+      }
+
+      final dossier = await chargerDossierTelechargementAndroid();
+      final chemin = File('${dossier.path}${Platform.pathSeparator}${apk.nom}')
+          .absolute
+          .path;
+      File? fichier;
+      final memorisee = _empreinteApkVerifie;
+      if (_cheminApkVerifie == chemin &&
+          _versionApkVerifie == release.version &&
+          memorisee != null) {
+        // Nouvel essai : le fichier gardé n'est réutilisé que si son contenu
+        // a toujours l'empreinte de la release (règle du client : aucun APK
+        // non vérifié n'est passé à l'installateur).
+        if (await _empreinteFichierConforme(File(chemin), memorisee)) {
+          fichier = File(chemin);
+        } else {
+          Journal.actuel.avertissement(
+            CategorieJournal.misesAJour,
+            "Mise à jour de l'application : APK gardé modifié ou illisible, "
+            'nouveau téléchargement',
+          );
+          await _supprimerSansErreur(File(chemin));
+          _oublierApkVerifie();
+        }
+      }
+      if (fichier == null) {
+        await _nettoyerDossier(dossier, suffixeNomApk);
+        _oublierApkVerifie();
+        final telecharge = await _telechargerVerifie(
+          fichier: apk,
+          empreinte: empreinte,
+          nom: apk.nom,
+          dossier: dossier,
+          version: release.version,
+          progression: progression,
+        );
+        // L'empreinte a été calculée sur le flux reçu, avant le renommage
+        // du `.part` : on la recalcule sur le fichier tel qu'il est sur le
+        // disque, celui qui sera réellement installé.
+        if (!await _empreinteFichierConforme(
+          telecharge.fichier,
+          telecharge.empreinte,
+        )) {
+          Journal.actuel.avertissement(
+            CategorieJournal.misesAJour,
+            "Mise à jour de l'application : APK différent sur le disque "
+            'après le téléchargement',
+          );
+          await _supprimerSansErreur(telecharge.fichier);
+          return EchecInstallationApk(
+            "Le fichier de mise à jour a été modifié sur l'appareil : il a "
+            'été supprimé. Réessayez.',
+            urlPage: page,
+          );
+        }
+        fichier = telecharge.fichier;
+        _cheminApkVerifie = fichier.absolute.path;
+        _versionApkVerifie = release.version;
+        _empreinteApkVerifie = telecharge.empreinte;
+      }
+
+      // LIMITE : entre ce contrôle et la lecture du fichier par
+      // l'installateur d'Android, rien n'empêche en théorie une écriture ;
+      // le dossier est le cache privé de l'application, où rien d'autre
+      // n'écrit, et le contrôle est fait juste avant l'appel au canal.
+      await _canal.installerApk(fichier.absolute.path);
+      Journal.actuel.info(
+        CategorieJournal.misesAJour,
+        "Mise à jour de l'application : installateur Android ouvert "
+        '(${release.version})',
+      );
+      return InstallateurApkOuvert(fichier);
+    } on ErreurService catch (erreur) {
+      return EchecInstallationApk(erreur.message, urlPage: page);
+    } on ErreurInstallationApk catch (erreur) {
+      Journal.actuel.avertissement(
+        CategorieJournal.misesAJour,
+        "Mise à jour de l'application : installateur Android non ouvert",
+        erreur: erreur,
+      );
+      if (erreur.code == ErreurInstallationApk.codeFichierAbsent) {
+        _oublierApkVerifie();
+      }
+      return EchecInstallationApk(
+        messageErreurInstallationApk(erreur.code),
+        urlPage: page,
+      );
+    } catch (erreur, pile) {
+      // path_provider indisponible ou erreur imprévue : jamais d'exception
+      // jusqu'à l'interface.
+      Journal.actuel.erreur(
+        CategorieJournal.misesAJour,
+        "Mise à jour de l'application : installation Android impossible",
+        erreur: erreur,
+        pile: pile,
+      );
+      return EchecInstallationApk(
+        "La mise à jour n'a pas pu être préparée.",
+        urlPage: page,
+      );
+    }
+  }
+
+  /// Message lisible pour un code d'erreur du canal d'installation
+  /// (fonction pure).
+  static String messageErreurInstallationApk(String code) => switch (code) {
+    ErreurInstallationApk.codeFichierAbsent =>
+      "Le fichier de mise à jour a disparu : réessayez.",
+    ErreurInstallationApk.codeLancementImpossible =>
+      "L'installateur d'Android n'a pas pu être ouvert.",
+    ErreurInstallationApk.codeCanalAbsent =>
+      "Cette version de l'application ne sait pas ouvrir l'installateur "
+          "d'Android.",
+    _ => "L'installateur d'Android a refusé le fichier de mise à jour.",
+  };
 
   static Future<void> _lancerDetache(
     String executable,

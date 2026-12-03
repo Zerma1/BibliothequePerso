@@ -1,3 +1,12 @@
+## 0.5.6 (2026-12-02)
+
+- **Export sur Android** : à la fin de l'export, choisissez où enregistrer chaque fichier (Téléchargements, Drive…) avec « Enregistrer sous… ». Avant, le fichier restait dans un dossier interne inaccessible.
+
+## 0.5.5 (2026-12-02)
+
+- **Versions de test** : dans Paramètres, mise à jour, activez « Recevoir aussi les versions de test » pour recevoir les versions pas encore validées et aider à trouver les bugs. Désactivé par défaut.
+- **Mise à jour sur Android** : « Mettre à jour » télécharge la nouvelle version, vérifie le fichier et ouvre directement l'installateur d'Android. La première fois, Android demande d'autoriser l'application à installer des mises à jour.
+
 ## 0.5.4 (2026-12-02)
 
 - **Mises à jour Android** : l'application Android est maintenant signée avec une clé fixe. À partir de cette version, chaque nouvelle version s'installe par-dessus la précédente, sans désinstaller ni perdre vos données. Pour passer à la 0.5.4, une dernière désinstallation est nécessaire : exportez d'abord votre bibliothèque, puis réimportez-la.

@@ -15,7 +15,10 @@ import 'vues_etat.dart';
 
 /// « Mettre à jour » : confirmation (sous Windows, l'application va se
 /// fermer), téléchargement suivi dans le bandeau, puis lancement de
-/// l'installateur ; hors Windows, ouverture de la page de la version.
+/// l'installateur. Sous Android (APK vérifiable joint) : téléchargement
+/// suivi dans le bandeau puis ouverture de l'installateur d'Android, après
+/// avoir fait accorder l'autorisation d'installer si besoin. Ailleurs, ou
+/// sans fichier vérifiable : ouverture de la page de la version.
 Future<void> lancerMiseAJour(
   BuildContext context,
   EtatMiseAJourApplication etat,
@@ -44,14 +47,156 @@ Future<void> lancerMiseAJour(
     );
     if (confirme != true || !context.mounted) return;
   }
+  // Pas de confirmation sous Android : l'application ne se ferme pas, et
+  // l'installateur d'Android demande lui-même la confirmation finale.
   final resultat = await etat.mettreAJour();
   if (!context.mounted) return;
   final page = resultat.urlPage;
-  final erreur = resultat.erreur;
-  if (page != null) {
+  switch (resultat.issue) {
+    case IssueMiseAJour.installateurLance:
+      // L'application se ferme : rien à afficher.
+      break;
+    case IssueMiseAJour.installateurAndroidOuvert:
+      // L'application reste ouverte derrière l'installateur d'Android : un
+      // message court rappelle la dernière étape.
+      afficherMessage(context, Textes.installateurAndroidOuvert);
+    case IssueMiseAJour.autorisationNecessaire:
+      final reessayer = await _demanderAutorisationInstallation(context, etat);
+      if (reessayer && context.mounted) {
+        await lancerMiseAJour(context, etat);
+      }
+    case IssueMiseAJour.page:
+      if (page != null) await ouvrirLienExterne(context, page.toString());
+    case IssueMiseAJour.echec:
+      final erreur = resultat.erreur;
+      final message = erreur == null
+          ? Textes.erreurInattendue
+          : Textes.messageErreur(erreur);
+      if (page == null) {
+        afficherMessage(context, message, estErreur: true);
+      } else {
+        await _afficherEchecAvecPage(context, message, page);
+      }
+  }
+}
+
+/// Android : explique que l'application doit être autorisée à installer
+/// ses mises à jour et propose d'ouvrir le réglage. Renvoie `true` pour
+/// relancer la mise à jour (« Réessayer », ou retour dans l'application
+/// après l'ouverture du réglage).
+Future<bool> _demanderAutorisationInstallation(
+  BuildContext context,
+  EtatMiseAJourApplication etat,
+) async {
+  final reessayer = await showDialog<bool>(
+    context: context,
+    builder: (_) => _DialogueAutorisationInstallation(etat: etat),
+  );
+  return reessayer ?? false;
+}
+
+/// Échec avec une page de secours : fenêtre (plutôt qu'un message
+/// temporaire) pour laisser le temps de lire et d'ouvrir la page.
+Future<void> _afficherEchecAvecPage(
+  BuildContext context,
+  String message,
+  Uri page,
+) async {
+  final ouvrir = await showDialog<bool>(
+    context: context,
+    builder: (contexteDialogue) => AlertDialog(
+      title: const Text(Textes.titreEchecMiseAJour),
+      content: Text(message),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(contexteDialogue).pop(false),
+          child: const Text(Textes.fermer),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(contexteDialogue).pop(true),
+          child: const Text(Textes.ouvrirPageVersion),
+        ),
+      ],
+    ),
+  );
+  if (ouvrir == true && context.mounted) {
     await ouvrirLienExterne(context, page.toString());
-  } else if (erreur != null) {
-    afficherMessage(context, Textes.messageErreur(erreur), estErreur: true);
+  }
+}
+
+/// Fenêtre « Autorisation nécessaire » (Android) : ouvre le réglage
+/// « Installer des applications inconnues » et se ferme d'elle-même au
+/// retour dans l'application pour relancer la mise à jour.
+class _DialogueAutorisationInstallation extends StatefulWidget {
+  const _DialogueAutorisationInstallation({required this.etat});
+
+  final EtatMiseAJourApplication etat;
+
+  @override
+  State<_DialogueAutorisationInstallation> createState() =>
+      _EtatDialogueAutorisationInstallation();
+}
+
+class _EtatDialogueAutorisationInstallation
+    extends State<_DialogueAutorisationInstallation> {
+  late final AppLifecycleListener _ecouteCycleDeVie;
+
+  /// `true` une fois le réglage demandé : le prochain retour au premier plan
+  /// relance la mise à jour.
+  bool _reglageOuvert = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ecouteCycleDeVie = AppLifecycleListener(onResume: _auRetour);
+  }
+
+  @override
+  void dispose() {
+    _ecouteCycleDeVie.dispose();
+    super.dispose();
+  }
+
+  void _auRetour() {
+    if (_reglageOuvert && mounted) Navigator.of(context).pop(true);
+  }
+
+  Future<void> _ouvrirReglage() async {
+    // Marqué avant l'appel : Android peut mettre l'application en pause
+    // avant que le canal ait répondu.
+    _reglageOuvert = true;
+    final ouvert = await widget.etat.ouvrirReglageSourcesInconnues();
+    if (ouvert || !mounted) return;
+    _reglageOuvert = false;
+    afficherMessage(
+      context,
+      Textes.reglageInstallationImpossible,
+      estErreur: true,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text(Textes.titreAutorisationInstallation),
+      content: const Text(Textes.explicationAutorisationInstallation),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text(Textes.annuler),
+        ),
+        // « Réessayer » reste proposé : si le retour dans l'application
+        // n'est pas détecté, le client relance lui-même.
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          child: const Text(Textes.reessayer),
+        ),
+        FilledButton(
+          onPressed: _ouvrirReglage,
+          child: const Text(Textes.ouvrirReglageInstallation),
+        ),
+      ],
+    );
   }
 }
 
@@ -68,7 +213,11 @@ Future<void> afficherNotesVersion(
   final mettreAJour = await showDialog<bool>(
     context: context,
     builder: (contexteDialogue) => AlertDialog(
-      title: Text(Textes.titreNotesDeVersion('${release.version}')),
+      title: Text(
+        nouvelle.estVersionDeTest
+            ? Textes.titreNotesVersionTest('${release.version}')
+            : Textes.titreNotesDeVersion('${release.version}'),
+      ),
       // Largeur bornée : des notes longues restent lisibles sur grand écran ;
       // elles défilent si elles dépassent la hauteur.
       content: ConstrainedBox(
@@ -78,6 +227,12 @@ Future<void> afficherNotesVersion(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
+              // Avertissement en premier : le client sait ce qu'il installe
+              // avant de lire les notes.
+              if (nouvelle.estVersionDeTest) ...<Widget>[
+                const Text(Textes.versionDeTestMention),
+                const SizedBox(height: espacementPetit),
+              ],
               if (nouvelle.estIgnoree) ...<Widget>[
                 const Text(Textes.versionIgnoreeMention),
                 const SizedBox(height: espacementPetit),
@@ -160,7 +315,9 @@ class ZoneBandeauMiseAJour extends StatelessWidget {
             bottom: false,
             child: BandeauGlobal(
               icone: Icons.system_update_outlined,
-              texte: Textes.versionDisponible('${nouvelle.release.version}'),
+              texte: nouvelle.estVersionDeTest
+                  ? Textes.versionTestDisponible('${nouvelle.release.version}')
+                  : Textes.versionDisponible('${nouvelle.release.version}'),
               // Simple proposition : teinte secondaire, pas d'alerte.
               estAlerte: false,
               action: etat.estEnTelechargement
@@ -264,6 +421,18 @@ class SectionMiseAJourApplication extends StatelessWidget {
     if (context.mounted) afficherResultat(context, resultat);
   }
 
+  Future<void> _modifierVersionsTest(
+    BuildContext context,
+    EtatMiseAJourApplication etat,
+    bool actives,
+  ) async {
+    // L'état enregistre puis relance une vérification forcée : son résultat
+    // s'affiche sous la date, seule une erreur d'enregistrement est
+    // signalée.
+    final resultat = await etat.modifierVersionsTestActivees(actives);
+    if (context.mounted) afficherResultat(context, resultat);
+  }
+
   @override
   Widget build(BuildContext context) {
     final etat = context.watch<EtatMiseAJourApplication?>();
@@ -276,6 +445,7 @@ class SectionMiseAJourApplication extends StatelessWidget {
       resume: Textes.resumeMiseAJourApplication(
         versionApplication,
         etat.verificationActivee,
+        versionsTest: etat.versionsTestActivees,
       ),
       enfants: <Widget>[
         if (!etat.estCharge)
@@ -290,6 +460,18 @@ class SectionMiseAJourApplication extends StatelessWidget {
             subtitle: const Text(Textes.explicationVerificationQuotidienne),
             value: etat.verificationActivee,
             onChanged: (active) => _modifier(context, etat, active),
+          ),
+          // Juste sous la vérification quotidienne : les deux réglages
+          // décident de ce qui est proposé. Bloqué pendant une vérification
+          // ou un téléchargement, que le changement relancerait.
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text(Textes.recevoirVersionsTest),
+            subtitle: const Text(Textes.explicationVersionsTest),
+            value: etat.versionsTestActivees,
+            onChanged: etat.estEnVerification || etat.estEnTelechargement
+                ? null
+                : (actives) => _modifierVersionsTest(context, etat, actives),
           ),
           const SizedBox(height: espacementPetit),
           Text(Textes.versionComplete(versionApplication)),
@@ -350,7 +532,15 @@ class _ResultatVerification extends StatelessWidget {
           crossAxisAlignment: WrapCrossAlignment.center,
           spacing: espacementPetit,
           children: <Widget>[
-            Text(Textes.nouvelleVersionTrouvee('${resultat.release.version}')),
+            Text(
+              resultat.estVersionDeTest
+                  ? Textes.nouvelleVersionTestTrouvee(
+                      '${resultat.release.version}',
+                    )
+                  : Textes.nouvelleVersionTrouvee(
+                      '${resultat.release.version}',
+                    ),
+            ),
             TextButton(
               onPressed: () => afficherNotesVersion(context, etat, resultat),
               child: const Text(Textes.notesDeVersion),

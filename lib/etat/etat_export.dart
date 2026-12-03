@@ -27,6 +27,7 @@ class EtatExport extends EtatNotifiant {
 
   bool _estEnCours = false;
   bool _estEnImport = false;
+  bool _estEnEnvoi = false;
   bool _inclureProgression = true;
   ResultatExport? _dernierResultat;
   DescriptionErreur? _erreur;
@@ -82,6 +83,44 @@ class EtatExport extends EtatNotifiant {
       return ResultatAction<ResultatExport>.echec(description);
     } finally {
       _estEnCours = false;
+      notifier();
+    }
+  }
+
+  /// `true` pendant l'envoi d'une copie d'un fichier d'export (ticket #17) :
+  /// les boutons d'envoi sont désactivés, la fenêtre système ne s'ouvre
+  /// qu'une fois.
+  bool get estEnEnvoi => _estEnEnvoi;
+
+  /// Envoie une copie d'un fichier d'export vers un emplacement choisi par
+  /// le client (ticket #17, Android) : [envoi] ouvre la fenêtre système et
+  /// renvoie `true` si la copie est enregistrée, `false` si le client
+  /// annule. L'état ne connaît pas la plateforme : l'interface lui passe
+  /// l'envoi à faire.
+  ///
+  /// Réussite : `true` (copie enregistrée) ou `false` (annulation, rien
+  /// d'enregistré). Une exception (fichier illisible, écriture refusée par
+  /// l'emplacement choisi) devient une [DescriptionErreur]. Un appel pendant
+  /// un envoi en cours (double appui) renvoie aussitôt `false` sans rouvrir
+  /// de fenêtre.
+  Future<ResultatAction<bool>> envoyerCopie(
+    Future<bool> Function() envoi,
+  ) async {
+    if (_estEnEnvoi) {
+      return const ResultatAction<bool>.reussite(false);
+    }
+    _estEnEnvoi = true;
+    notifier();
+    try {
+      return ResultatAction<bool>.reussite(await envoi());
+    } catch (exception, pile) {
+      // Erreur du système (plugin, fichier) : notée dans le journal par
+      // `DescriptionErreur.depuis` (erreur imprévue) pour le diagnostic.
+      return ResultatAction<bool>.echec(
+        DescriptionErreur.depuis(exception, pile),
+      );
+    } finally {
+      _estEnEnvoi = false;
       notifier();
     }
   }
