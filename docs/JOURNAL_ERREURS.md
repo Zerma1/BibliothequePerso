@@ -326,6 +326,10 @@ l'exécution de l'étiquette (ou lancer le workflow à la main) après tout ajou
   `D:\dev\pub-cache\hosted\pub.dev\cnativeapi-0.6.2` sous le nom `cnativeapi_sans_hook`
   (sans son dossier `hook/`), recopier `pubspec.lock`, puis `flutter pub get`. Toujours vérifier
   que `paquets/` existe avant de lancer les tests.
+- **Variante 3 (2026-12-02, developpeur-sources)** : `flutter test test/sources` dans un
+  nouveau paquet temporaire → « No file or variants found for asset: assets/logo/logo.ico.
+  Error: Failed to build asset bundle ». Raison : la recette ne copiait pas `assets/`, que
+  `pubspec.yaml` déclare. Solution : copier aussi `assets/` dans le paquet temporaire.
 - **Statut** : contourné.
 
 ### E18 — Copilot CLI : actions refusées (dossier hors projet, écriture GitHub)
@@ -497,4 +501,27 @@ l'exécution de l'étiquette (ou lancer le workflow à la main) après tout ajou
   attendus comparés un à un ; refus de `hasPort`, `userInfo`, requête et fragment.
 - **Prévention** : pour un contrôle de sécurité sur une adresse, ne jamais se fier seulement à
   l'`Uri` normalisée.
+- **Statut** : résolu.
+
+### E29 — `flutter analyze` : `unintended_html_in_doc_comment` et import inutilisé (developpeur-sources, #9)
+- **Date(s)** : 2026-12-02
+- **Commande** : `flutter analyze`.
+- **Erreur** : 1 `unused_import` (`rapport_erreur_source.dart`) et 6 `unintended_html_in_doc_comment`.
+- **Raison** : `masquerDonneesSensibles` vient de `modeles/journal.dart`, déjà importé ; des
+  chevrons `<…>` hors backticks dans des commentaires `///` sont lus comme du HTML.
+- **Solution** : import retiré ; chevrons mis entre backticks ou reformulés.
+- **Prévention** : dans un `///`, écrire `<nom>` toujours entre backticks.
+- **Statut** : résolu.
+
+### E30 — `non_abstract_class_inherits_abstract_member` dans un faux service des tests d'interface
+- **Date(s)** : 2026-12-02 (developpeur-services, #10)
+- **Commande** : `flutter analyze`.
+- **Erreur** : « Missing concrete implementation of 'ServiceAjoutSite.detecterTypesPlausibles' …
+  test\etat\outils_tests_etat.dart:994:7 ».
+- **Raison** : le faux service des tests d'interface implémente (`implements`) toute la classe
+  `ServiceAjoutSite` : toute nouvelle méthode d'instance publique le casse.
+- **Solution** : méthode rendue statique (détecteur en paramètre).
+- **Prévention** : avant d'ajouter une méthode publique à un service, chercher ses faux
+  (`implements <Service>`) dans `test/` ; préférer une méthode statique ou prévenir
+  `developpeur-interface`/`testeur-qualite` de compléter le faux.
 - **Statut** : résolu.

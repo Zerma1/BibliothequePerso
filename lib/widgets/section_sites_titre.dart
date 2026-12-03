@@ -2,11 +2,17 @@
 /// un même titre) et ses dialogues.
 library;
 
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
 import '../etat/description_erreur.dart';
+import '../etat/etat_sources.dart';
 import '../etat/etat_titre.dart';
+import '../etat/precisions_ajout.dart';
 import 'bouton_rapport_erreur.dart';
+import 'confirmation_ajout.dart';
 import 'constantes_interface.dart';
 import 'indicateur_hors_ligne.dart' show delaiSuppressionRegle;
 import 'messages.dart';
@@ -40,17 +46,25 @@ class SectionSitesTitre extends StatelessWidget {
   final Future<void> Function(String url)? surLireDansApplication;
 
   Future<void> _ajouter(BuildContext context) async {
-    // Le dialogue renvoie directement le message de confirmation : il est
-    // différent pour un site lu et pour un simple lien.
-    final message = await showDialog<String>(
+    // Lu avant l'attente : la fiche peut être fermée pendant le dialogue.
+    final etatSources = context.read<EtatSources>();
+    // Le dialogue renvoie directement la confirmation : son message est
+    // différent pour un site lu et pour un simple lien, et elle porte les
+    // précisions (adresse d'un chapitre, site ajouté automatiquement).
+    final confirmation = await showDialog<ConfirmationAjout>(
       context: context,
       // Pendant la lecture du site, un appui à côté ne doit pas fermer la
       // boîte : le client perdrait le résultat de l'ajout.
       barrierDismissible: false,
       builder: (_) => DialogueAjoutSite(etat: etat),
     );
-    if (message != null && context.mounted) {
-      afficherMessage(context, message);
+    if (confirmation == null) return;
+    // Un site lu peut avoir été ajouté automatiquement (ticket #10), et un
+    // simple lien enregistre aussi son site s'il était inconnu : la liste
+    // « Sources » est relue (une lecture de la base, sans réseau).
+    unawaited(etatSources.actualiserSiCharge());
+    if (context.mounted) {
+      await afficherConfirmationAjout(context, confirmation);
     }
   }
 
@@ -352,8 +366,8 @@ class _LigneSite extends StatelessWidget {
 }
 
 /// Dialogue « Ajouter un autre site » : adresse du même titre sur l'autre
-/// site. Renvoie le message de confirmation à afficher, ou `null` si le
-/// client annule. Un refus (site non configuré, illisible, adresse déjà
+/// site (page du titre ou d'un de ses chapitres). Renvoie la confirmation à
+/// afficher (`ConfirmationAjout`), ou `null` si le client annule. Un refus (site non configuré, illisible, adresse déjà
 /// liée) reste affiché dans la boîte, avec le bouton d'export du rapport
 /// d'erreur quand le site est en cause ; si le site lui-même est en cause,
 /// la boîte propose aussi « Pourquoi ce site n'est pas lisible ? » (T3) et
@@ -390,22 +404,28 @@ class _EtatDialogueAjoutSite extends State<DialogueAjoutSite> {
   Future<void> _ajouter() async {
     await _executer(
       () => widget.etat.ajouterSite(_url.text),
-      (nombre) => Textes.siteAjouteAuTitre(nombre),
+      (ajout) => ajout == null
+          ? ConfirmationAjout(Textes.siteAjouteAuTitre(0))
+          : ConfirmationAjout(
+              Textes.siteAjouteAuTitre(ajout.nombreNouveauxChapitres),
+              precisions: PrecisionsAjout.depuis(ajout),
+            ),
     );
   }
 
   Future<void> _ajouterCommeLienSeul() async {
     await _executer(
       () => widget.etat.ajouterLienSeul(_urlRefusee),
-      (_) => Textes.lienSeulAjoute,
+      (_) => const ConfirmationAjout(Textes.lienSeulAjoute),
     );
   }
 
-  /// Lance [action] ; en cas de réussite, ferme la boîte avec le message
-  /// produit par [message], sinon garde l'erreur affichée.
-  Future<void> _executer(
-    Future<ResultatAction<int>> Function() action,
-    String Function(int nombre) message,
+  /// Lance [action] ; en cas de réussite, ferme la boîte avec la
+  /// confirmation produite par [confirmation], sinon garde l'erreur
+  /// affichée.
+  Future<void> _executer<T>(
+    Future<ResultatAction<T>> Function() action,
+    ConfirmationAjout Function(T? donnee) confirmation,
   ) async {
     final url = _url.text.trim();
     setState(() {
@@ -416,7 +436,7 @@ class _EtatDialogueAjoutSite extends State<DialogueAjoutSite> {
     if (!mounted) return;
     final erreur = resultat.erreur;
     if (erreur == null) {
-      Navigator.of(context).pop(message(resultat.donnee ?? 0));
+      Navigator.of(context).pop(confirmation(resultat.donnee));
       return;
     }
     // L'erreur reste dans la boîte : le client peut corriger l'adresse sans

@@ -168,6 +168,63 @@ class ServiceAjoutSite {
     );
   }
 
+  /// Types à essayer, dans l'ordre, pour lire un site **non configuré** dont
+  /// le détecteur a donné [detecte] (ajout automatique d'un site, ticket
+  /// #10). Fonction pure.
+  ///
+  /// Le détecteur ne rend qu'un type, sans dire si l'indice était fort ou
+  /// faible (PLAYBOOK.md section 6, 2 bis : des liens en `/manga/` suffisent
+  /// à proposer Madara, alors que beaucoup de sites MangaThemesia ou
+  /// génériques en ont aussi, comme mgeko.cc). Quand la lecture du titre
+  /// échoue avec le type détecté, on essaie donc les autres types qui
+  /// peuvent lire un site WordPress : MangaThemesia, puis générique. Au plus
+  /// trois types, donc un nombre borné de requêtes (PLAYBOOK.md section 10).
+  ///
+  /// LIMITE : sans indicateur de force de l'indice, un site Madara reconnu
+  /// à coup sûr (classes `wp-manga`) est lui aussi réessayé avec les autres
+  /// types si son titre n'est pas lisible ; quelques requêtes de plus, sans
+  /// autre conséquence (rien n'est enregistré tant qu'aucun type ne lit le
+  /// titre).
+  static List<TypeSource> typesPlausibles(TypeSource detecte) =>
+      switch (detecte) {
+        TypeSource.madara => const <TypeSource>[
+          TypeSource.madara,
+          TypeSource.mangaThemesia,
+          TypeSource.generique,
+        ],
+        TypeSource.mangaThemesia => const <TypeSource>[
+          TypeSource.mangaThemesia,
+          TypeSource.generique,
+        ],
+        _ => <TypeSource>[detecte],
+      };
+
+  /// Types plausibles du site de [url] (voir [typesPlausibles]), **sans
+  /// rien enregistrer** : le type du domaine s'il est reconnu (aucune
+  /// requête), sinon la détection de [detecteur] sur la page d'accueil (une
+  /// requête), comme [ajouterSite].
+  ///
+  /// Sert à l'ajout automatique d'un site quand le client ajoute un titre
+  /// d'un site pas encore configuré : le site n'est enregistré qu'après la
+  /// lecture réussie du titre (`ServiceBibliotheque`), jamais avant. Lève
+  /// une `ErreurSource` si l'URL est invalide ou si la page d'accueil ne
+  /// peut pas être lue (site injoignable, protection anti-robot).
+  ///
+  /// Statique (avec le détecteur en paramètre) plutôt que méthode
+  /// d'instance : les tests de l'interface implémentent toute cette classe,
+  /// et une nouvelle méthode d'instance les casserait.
+  static Future<List<TypeSource>> detecterTypesPlausibles(
+    DetecteurTypeSite detecteur,
+    String url,
+  ) async {
+    final uri = DetecteurTypeSite.validerUrl(url);
+    final parDomaine = DetecteurTypeSite.verifierDomaine(uri);
+    if (parDomaine != null) return <TypeSource>[parDomaine];
+    // Page d'accueil (racine) comme l'écran d'ajout de site : c'est elle qui
+    // porte les marqueurs du thème.
+    return typesPlausibles(await detecteur.detecter(calculerUrlBase(uri)));
+  }
+
   /// `true` si [uri] désigne une page d'accueil : chemin de moins de deux
   /// segments non vides (`/`, `/fr/`, `/index.php`, `/home`, `/manga/`),
   /// paramètres compris (`/?lang=fr`). Fonction pure.

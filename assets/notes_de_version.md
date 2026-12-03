@@ -1,3 +1,8 @@
+## 0.6.0 (2026-12-03)
+
+- **Ajout par l'adresse d'un chapitre** : collez l'adresse d'un chapitre en cours de lecture, l'application retrouve la page du titre toute seule. Si elle n'est pas sûre de la page, elle vous demande de coller l'adresse du titre plutôt que de deviner.
+- **Site ajouté automatiquement** : un titre d'un site pas encore configuré dans « Sources » peut être ajouté directement ; le site est reconnu et ajouté en même temps. Rien n'est enregistré si la lecture échoue.
+- Une fenêtre « Ajout terminé » indique l'adresse retrouvée et le site ajouté.
 ## 0.5.6 (2026-12-02)
 
 - **Export sur Android** : à la fin de l'export, choisissez où enregistrer chaque fichier (Téléchargements, Drive…) avec « Enregistrer sous… ». Avant, le fichier restait dans un dossier interne inaccessible.

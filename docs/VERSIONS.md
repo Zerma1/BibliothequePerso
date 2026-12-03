@@ -6,6 +6,18 @@
 > restent telles quelles ; la prochaine version de test est la **0.2.0-test** (règle du client :
 > chaque version de test a son propre numéro `X.Y.Z-test`, Z+1 à chaque nouvelle itération).
 
+## 0.6.0 — version de test (pré-version), Windows, Android et Linux (2026-12-03)
+
+Tickets #9 et #10. Plan de tests : `testUtilisateur/plan_de_tests_v0.6.0.md`.
+- #9 : `TitreDepuisChapitre.recupererUrlTitre` retrouve la page du titre depuis l'adresse d'un
+  chapitre (forme de l'adresse, lien de la page, fil d'Ariane, `<title>`, API MangaDex
+  `GET /chapter/{id}`, remontée générique) ; jamais d'adresse devinée : catalogue (`/manga/`)
+  et accueil d'un site non configuré refusés (relecture).
+- #10 : ajout d'un titre d'un site non configuré : détection du type, essai Madara →
+  MangaThemesia → générique (au plus 3 types, arrêt sur anti-robot, 429, 5xx, site injoignable) ;
+  le site n'est enregistré qu'après une lecture réussie, retiré si l'écriture échoue.
+- Interface : précision sous le champ d'adresse, fenêtre « Ajout terminé » (adresse retrouvée,
+  site ajouté et son type).
 ## 0.5.6 — version de test (pré-version), Windows, Android et Linux (2026-12-02)
 
 Ticket #17 seul (décision du client : correction en 0.5.x, avant la 0.6.0). Sous Android,

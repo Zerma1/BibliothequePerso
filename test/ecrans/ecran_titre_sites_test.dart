@@ -219,7 +219,7 @@ void main() {
         ' https://www.scan-manga.com/titre/shinigami ',
       );
       expect(resultat.estReussi, isTrue);
-      expect(resultat.donnee, 1);
+      expect(resultat.donnee?.nombreNouveauxChapitres, 1);
       expect(service.journalSites, <String>[
         'ajouter:1:https://www.scan-manga.com/titre/shinigami',
       ]);
@@ -446,7 +446,12 @@ void main() {
       );
       await tester.tap(find.widgetWithText(FilledButton, Textes.ajouter));
       await tester.pumpAndSettle();
-      expect(find.textContaining('pas encore configuré'), findsOneWidget);
+      // Phrase entière : l'explication du dialogue parle aussi d'un site
+      // « pas encore configuré » (ticket #10).
+      expect(
+        find.textContaining("Ce site n'est pas encore configuré"),
+        findsOneWidget,
+      );
       expect(find.text(Textes.exporterRapport), findsNothing);
     });
 
