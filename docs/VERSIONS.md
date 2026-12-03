@@ -18,7 +18,7 @@ Tickets #9 et #10. Plan de tests : `testUtilisateur/plan_de_tests_v0.6.0.md`.
   le site n'est enregistré qu'après une lecture réussie, retiré si l'écriture échoue.
 - Interface : précision sous le champ d'adresse, fenêtre « Ajout terminé » (adresse retrouvée,
   site ajouté et son type).
-## 0.5.6 — version de test (pré-version), Windows, Android et Linux (2026-12-02)
+## 0.5.6 — publiée sur `main` (2026-12-03), d'abord version de test (pré-version), Windows, Android et Linux (2026-12-02)
 
 Ticket #17 seul (décision du client : correction en 0.5.x, avant la 0.6.0). Sous Android,
 l'export était écrit dans le dossier privé de l'application (`getApplicationDocumentsDirectory`)

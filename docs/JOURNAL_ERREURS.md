@@ -525,3 +525,37 @@ l'exécution de l'étiquette (ou lancer le workflow à la main) après tout ajou
   (`implements <Service>`) dans `test/` ; préférer une méthode statique ou prévenir
   `developpeur-interface`/`testeur-qualite` de compléter le faux.
 - **Statut** : résolu.
+
+### E31 — Interface 0.6.0 : erreurs de l'agent developpeur-interface (#9, #10)
+- **Date(s)** : 2026-12-02 (developpeur-interface)
+- **Commande** : `flutter analyze`, puis `flutter test test/ecrans test/etat` (paquet E17).
+- **Erreurs** : (1) `const_with_non_const` sur un widget `const` construit avec un texte
+  calculé ; (2) un test d'écran obsolète attendait l'ancien retour de `ajouterSite` ; (3)
+  « Expected: exactly one matching candidate, Found 2 » : le même texte figurait dans la
+  précision et dans la fenêtre « Ajout terminé » ; (4) le faux service des tests ne remplissait
+  pas `urlTitreRetrouvee`, la fenêtre n'apparaissait pas.
+- **Raison** : changement de signature (`ajouterSite` renvoie `ResultatAjoutTitre`) et textes
+  partagés entre deux widgets visibles en même temps.
+- **Solution** : `const` retiré ; test mis à jour au nouveau retour ; recherche du texte
+  rendue non ambiguë ; faux service complété (`urlTitreRetrouvee`, `siteAjoute`).
+- **Prévention** : après un changement de type de retour d'un état, chercher ses usages dans
+  `test/` ; pour un texte affiché deux fois, chercher dans le widget parent précis.
+- **Statut** : résolu.
+
+### E32 — Copilot CLI : écriture Git refusée « sans approbation interactive »
+- **Date(s)** : 2026-12-03 (orchestrateur, publication 0.6.0)
+- **Commande** : `copilot -p "<consigne longue : commit, push, worktree, fusion, étiquette>"
+  -s --no-ask-user --allow-tool='shell(git:*)' --deny-tool='write' --add-dir <scratchpad>` ;
+  puis la même consigne réduite au commit et au push.
+- **Erreur** : « L'écriture Git a été refusée par l'environnement sans possibilité
+  d'approbation interactive » (rien fait) ; au second essai, commit fait mais « git push origin
+  dev a été bloqué par une permission nécessitant une approbation interactive ».
+- **Raison** : probable — Copilot enchaîne parfois plusieurs commandes dans une seule ligne
+  (`git add … && git commit …`, `cd … ; git …`) : la ligne ne correspond plus à
+  `shell(git:*)` et, avec `--no-ask-user`, elle est refusée.
+- **Solution** : consignes courtes qui demandent explicitement « chaque commande seule, une par
+  une » (push seul, puis publication en 5 commandes `git -C <worktree> …` numérotées) : tout
+  a réussi.
+- **Prévention** : toujours écrire la consigne Copilot comme une liste numérotée de commandes
+  git à lancer séparément, avec `git -C <dossier>` au lieu de `cd`.
+- **Statut** : contourné.
