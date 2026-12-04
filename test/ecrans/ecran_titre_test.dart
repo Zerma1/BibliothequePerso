@@ -391,6 +391,10 @@ void main() {
       await tester.tap(find.text('Le début'));
       await tester.pumpAndSettle();
       expect(find.byType(EcranLecteur), findsOneWidget);
+      // Lecteur en plein écran (#18) : un appui au centre affiche la barre
+      // du bas et sa position.
+      await tester.tapAt(tester.getCenter(find.byType(EcranLecteur)));
+      await tester.pump();
       expect(find.text(Textes.pageSurTotal(1, 2)), findsOneWidget);
     });
 

@@ -9,7 +9,7 @@ library;
 /// `pubspec.yaml` n'est mis à jour qu'à la publication (tâche T7). Un test
 /// vérifie qu'elle est égale ou supérieure. Recopiée ici car lire la version
 /// à l'exécution demanderait un paquet supplémentaire.
-const String versionApplication = '0.6.0';
+const String versionApplication = '0.6.1';
 
 // ---------------------------------------------------------------- Chapitres
 
@@ -49,6 +49,27 @@ const double fractionHauteurPageProvisoire = 1.2;
 /// Interligne du texte d'un roman dans le lecteur (plus aéré que le texte
 /// de l'interface, pour une lecture longue).
 const double interligneLecture = 1.6;
+
+/// Part de la largeur et de la hauteur du lecteur occupée par la zone
+/// centrale où un appui simple affiche ou masque les barres (ticket #18) :
+/// les bords restent libres pour les gestes du système.
+const double fractionZoneAppuiCentre = 0.6;
+
+/// Diamètre de la bulle flottante du navigateur intégré (tickets #14, #16) :
+/// la taille d'un petit bouton flottant Material, facile à viser au doigt.
+const double tailleBulleNavigateur = 48;
+
+/// Opacité du fond de la bulle du navigateur : assez transparente pour
+/// laisser deviner la page dessous.
+const double opaciteBulleNavigateur = 0.7;
+
+/// Élévation de la bulle du navigateur : une ombre légère qui la détache de
+/// la page sans la rendre massive.
+const double elevationBulleNavigateur = 2;
+
+/// Élévation du panneau des commandes du navigateur : un peu au-dessus de
+/// la bulle, comme une feuille du bas posée sur la page.
+const double elevationPanneauNavigateur = 3;
 
 /// Largeur (en pixels logiques) à partir de laquelle la navigation passe de
 /// la barre du bas au `NavigationRail` latéral (PLAYBOOK.md section 8).
@@ -99,6 +120,9 @@ const List<int> cransLimitesTelechargement = <int>[
 /// Couleur principale du logo (indigo), source de toute la palette de
 /// l'interface en clair comme en sombre.
 const int couleurLogoIndigo = 0xFF3F51B5;
+
+/// Très petit espacement (entre un texte et sa barre de progression).
+const double espacementMinuscule = 4;
 
 /// Petit espacement entre éléments.
 const double espacementPetit = 8;

@@ -82,9 +82,8 @@ limité à son scope :
 
 ## État actuel (2026-12-02)
 
-- `main` : version **0.5.4** (validée par le client, 2026-12-02 ; première publication selon
-  la nouvelle règle : fusion de dev sans étiquette, release v0.5.4 promue « Latest » par le job
-  « Publier la version validée », vérifié).
+- `main` : **0.5.6** publiée le 2026-12-03 (validée par le client ; fusion de `0613ec1`, 2e parent
+  de l'étiquette v0.5.6, commit `7f84bf9`, sans étiquette). Précédente : 0.5.4.
 - `test` : **0.6.0** (2026-12-03 ; tickets #9 et #10 ; plan `testUtilisateur/plan_de_tests_v0.6.0.md`) ;
   avant : 0.5.6 (ticket #17, export Android), 0.5.5 (réglage « versions de test » et installation directe de l'APK sous Android), 0.5.4, première version sans « -test » ; la 0.5.3-test n'a pas eu de release, E24 ; APK signé avec la clé de publication fixe, E23 ; clé
   dans `D:\dev\cles_android`, secrets GitHub `ANDROID_KEYSTORE_BASE64` et

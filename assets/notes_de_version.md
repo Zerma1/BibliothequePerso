@@ -1,3 +1,7 @@
+## 0.6.1 (2026-12-04)
+
+- **Lecture en plein écran** : les barres du haut et du bas sont masquées pendant la lecture (sous Android, les barres du téléphone aussi). Un appui au centre de la page les affiche ou les masque ; sous Windows, la touche Échap aussi.
+- **Lecture web** : la page occupe tout l'écran. Une bulle flottante, déplaçable, ouvre les commandes : retour au titre, enregistrer ce chapitre, navigation, recharger, ouvrir dans le navigateur. Pendant un enregistrement, sa progression reste visible autour de la bulle.
 ## 0.6.0 (2026-12-03)
 
 - **Ajout par l'adresse d'un chapitre** : collez l'adresse d'un chapitre en cours de lecture, l'application retrouve la page du titre toute seule. Si elle n'est pas sûre de la page, elle vous demande de coller l'adresse du titre plutôt que de deviner.
