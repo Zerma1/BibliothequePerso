@@ -1,10 +1,14 @@
 // Tests de EcranLecteur avec de faux services (pages PNG en mémoire).
 import 'package:bibliotheque_perso/ecrans/ecran_lecteur.dart';
+import 'package:bibliotheque_perso/ecrans/ecran_navigateur.dart';
 import 'package:bibliotheque_perso/etat/etat_lecteur.dart';
+import 'package:bibliotheque_perso/etat/etat_navigateur.dart';
 import 'package:bibliotheque_perso/modeles/chapitre.dart';
 import 'package:bibliotheque_perso/modeles/source.dart';
 import 'package:bibliotheque_perso/widgets/constantes_interface.dart';
+import 'package:bibliotheque_perso/widgets/mode_plein_ecran.dart';
 import 'package:bibliotheque_perso/widgets/textes.dart';
+import 'package:bibliotheque_perso/widgets/vue_web.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +16,32 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../etat/outils_tests_etat.dart';
+import '../etat/outils_tests_navigateur.dart';
+import 'outils_mode_systeme.dart';
+
+/// Fausse vue web : page « chargée » dès sa création, sans réseau.
+class _FausseVueWeb extends StatefulWidget {
+  const _FausseVueWeb(this.parametres);
+
+  final ParametresVueWeb parametres;
+
+  @override
+  State<_FausseVueWeb> createState() => _EtatFausseVueWeb();
+}
+
+class _EtatFausseVueWeb extends State<_FausseVueWeb> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      widget.parametres.surCreation(FaussePage());
+      widget.parametres.surProgression(100);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => const Text('FAUSSE PAGE');
+}
 
 void main() {
   late FauxServiceBibliotheque bibliotheque;
@@ -49,32 +79,21 @@ void main() {
     tester.view.physicalSize = const Size(800, 1200);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    modesSysteme = <String>[];
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-      SystemChannels.platform,
-      (appel) async {
-        if (appel.method == 'SystemChrome.setEnabledSystemUIMode') {
-          modesSysteme.add('${appel.arguments}');
-        }
-        return null;
-      },
-    );
-    addTearDown(
-      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        null,
-      ),
-    );
+    modesSysteme = observerModesSysteme(tester);
     await tester.pumpWidget(
       envelopper(
-        ChangeNotifierProvider<EtatLecteur>(
-          create: (_) => EtatLecteur(
-            serviceBibliotheque: bibliotheque,
-            serviceTelechargement: telechargement,
-            idTitre: 1,
-            idChapitre: idChapitre,
-          )..charger(),
-          child: const EcranLecteur(),
+        // Navigateur intégré disponible (« Lire sur … », « Lire en ligne »).
+        Provider<FabriqueEtatNavigateur>(
+          create: (_) => FabriqueEtatNavigateur(FauxServiceLectureWeb()),
+          child: ChangeNotifierProvider<EtatLecteur>(
+            create: (_) => EtatLecteur(
+              serviceBibliotheque: bibliotheque,
+              serviceTelechargement: telechargement,
+              idTitre: 1,
+              idChapitre: idChapitre,
+            )..charger(),
+            child: const EcranLecteur(),
+          ),
         ),
         bibliotheque: bibliotheque,
         telechargement: telechargement,
@@ -104,17 +123,17 @@ void main() {
     expect(find.byType(AppBar), findsNothing);
     expect(find.byType(BottomAppBar), findsNothing);
     expect(find.byTooltip(Textes.agrandir), findsNothing);
-    expect(modesSysteme.last, contains(SystemUiMode.immersiveSticky.name));
+    expect(modesSysteme.last, modeLecture);
 
     await appuyerAuCentre(tester);
     expect(find.byType(AppBar), findsOneWidget);
     expect(find.byType(BottomAppBar), findsOneWidget);
     expect(find.byTooltip(Textes.agrandir), findsOneWidget);
-    expect(modesSysteme.last, contains(SystemUiMode.edgeToEdge.name));
+    expect(modesSysteme.last, modeNormal);
 
     await appuyerAuCentre(tester);
     expect(find.byType(AppBar), findsNothing);
-    expect(modesSysteme.last, contains(SystemUiMode.immersiveSticky.name));
+    expect(modesSysteme.last, modeLecture);
 
     // Un appui près du bord ne change rien (gestes du système).
     await tester.tapAt(const Offset(10, 600));
@@ -126,24 +145,99 @@ void main() {
     tester,
   ) async {
     await afficher(tester, 1);
-    expect(modesSysteme.last, contains(SystemUiMode.immersiveSticky.name));
+    expect(modesSysteme.last, modeLecture);
 
     await tester.pumpWidget(const MaterialApp(home: Text('ailleurs')));
-    expect(modesSysteme.last, contains(SystemUiMode.edgeToEdge.name));
+    expect(modesSysteme.last, modeNormal);
   });
 
   testWidgets('sous Windows, les barres du système ne sont pas touchées', (
     tester,
   ) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
     await afficher(tester, 1);
     expect(find.byType(AppBar), findsNothing);
     await appuyerAuCentre(tester);
     expect(find.byType(AppBar), findsOneWidget);
     await tester.pumpWidget(const MaterialApp(home: Text('ailleurs')));
-    debugDefaultTargetPlatformOverride = null;
 
     expect(modesSysteme, isEmpty);
+  });
+
+  testWidgets('sous Windows, Échap affiche puis masque les barres', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    await afficher(tester, 1);
+    expect(find.byType(AppBar), findsNothing);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(find.byType(AppBar), findsOneWidget);
+    expect(find.byType(EcranLecteur), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(find.byType(AppBar), findsNothing);
+    await tester.pumpWidget(const MaterialApp(home: Text('ailleurs')));
+  });
+
+  testWidgets('lecteur → « Lire sur … » → « Retour au titre » : le lecteur '
+      'retrouve son plein écran, puis le mode normal en le quittant', (
+    tester,
+  ) async {
+    forcerNavigateurIntegrePossible = true;
+    forcerConstructeurVueWeb = (parametres) => _FausseVueWeb(parametres);
+    addTearDown(() {
+      forcerNavigateurIntegrePossible = null;
+      forcerConstructeurVueWeb = null;
+    });
+    // Chapitre texte court suivi d'un chapitre chez l'éditeur : le pied
+    // propose « Lire sur MANGA Plus » sans défiler.
+    bibliotheque.chapitresParTitre[1]!.insert(
+      1,
+      const Chapitre(
+        id: 4,
+        idTitre: 1,
+        urlChapitre: 'u15',
+        nom: 'Chez l\'éditeur',
+        numero: 1.5,
+        urlExterne: 'https://mangaplus.shueisha.co.jp/viewer/1',
+      ),
+    );
+    telechargement.textes[1] = '<p>Court.</p>';
+    telechargement.pages.remove(1);
+    await afficher(tester, 1);
+    expect(modesSysteme.last, modeLecture);
+    expect(ModePleinEcran.nombreEcransOuverts, 1);
+
+    // Ouverture du navigateur : plein écran lui aussi.
+    await tester.tap(find.textContaining(Textes.lireSur('MANGA Plus')));
+    await tester.pumpAndSettle();
+    expect(find.byType(EcranNavigateur), findsOneWidget);
+    expect(modesSysteme.last, modeLecture);
+    expect(ModePleinEcran.nombreEcransOuverts, 2);
+
+    // Commandes ouvertes : barres du système rendues.
+    await tester.tap(find.byTooltip(Textes.afficherCommandesNavigateur));
+    await tester.pumpAndSettle();
+    expect(modesSysteme.last, modeNormal);
+
+    // Retour : le lecteur, toujours en plein écran, remet son mode.
+    await tester.tap(find.text(Textes.retourAuTitre));
+    await tester.pumpAndSettle();
+    expect(find.byType(EcranNavigateur), findsNothing);
+    expect(find.byType(EcranLecteur), findsOneWidget);
+    expect(find.byType(AppBar), findsNothing);
+    expect(modesSysteme.last, modeLecture);
+    expect(ModePleinEcran.nombreEcransOuverts, 1);
+
+    // Lecteur quitté : mode normal, plus aucun écran en plein écran.
+    await tester.pumpWidget(const MaterialApp(home: Text('ailleurs')));
+    expect(modesSysteme.last, modeNormal);
+    expect(ModePleinEcran.nombreEcransOuverts, 0);
   });
 
   testWidgets('affiche les pages, la position et le zoom', (tester) async {
@@ -195,7 +289,7 @@ void main() {
     // Pas de lecture possible : barres affichées, pour toujours offrir le
     // retour, et barres du système laissées visibles.
     expect(find.byType(AppBar), findsOneWidget);
-    expect(modesSysteme.last, contains(SystemUiMode.edgeToEdge.name));
+    expect(modesSysteme.last, modeNormal);
     expect(find.text(Textes.lecteurNonTelecharge), findsOneWidget);
     expect(find.text(Textes.ouvrirSurLeSite), findsOneWidget);
     await tester.tap(find.text(Textes.telecharger));

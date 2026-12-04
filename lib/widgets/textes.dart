@@ -2486,6 +2486,20 @@ abstract final class Textes {
   static const String afficherCommandesNavigateur =
       'Afficher les commandes (glisser pour déplacer)';
 
+  /// Titre de la confirmation « Retour au titre » pendant un enregistrement.
+  static const String titreQuitterPendantEnregistrement =
+      'Quitter le navigateur ?';
+
+  /// Confirmation « Retour au titre » pendant un enregistrement.
+  static const String confirmationQuitterPendantEnregistrement =
+      "L'enregistrement en cours sera annulé.";
+
+  /// Choix de la confirmation : rester et laisser l'enregistrement finir.
+  static const String continuerEnregistrement = "Continuer l'enregistrement";
+
+  /// Choix de la confirmation : quitter le navigateur.
+  static const String quitterNavigateur = 'Quitter';
+
   /// Info-bulle : refermer le panneau des commandes du navigateur.
   static const String masquerCommandesNavigateur = 'Masquer les commandes';
 

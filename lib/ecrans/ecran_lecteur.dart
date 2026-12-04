@@ -3,8 +3,9 @@
 library;
 
 import 'dart:async';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -56,6 +57,45 @@ class _EtatEcranLecteur extends State<EcranLecteur> {
   bool _barresVisibles = false;
 
   void _basculerBarres() => setState(() => _barresVisibles = !_barresVisibles);
+
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_surTouche);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_surTouche);
+    super.dispose();
+  }
+
+  /// Sur ordinateur, Échap affiche ou masque les barres pendant la lecture
+  /// (sans quitter le lecteur) : plus rapide que viser le centre à la
+  /// souris. Écoute du clavier entier plutôt qu'un `Focus` : la touche
+  /// marche sans clic préalable, quel que soit l'élément qui a le focus.
+  bool _surTouche(KeyEvent evenement) {
+    if (evenement is! KeyDownEvent ||
+        evenement.logicalKey != LogicalKeyboardKey.escape ||
+        !mounted) {
+      return false;
+    }
+    // Plateforme réelle et non celle du thème (fixée à sa création).
+    final plateforme = defaultTargetPlatform;
+    final estOrdinateur =
+        plateforme == TargetPlatform.windows ||
+        plateforme == TargetPlatform.linux ||
+        plateforme == TargetPlatform.macOS;
+    // Écran recouvert (navigateur, dialogue) : la touche est pour lui.
+    final estAuPremierPlan = ModalRoute.of(context)?.isCurrent ?? true;
+    if (!estOrdinateur ||
+        !estAuPremierPlan ||
+        !_estEnLecture(context.read<EtatLecteur>())) {
+      return false;
+    }
+    _basculerBarres();
+    return true;
+  }
 
   /// `true` si l'écran est en lecture (ou en charge un chapitre) : plein
   /// écran. Les autres cas (erreur, chapitre absent ou externe) gardent les
@@ -111,50 +151,69 @@ class _EtatEcranLecteur extends State<EcranLecteur> {
         (AppBarTheme.of(context).toolbarHeight ?? kToolbarHeight);
     return ModePleinEcran(
       pleinEcran: !barresVisibles,
-      child: Scaffold(
-        body: Stack(
-          children: <Widget>[
-            // Barres en surimpression et non autour de la page : la page ne
-            // bouge pas quand elles apparaissent. Les marges des barres du
-            // système sont retirées pour la même raison.
-            Positioned.fill(
-              child: MediaQuery.removePadding(
-                context: context,
-                removeTop: true,
-                removeBottom: true,
-                child: LayoutBuilder(
-                  builder: (context, contraintes) => GestureDetector(
-                    // Appui simple au centre seulement : il ne gagne que si
-                    // ni le défilement, ni le zoom, ni un bouton de la page
-                    // ne l'ont pris ; les bords restent aux gestes du
-                    // système.
-                    behavior: HitTestBehavior.translucent,
-                    onTapUp: (details) {
-                      if (_estAuCentre(
-                        details.localPosition,
-                        contraintes.biggest,
-                      )) {
-                        _basculerBarres();
-                      }
-                    },
-                    child: _contenu(
-                      context,
-                      etat,
-                      barresVisibles: barresVisibles,
-                      decalageZoom: decalageZoom,
-                      surAppuiTexte: _basculerBarres,
-                    ),
+      child: _scaffoldLecture(
+        context,
+        etat,
+        barresVisibles: barresVisibles,
+        decalageZoom: decalageZoom,
+        barreHaut: barreHaut,
+        barreBas: barreBas,
+      ),
+    );
+  }
+
+  /// Écran en lecture : contenu sur tout l'écran, barres en surimpression.
+  Widget _scaffoldLecture(
+    BuildContext context,
+    EtatLecteur etat, {
+    required bool barresVisibles,
+    required double decalageZoom,
+    required PreferredSizeWidget barreHaut,
+    required Widget? barreBas,
+  }) {
+    return Scaffold(
+      body: Stack(
+        children: <Widget>[
+          // Barres en surimpression et non autour de la page : la page ne
+          // bouge pas quand elles apparaissent. Les marges des barres du
+          // système sont retirées pour la même raison.
+          Positioned.fill(
+            child: MediaQuery.removePadding(
+              context: context,
+              removeTop: true,
+              removeBottom: true,
+              child: LayoutBuilder(
+                builder: (context, contraintes) => GestureDetector(
+                  // Appui simple au centre seulement : il ne gagne que si
+                  // ni le défilement, ni le zoom, ni un bouton de la page
+                  // ne l'ont pris ; les bords restent aux gestes du
+                  // système.
+                  behavior: HitTestBehavior.translucent,
+                  onTapUp: (details) {
+                    if (_estAuCentre(
+                      details.localPosition,
+                      contraintes.biggest,
+                    )) {
+                      _basculerBarres();
+                    }
+                  },
+                  child: _contenu(
+                    context,
+                    etat,
+                    barresVisibles: barresVisibles,
+                    decalageZoom: decalageZoom,
+                    surAppuiTexte: _basculerBarres,
                   ),
                 ),
               ),
             ),
-            if (barresVisibles) ...<Widget>[
-              Positioned(top: 0, left: 0, right: 0, child: barreHaut),
-              if (barreBas != null)
-                Positioned(left: 0, right: 0, bottom: 0, child: barreBas),
-            ],
+          ),
+          if (barresVisibles) ...<Widget>[
+            Positioned(top: 0, left: 0, right: 0, child: barreHaut),
+            if (barreBas != null)
+              Positioned(left: 0, right: 0, bottom: 0, child: barreBas),
           ],
-        ),
+        ],
       ),
     );
   }

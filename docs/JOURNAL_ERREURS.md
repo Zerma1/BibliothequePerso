@@ -325,7 +325,9 @@ l'exécution de l'étiquette (ou lancer le workflow à la main) après tout ajou
   recréer `paquets/`, y copier `paquets/flutter_inappwebview_linux_vide` du projet et
   `D:\dev\pub-cache\hosted\pub.dev\cnativeapi-0.6.2` sous le nom `cnativeapi_sans_hook`
   (sans son dossier `hook/`), recopier `pubspec.lock`, puis `flutter pub get`. Toujours vérifier
-  que `paquets/` existe avant de lancer les tests.
+  que `paquets/` existe avant de lancer les tests. Revu le 2026-12-04 (orchestrateur,
+  `paquet_test_complet`) : `paquets/` absent alors qu'un agent l'avait gardé, cause inconnue
+  (probablement une recopie d'un agent) ; même solution.
 - **Variante 3 (2026-12-02, developpeur-sources)** : `flutter test test/sources` dans un
   nouveau paquet temporaire → « No file or variants found for asset: assets/logo/logo.ico.
   Error: Failed to build asset bundle ». Raison : la recette ne copiait pas `assets/`, que
@@ -559,3 +561,28 @@ l'exécution de l'étiquette (ou lancer le workflow à la main) après tout ajou
 - **Prévention** : toujours écrire la consigne Copilot comme une liste numérotée de commandes
   git à lancer séparément, avec `git -C <dossier>` au lieu de `cd`.
 - **Statut** : contourné.
+
+### E33 — Test « sous Windows » : `Theme.of(context).platform` reste `android`
+- **Date(s)** : 2026-12-04 (developpeur-interface, 0.6.1)
+- **Commande** : `flutter test test/ecrans test/widgets` (paquet E17).
+- **Erreur** : « Expected: exactly one matching candidate, Found 0 widgets with type "AppBar" »
+  (`test/ecrans/ecran_lecteur_test.dart:178`) ; le test passait seul, échouait dans le fichier.
+- **Raison** : le code testait `Theme.of(context).platform`, figé à la création du thème de
+  l'application (réutilisé d'un test à l'autre) malgré `debugDefaultTargetPlatformOverride`.
+- **Solution** : tester `defaultTargetPlatform` (`package:flutter/foundation.dart`).
+- **Prévention** : pour un comportement propre à une plateforme, lire `defaultTargetPlatform`
+  (ou `Platform.isX` hors tests), pas la plateforme du thème ; remettre l'override à `null`
+  par `addTearDown` juste après l'affectation.
+- **Statut** : résolu.
+
+### E34 — `undefined_identifier` : `defaultTargetPlatform` absent de `material_ui`
+- **Date(s)** : 2026-12-04 (developpeur-interface, 0.6.1)
+- **Commande** : `flutter analyze`, puis `flutter test`.
+- **Erreur** : « Undefined name 'defaultTargetPlatform' » ; à `flutter test`, « The Dart
+  compiler exited unexpectedly » sur plusieurs fichiers.
+- **Raison** : `package:material_ui/material_ui.dart` n'exporte pas `defaultTargetPlatform` ;
+  l'erreur de compilation faisait tomber tous les fichiers de test qui importent l'écran.
+- **Solution** : importer `package:flutter/foundation.dart`.
+- **Prévention** : devant une série de « Dart compiler exited unexpectedly », lancer d'abord
+  `flutter analyze` : c'est souvent une simple erreur de compilation.
+- **Statut** : résolu.

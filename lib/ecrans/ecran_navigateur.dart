@@ -203,6 +203,33 @@ class _EtatEcranNavigateur extends State<EcranNavigateur> {
     return Offset(position.dx.clamp(0.0, xMax), position.dy.clamp(yMin, yMax));
   }
 
+  /// « Retour au titre » : ferme le navigateur, après confirmation si un
+  /// enregistrement est en cours (il serait perdu).
+  Future<void> _quitter() async {
+    if (_etat.estEnEnregistrement) {
+      final confirme = await showDialog<bool>(
+        context: context,
+        builder: (contexteDialogue) => AlertDialog(
+          title: const Text(Textes.titreQuitterPendantEnregistrement),
+          content: const Text(Textes.confirmationQuitterPendantEnregistrement),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(contexteDialogue).pop(false),
+              child: const Text(Textes.continuerEnregistrement),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(contexteDialogue).pop(true),
+              child: const Text(Textes.quitterNavigateur),
+            ),
+          ],
+        ),
+      );
+      if (confirme != true || !mounted) return;
+      _etat.annulerEnregistrement();
+    }
+    if (mounted) Navigator.of(context).pop();
+  }
+
   void _basculerInterface() {
     _focusAdresse.unfocus();
     setState(() => _interfaceVisible = !_interfaceVisible);
@@ -283,7 +310,7 @@ class _EtatEcranNavigateur extends State<EcranNavigateur> {
                           child: Padding(
                             padding: const EdgeInsets.symmetric(
                               horizontal: espacementMoyen,
-                              vertical: espacementPetit / 2,
+                              vertical: espacementMinuscule,
                             ),
                             child: _ProgressionEnregistrement(etat: etat),
                           ),
@@ -307,6 +334,7 @@ class _EtatEcranNavigateur extends State<EcranNavigateur> {
                             ? null
                             : _enregistrer,
                         surMasquer: _basculerInterface,
+                        surQuitter: _quitter,
                       ),
                     )
                   else
@@ -357,7 +385,7 @@ class _BulleCommandes extends StatelessWidget {
         children: <Widget>[
           Material(
             shape: const CircleBorder(),
-            elevation: 2,
+            elevation: elevationBulleNavigateur,
             color: couleurs.surfaceContainerHighest.withValues(
               alpha: opaciteBulleNavigateur,
             ),
@@ -392,6 +420,7 @@ class _PanneauCommandes extends StatelessWidget {
     required this.surSaisie,
     required this.surEnregistrer,
     required this.surMasquer,
+    required this.surQuitter,
   });
 
   final EtatNavigateur etat;
@@ -401,6 +430,9 @@ class _PanneauCommandes extends StatelessWidget {
   final ValueChanged<String> surSaisie;
   final VoidCallback? surEnregistrer;
   final VoidCallback surMasquer;
+
+  /// « Retour au titre » (ou « Fermer le navigateur »).
+  final VoidCallback surQuitter;
 
   @override
   Widget build(BuildContext context) {
@@ -412,13 +444,13 @@ class _PanneauCommandes extends StatelessWidget {
         MediaQuery.sizeOf(context).width >= largeurMinNavigationLaterale;
     return Material(
       color: Theme.of(context).colorScheme.surfaceContainer,
-      elevation: 3,
+      elevation: elevationPanneauNavigateur,
       child: SafeArea(
         top: false,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(
             espacementMoyen,
-            espacementPetit / 2,
+            espacementMinuscule,
             espacementPetit,
             espacementPetit,
           ),
@@ -431,7 +463,7 @@ class _PanneauCommandes extends StatelessWidget {
               Row(
                 children: <Widget>[
                   TextButton.icon(
-                    onPressed: () => Navigator.of(context).pop(),
+                    onPressed: surQuitter,
                     icon: const Icon(Icons.arrow_back),
                     label: Text(
                       etat.idTitre == null
@@ -565,7 +597,7 @@ class _ProgressionEnregistrement extends StatelessWidget {
                       ),
                 style: Theme.of(context).textTheme.bodyMedium,
               ),
-              const SizedBox(height: espacementPetit / 2),
+              const SizedBox(height: espacementMinuscule),
               LinearProgressIndicator(
                 value: total == 0 ? null : etat.pagesFaites / total,
               ),
@@ -623,7 +655,7 @@ class _BarreChapitre extends StatelessWidget {
         alignment: WrapAlignment.spaceBetween,
         crossAxisAlignment: WrapCrossAlignment.center,
         spacing: espacementPetit,
-        runSpacing: espacementPetit / 2,
+        runSpacing: espacementMinuscule,
         children: <Widget>[
           // Wrap borne chaque enfant à sa largeur : un long repère passe à
           // la ligne.

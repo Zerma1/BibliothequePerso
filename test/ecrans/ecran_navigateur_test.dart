@@ -8,13 +8,13 @@ import 'package:bibliotheque_perso/etat/etat_navigateur.dart';
 import 'package:bibliotheque_perso/widgets/textes.dart';
 import 'package:bibliotheque_perso/widgets/vue_web.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../etat/outils_tests_etat.dart';
 import '../etat/outils_tests_navigateur.dart';
+import 'outils_mode_systeme.dart';
 
 /// Fausse vue web : donne la fausse page à l'écran dès sa création.
 class _FausseVueWeb extends StatefulWidget {
@@ -60,27 +60,6 @@ void main() {
   /// Modes du système demandés par l'écran (canal `flutter/platform`).
   late List<String> modesSysteme;
 
-  /// Simule le canal de la plateforme : note les changements de mode du
-  /// système (barres masquées ou non).
-  void observerModesSysteme(WidgetTester tester) {
-    modesSysteme = <String>[];
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-      SystemChannels.platform,
-      (appel) async {
-        if (appel.method == 'SystemChrome.setEnabledSystemUIMode') {
-          modesSysteme.add('${appel.arguments}');
-        }
-        return null;
-      },
-    );
-    addTearDown(
-      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        null,
-      ),
-    );
-  }
-
   Future<void> afficher(
     WidgetTester tester, {
     double largeur = 1000,
@@ -90,7 +69,7 @@ void main() {
     tester.view.physicalSize = Size(largeur, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    observerModesSysteme(tester);
+    modesSysteme = observerModesSysteme(tester);
     etat = EtatNavigateur(
       service,
       adresseInitiale: adresse1,
@@ -135,7 +114,7 @@ void main() {
     expect(find.byType(TextField), findsNothing);
     expect(find.text(Textes.enregistrerCeChapitre), findsNothing);
     expect(find.text(Textes.retourAuTitre), findsNothing);
-    expect(modesSysteme.last, contains(SystemUiMode.immersiveSticky.name));
+    expect(modesSysteme.last, modeLecture);
 
     // La bulle ouvre les commandes et rend les barres du système.
     await ouvrirCommandes(tester);
@@ -143,33 +122,33 @@ void main() {
     expect(find.text(Textes.enregistrerCeChapitre), findsOneWidget);
     expect(find.byType(TextField), findsOneWidget);
     expect(find.byTooltip(Textes.afficherCommandesNavigateur), findsNothing);
-    expect(modesSysteme.last, contains(SystemUiMode.edgeToEdge.name));
+    expect(modesSysteme.last, modeNormal);
 
     // « Masquer les commandes » revient au plein écran.
     await tester.tap(find.byTooltip(Textes.masquerCommandesNavigateur));
     await tester.pumpAndSettle();
     expect(find.text(Textes.enregistrerCeChapitre), findsNothing);
-    expect(modesSysteme.last, contains(SystemUiMode.immersiveSticky.name));
+    expect(modesSysteme.last, modeLecture);
   });
 
   testWidgets('en quittant l\'écran, le mode normal du système est rendu', (
     tester,
   ) async {
     await afficher(tester);
-    expect(modesSysteme.last, contains(SystemUiMode.immersiveSticky.name));
+    expect(modesSysteme.last, modeLecture);
 
     await tester.pumpWidget(const MaterialApp(home: Text('ailleurs')));
-    expect(modesSysteme.last, contains(SystemUiMode.edgeToEdge.name));
+    expect(modesSysteme.last, modeNormal);
   });
 
   testWidgets('sous Windows, les barres du système ne sont pas touchées', (
     tester,
   ) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
     await afficher(tester);
     await ouvrirCommandes(tester);
     await tester.pumpWidget(const MaterialApp(home: Text('ailleurs')));
-    debugDefaultTargetPlatformOverride = null;
 
     expect(modesSysteme, isEmpty);
   });
@@ -193,17 +172,22 @@ void main() {
     expect(bord.dy, lessThanOrEqualTo(800));
   });
 
-  testWidgets('« Retour au titre » ferme le navigateur', (tester) async {
+  /// Affiche une fausse fiche de titre puis ouvre le navigateur par-dessus.
+  Future<void> afficherDepuisFiche(
+    WidgetTester tester, {
+    Future<void> Function(Duration duree)? attendre,
+  }) async {
     tester.view.physicalSize = const Size(1000, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    observerModesSysteme(tester);
+    modesSysteme = observerModesSysteme(tester);
     etat = EtatNavigateur(
       service,
       adresseInitiale: adresse1,
       idTitre: 1,
       serviceBibliotheque: bibliotheque,
-      attendre: (_) async {},
+      attendre: attendre ?? (_) async {},
+      maintenant: () => DateTime(2026, 12, 4),
     );
     await tester.pumpWidget(
       MaterialApp(
@@ -235,6 +219,10 @@ void main() {
     parametres.surProgression(100);
     await tester.pumpAndSettle();
     expect(find.byType(EcranNavigateur), findsOneWidget);
+  }
+
+  testWidgets('« Retour au titre » ferme le navigateur', (tester) async {
+    await afficherDepuisFiche(tester);
 
     await ouvrirCommandes(tester);
     await tester.tap(find.text(Textes.retourAuTitre));
@@ -242,7 +230,44 @@ void main() {
 
     expect(find.byType(EcranNavigateur), findsNothing);
     expect(find.text('FICHE DU TITRE'), findsOneWidget);
-    expect(modesSysteme.last, contains(SystemUiMode.edgeToEdge.name));
+    expect(modesSysteme.last, modeNormal);
+  });
+
+  testWidgets('« Retour au titre » pendant un enregistrement : confirmation, '
+      'puis annulation de l\'enregistrement', (tester) async {
+    final jamais = Completer<void>();
+    await afficherDepuisFiche(tester, attendre: (_) => jamais.future);
+    parametres.surFinChargement(adresse1);
+    await tester.pumpAndSettle();
+    page.images['https://img.test/1.png'] = octetsPng;
+    page.images['https://img.test/2.png'] = octetsPng;
+    await ouvrirCommandes(tester);
+    await tester.tap(find.text(Textes.enregistrerCeChapitre));
+    await tester.pump();
+    await tester.pump();
+    expect(etat.estEnEnregistrement, isTrue);
+
+    // « Continuer l'enregistrement » : rien ne change.
+    await tester.tap(find.text(Textes.retourAuTitre));
+    await tester.pump();
+    expect(
+      find.text(Textes.confirmationQuitterPendantEnregistrement),
+      findsOneWidget,
+    );
+    await tester.tap(find.text(Textes.continuerEnregistrement));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(etat.estEnEnregistrement, isTrue);
+    expect(find.byType(EcranNavigateur), findsOneWidget);
+
+    // « Quitter » : enregistrement annulé, retour à la fiche.
+    await tester.tap(find.text(Textes.retourAuTitre));
+    await tester.pump();
+    await tester.tap(find.text(Textes.quitterNavigateur));
+    await tester.pumpAndSettle();
+    expect(find.byType(EcranNavigateur), findsNothing);
+    expect(find.text('FICHE DU TITRE'), findsOneWidget);
+    expect(service.nombreEnregistrements, 0);
   });
 
   testWidgets('ouvert sans titre : « Fermer le navigateur »', (tester) async {

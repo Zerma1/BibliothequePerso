@@ -9,19 +9,25 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Mode du système appliqué quand les barres sont visibles, et rendu en
-/// quittant le dernier lecteur.
-///
-/// LIMITE : Flutter ne donne pas le mode en cours ; l'application n'en
-/// choisit aucun ailleurs, donc on rend `edgeToEdge`, le mode imposé par
-/// Android 15 et suivants (sur un Android plus ancien, le contenu peut alors
-/// passer sous les barres du système, ce que `SafeArea` et les barres
-/// Material compensent).
-const SystemUiMode modeSystemeNormal = SystemUiMode.edgeToEdge;
+import '../modeles/journal.dart';
 
-/// Mode du système pendant la lecture : barres masquées, un glissement
-/// depuis le bord les fait réapparaître un moment.
-const SystemUiMode modeSystemeLecture = SystemUiMode.immersiveSticky;
+/// Rend le mode normal du système : barres d'état et de navigation
+/// affichées, contenu entre elles.
+///
+/// C'est le mode de départ du moteur Flutter sous Android (`manual` avec
+/// les deux barres, `DEFAULT_SYSTEM_UI` de `PlatformPlugin`), que
+/// l'application ne change nulle part ailleurs. Surtout pas `edgeToEdge` :
+/// sous Android 13 et avant, toute l'application passerait sous les barres
+/// du système jusqu'au redémarrage (relecture 0.6.1, B1).
+Future<void> rendreModeSystemeNormal() => SystemChrome.setEnabledSystemUIMode(
+  SystemUiMode.manual,
+  overlays: SystemUiOverlay.values,
+);
+
+/// Passe le système en mode lecture : barres masquées, un glissement depuis
+/// le bord les fait réapparaître un moment.
+Future<void> passerEnModeSystemeLecture() =>
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
 
 /// Applique le plein écran du système tant que [pleinEcran] est vrai, sous
 /// Android seulement : sous Windows et Linux, seules les barres de
@@ -45,6 +51,11 @@ class ModePleinEcran extends StatefulWidget {
 
   /// Contenu de l'écran.
   final Widget child;
+
+  /// Nombre d'écrans qui gèrent le mode en ce moment (pour les tests : 0
+  /// une fois tous les lecteurs fermés).
+  @visibleForTesting
+  static int get nombreEcransOuverts => _EtatModePleinEcran._ouverts.length;
 
   @override
   State<ModePleinEcran> createState() => _EtatModePleinEcran();
@@ -80,7 +91,7 @@ class _EtatModePleinEcran extends State<ModePleinEcran> {
     final etaitDessus = _ouverts.isNotEmpty && _ouverts.last == this;
     _ouverts.remove(this);
     if (_ouverts.isEmpty) {
-      _changerMode(modeSystemeNormal);
+      _changerMode(rendreModeSystemeNormal);
     } else if (etaitDessus) {
       _ouverts.last._appliquer();
     }
@@ -88,21 +99,30 @@ class _EtatModePleinEcran extends State<ModePleinEcran> {
   }
 
   void _appliquer() {
-    _changerMode(widget.pleinEcran ? modeSystemeLecture : modeSystemeNormal);
+    _changerMode(
+      widget.pleinEcran ? passerEnModeSystemeLecture : rendreModeSystemeNormal,
+    );
   }
 
-  static void _changerMode(SystemUiMode mode) {
+  static void _changerMode(Future<void> Function() changement) {
     if (!_estAndroid) return;
-    unawaited(_changerModeSansErreur(mode));
+    unawaited(_changerModeSansErreur(changement));
   }
 
   /// Un refus du système ne doit pas faire planter la lecture : la page
-  /// reste lisible avec les barres du système affichées.
-  static Future<void> _changerModeSansErreur(SystemUiMode mode) async {
+  /// reste lisible, et le refus est noté au journal.
+  static Future<void> _changerModeSansErreur(
+    Future<void> Function() changement,
+  ) async {
     try {
-      await SystemChrome.setEnabledSystemUIMode(mode);
-    } catch (_) {
-      // LIMITE : erreur ignorée, l'interface n'a rien d'autre à faire.
+      await changement();
+    } catch (erreur, pile) {
+      Journal.actuel.avertissement(
+        CategorieJournal.interface,
+        "Mode d'affichage du système (plein écran) non appliqué",
+        erreur: erreur,
+        pile: pile,
+      );
     }
   }
 
