@@ -5,6 +5,8 @@ import 'package:bibliotheque_perso/modeles/chapitre.dart';
 import 'package:bibliotheque_perso/modeles/source.dart';
 import 'package:bibliotheque_perso/widgets/constantes_interface.dart';
 import 'package:bibliotheque_perso/widgets/textes.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -40,10 +42,29 @@ void main() {
       ..ajouterChapitreTelecharge(2, nombrePages: 1);
   });
 
+  /// Modes du système demandés par l'écran (canal `flutter/platform`).
+  late List<String> modesSysteme;
+
   Future<void> afficher(WidgetTester tester, int idChapitre) async {
     tester.view.physicalSize = const Size(800, 1200);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
+    modesSysteme = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (appel) async {
+        if (appel.method == 'SystemChrome.setEnabledSystemUIMode') {
+          modesSysteme.add('${appel.arguments}');
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
     await tester.pumpWidget(
       envelopper(
         ChangeNotifierProvider<EtatLecteur>(
@@ -62,8 +83,72 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// Appui simple au centre de l'écran (800 × 1200).
+  Future<void> appuyerAuCentre(WidgetTester tester) async {
+    await tester.tapAt(const Offset(400, 600));
+    await tester.pump();
+  }
+
+  /// Chapitre affiché par le lecteur.
+  int? chapitreAffiche(WidgetTester tester) => tester
+      .element(find.byType(EcranLecteur))
+      .read<EtatLecteur>()
+      .chapitre
+      ?.id;
+
+  testWidgets('plein écran : barres masquées par défaut, un appui au centre '
+      'les affiche puis les masque (#18)', (tester) async {
+    await afficher(tester, 1);
+
+    expect(find.byType(Image), findsWidgets);
+    expect(find.byType(AppBar), findsNothing);
+    expect(find.byType(BottomAppBar), findsNothing);
+    expect(find.byTooltip(Textes.agrandir), findsNothing);
+    expect(modesSysteme.last, contains(SystemUiMode.immersiveSticky.name));
+
+    await appuyerAuCentre(tester);
+    expect(find.byType(AppBar), findsOneWidget);
+    expect(find.byType(BottomAppBar), findsOneWidget);
+    expect(find.byTooltip(Textes.agrandir), findsOneWidget);
+    expect(modesSysteme.last, contains(SystemUiMode.edgeToEdge.name));
+
+    await appuyerAuCentre(tester);
+    expect(find.byType(AppBar), findsNothing);
+    expect(modesSysteme.last, contains(SystemUiMode.immersiveSticky.name));
+
+    // Un appui près du bord ne change rien (gestes du système).
+    await tester.tapAt(const Offset(10, 600));
+    await tester.pump();
+    expect(find.byType(AppBar), findsNothing);
+  });
+
+  testWidgets('en quittant le lecteur, le mode normal du système est rendu', (
+    tester,
+  ) async {
+    await afficher(tester, 1);
+    expect(modesSysteme.last, contains(SystemUiMode.immersiveSticky.name));
+
+    await tester.pumpWidget(const MaterialApp(home: Text('ailleurs')));
+    expect(modesSysteme.last, contains(SystemUiMode.edgeToEdge.name));
+  });
+
+  testWidgets('sous Windows, les barres du système ne sont pas touchées', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    await afficher(tester, 1);
+    expect(find.byType(AppBar), findsNothing);
+    await appuyerAuCentre(tester);
+    expect(find.byType(AppBar), findsOneWidget);
+    await tester.pumpWidget(const MaterialApp(home: Text('ailleurs')));
+    debugDefaultTargetPlatformOverride = null;
+
+    expect(modesSysteme, isEmpty);
+  });
+
   testWidgets('affiche les pages, la position et le zoom', (tester) async {
     await afficher(tester, 1);
+    await appuyerAuCentre(tester);
 
     expect(find.text('Un'), findsOneWidget);
     expect(find.byType(Image), findsWidgets);
@@ -97,7 +182,9 @@ void main() {
     for (var i = 0; i < 5; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(find.text('Deux'), findsOneWidget);
+    // Barres masquées (plein écran) : le titre n'est plus affiché, on
+    // vérifie le chapitre chargé.
+    expect(chapitreAffiche(tester), 2);
   });
 
   testWidgets('chapitre non téléchargé : télécharger ou ouvrir sur le site', (
@@ -105,6 +192,10 @@ void main() {
   ) async {
     await afficher(tester, 3);
 
+    // Pas de lecture possible : barres affichées, pour toujours offrir le
+    // retour, et barres du système laissées visibles.
+    expect(find.byType(AppBar), findsOneWidget);
+    expect(modesSysteme.last, contains(SystemUiMode.edgeToEdge.name));
     expect(find.text(Textes.lecteurNonTelecharge), findsOneWidget);
     expect(find.text(Textes.ouvrirSurLeSite), findsOneWidget);
     await tester.tap(find.text(Textes.telecharger));
@@ -172,6 +263,12 @@ void main() {
     await afficher(tester, 2);
 
     expect(find.text('Il était une fois.'), findsOneWidget);
+    // Plein écran aussi pour un texte ; un appui sur le texte (gardé
+    // sélectionnable) affiche les barres.
+    expect(find.byType(AppBar), findsNothing);
+    await tester.tap(find.text('Il était une fois.'));
+    await tester.pump();
+    expect(find.byType(AppBar), findsOneWidget);
   });
 
   testWidgets('en remontant, une page déjà vue garde sa hauteur réelle dès '
@@ -211,6 +308,13 @@ void main() {
       await tester.pump();
       expect(pagesProvisoires, findsNothing);
     }
-    expect(find.text(Textes.pageSurTotal(1, 20)), findsOneWidget);
+    // Position lue dans l'état : la barre du bas est masquée (plein écran).
+    expect(
+      tester
+          .element(find.byType(EcranLecteur))
+          .read<EtatLecteur>()
+          .pageCourante,
+      0,
+    );
   });
 }

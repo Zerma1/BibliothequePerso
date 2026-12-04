@@ -2477,6 +2477,18 @@ abstract final class Textes {
   /// Info-bulle : fermer le navigateur intégré.
   static const String fermerNavigateur = 'Fermer le navigateur';
 
+  /// Action du panneau du navigateur ouvert depuis un titre : revenir à sa
+  /// fiche (tickets #14, #16).
+  static const String retourAuTitre = 'Retour au titre';
+
+  /// Info-bulle de la bulle flottante du navigateur : ouvrir le panneau des
+  /// commandes (elle se déplace en la faisant glisser).
+  static const String afficherCommandesNavigateur =
+      'Afficher les commandes (glisser pour déplacer)';
+
+  /// Info-bulle : refermer le panneau des commandes du navigateur.
+  static const String masquerCommandesNavigateur = 'Masquer les commandes';
+
   /// Info-bulle : page précédente de l'historique.
   static const String pagePrecedente = 'Page précédente';
 

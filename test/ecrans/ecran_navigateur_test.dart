@@ -1,10 +1,14 @@
 // Tests de EcranNavigateur : la vraie vue web est remplacée par un faux
 // (aucune page chargée, aucun réseau) ; les événements de la page sont
 // simulés par le test.
+import 'dart:async';
+
 import 'package:bibliotheque_perso/ecrans/ecran_navigateur.dart';
 import 'package:bibliotheque_perso/etat/etat_navigateur.dart';
 import 'package:bibliotheque_perso/widgets/textes.dart';
 import 'package:bibliotheque_perso/widgets/vue_web.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -53,16 +57,47 @@ void main() {
     page = FaussePage();
   });
 
-  Future<void> afficher(WidgetTester tester, {double largeur = 1000}) async {
+  /// Modes du système demandés par l'écran (canal `flutter/platform`).
+  late List<String> modesSysteme;
+
+  /// Simule le canal de la plateforme : note les changements de mode du
+  /// système (barres masquées ou non).
+  void observerModesSysteme(WidgetTester tester) {
+    modesSysteme = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (appel) async {
+        if (appel.method == 'SystemChrome.setEnabledSystemUIMode') {
+          modesSysteme.add('${appel.arguments}');
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+  }
+
+  Future<void> afficher(
+    WidgetTester tester, {
+    double largeur = 1000,
+    int? idTitre = 1,
+    Future<void> Function(Duration duree)? attendre,
+  }) async {
     tester.view.physicalSize = Size(largeur, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
+    observerModesSysteme(tester);
     etat = EtatNavigateur(
       service,
       adresseInitiale: adresse1,
-      idTitre: 1,
+      idTitre: idTitre,
       serviceBibliotheque: bibliotheque,
-      attendre: (_) async {},
+      attendre: attendre ?? (_) async {},
+      maintenant: () => DateTime(2026, 12, 4),
     );
     await tester.pumpWidget(
       MaterialApp(
@@ -84,6 +119,172 @@ void main() {
     await tester.pump();
   }
 
+  /// Ouvre le panneau des commandes par la bulle.
+  Future<void> ouvrirCommandes(WidgetTester tester) async {
+    await tester.tap(find.byTooltip(Textes.afficherCommandesNavigateur));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('plein écran par défaut : seulement la page et la bulle, '
+      'barres du système masquées (#14, #16, #18)', (tester) async {
+    await afficher(tester);
+
+    expect(find.text('FAUSSE PAGE'), findsOneWidget);
+    expect(find.byTooltip(Textes.afficherCommandesNavigateur), findsOneWidget);
+    expect(find.byType(AppBar), findsNothing);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text(Textes.enregistrerCeChapitre), findsNothing);
+    expect(find.text(Textes.retourAuTitre), findsNothing);
+    expect(modesSysteme.last, contains(SystemUiMode.immersiveSticky.name));
+
+    // La bulle ouvre les commandes et rend les barres du système.
+    await ouvrirCommandes(tester);
+    expect(find.text(Textes.retourAuTitre), findsOneWidget);
+    expect(find.text(Textes.enregistrerCeChapitre), findsOneWidget);
+    expect(find.byType(TextField), findsOneWidget);
+    expect(find.byTooltip(Textes.afficherCommandesNavigateur), findsNothing);
+    expect(modesSysteme.last, contains(SystemUiMode.edgeToEdge.name));
+
+    // « Masquer les commandes » revient au plein écran.
+    await tester.tap(find.byTooltip(Textes.masquerCommandesNavigateur));
+    await tester.pumpAndSettle();
+    expect(find.text(Textes.enregistrerCeChapitre), findsNothing);
+    expect(modesSysteme.last, contains(SystemUiMode.immersiveSticky.name));
+  });
+
+  testWidgets('en quittant l\'écran, le mode normal du système est rendu', (
+    tester,
+  ) async {
+    await afficher(tester);
+    expect(modesSysteme.last, contains(SystemUiMode.immersiveSticky.name));
+
+    await tester.pumpWidget(const MaterialApp(home: Text('ailleurs')));
+    expect(modesSysteme.last, contains(SystemUiMode.edgeToEdge.name));
+  });
+
+  testWidgets('sous Windows, les barres du système ne sont pas touchées', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    await afficher(tester);
+    await ouvrirCommandes(tester);
+    await tester.pumpWidget(const MaterialApp(home: Text('ailleurs')));
+    debugDefaultTargetPlatformOverride = null;
+
+    expect(modesSysteme, isEmpty);
+  });
+
+  testWidgets('la bulle se déplace en la faisant glisser', (tester) async {
+    await afficher(tester);
+    final bulle = find.byTooltip(Textes.afficherCommandesNavigateur);
+    final avant = tester.getCenter(bulle);
+
+    await tester.drag(bulle, const Offset(-300, -200));
+    await tester.pumpAndSettle();
+
+    final apres = tester.getCenter(bulle);
+    expect(apres.dx, lessThan(avant.dx));
+    expect(apres.dy, lessThan(avant.dy));
+    // Toujours dans l'écran, même glissée trop loin.
+    await tester.drag(bulle, const Offset(5000, 5000));
+    await tester.pumpAndSettle();
+    final bord = tester.getBottomRight(bulle);
+    expect(bord.dx, lessThanOrEqualTo(1000));
+    expect(bord.dy, lessThanOrEqualTo(800));
+  });
+
+  testWidgets('« Retour au titre » ferme le navigateur', (tester) async {
+    tester.view.physicalSize = const Size(1000, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    observerModesSysteme(tester);
+    etat = EtatNavigateur(
+      service,
+      adresseInitiale: adresse1,
+      idTitre: 1,
+      serviceBibliotheque: bibliotheque,
+      attendre: (_) async {},
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(
+                  builder: (_) => ChangeNotifierProvider<EtatNavigateur>.value(
+                    value: etat,
+                    child: EcranNavigateur(
+                      constructeurVueWeb: (p) {
+                        parametres = p;
+                        return _FausseVueWeb(p, page);
+                      },
+                    ),
+                  ),
+                ),
+              ),
+              child: const Text('FICHE DU TITRE'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('FICHE DU TITRE'));
+    await tester.pump();
+    await tester.pump();
+    parametres.surProgression(100);
+    await tester.pumpAndSettle();
+    expect(find.byType(EcranNavigateur), findsOneWidget);
+
+    await ouvrirCommandes(tester);
+    await tester.tap(find.text(Textes.retourAuTitre));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(EcranNavigateur), findsNothing);
+    expect(find.text('FICHE DU TITRE'), findsOneWidget);
+    expect(modesSysteme.last, contains(SystemUiMode.edgeToEdge.name));
+  });
+
+  testWidgets('ouvert sans titre : « Fermer le navigateur »', (tester) async {
+    await afficher(tester, idTitre: null);
+    await ouvrirCommandes(tester);
+
+    expect(find.text(Textes.retourAuTitre), findsNothing);
+    expect(find.text(Textes.fermerNavigateur), findsOneWidget);
+  });
+
+  testWidgets('enregistrement en cours, commandes fermées : bandeau discret '
+      'avec la progression et « Annuler »', (tester) async {
+    // Le délai entre deux images du même site ne finit jamais : seul
+    // « Annuler » arrête l'enregistrement.
+    final jamais = Completer<void>();
+    await afficher(tester, attendre: (_) => jamais.future);
+    parametres.surFinChargement(adresse1);
+    await tester.pumpAndSettle();
+    page.images['https://img.test/1.png'] = octetsPng;
+    page.images['https://img.test/2.png'] = octetsPng;
+
+    await ouvrirCommandes(tester);
+    await tester.tap(find.text(Textes.enregistrerCeChapitre));
+    await tester.pump();
+    await tester.pump();
+    expect(etat.estEnEnregistrement, isTrue);
+    await tester.tap(find.byTooltip(Textes.masquerCommandesNavigateur));
+    await tester.pump();
+
+    final progression = find.textContaining('Enregistrement : page');
+    expect(find.text(Textes.enregistrerCeChapitre), findsNothing);
+    expect(progression, findsOneWidget);
+    // Anneau d'avancement autour de la bulle.
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+    await tester.tap(find.text(Textes.annuler));
+    await tester.pumpAndSettle();
+    expect(etat.estEnEnregistrement, isFalse);
+    expect(service.nombreEnregistrements, 0);
+    expect(progression, findsNothing);
+  });
+
   testWidgets('chapitre reconnu : repère et enregistrement', (tester) async {
     await afficher(tester);
     expect(find.text('FAUSSE PAGE'), findsOneWidget);
@@ -91,6 +292,7 @@ void main() {
 
     parametres.surFinChargement(adresse1);
     await tester.pumpAndSettle();
+    await ouvrirCommandes(tester);
     expect(
       find.text(
         Textes.repereChapitreWeb(
@@ -127,6 +329,7 @@ void main() {
     await tester.pumpAndSettle();
     page.canvas = 2;
 
+    await ouvrirCommandes(tester);
     await tester.tap(find.text(Textes.enregistrerCeChapitre));
     await tester.pumpAndSettle();
 
@@ -145,6 +348,7 @@ void main() {
     await afficher(tester);
     parametres.surAdresse('https://site.test/accueil');
     await tester.pumpAndSettle();
+    await ouvrirCommandes(tester);
 
     expect(find.text(Textes.pageNonReconnue), findsOneWidget);
     final bouton = tester.widget<FilledButton>(
@@ -162,6 +366,7 @@ void main() {
     await afficher(tester);
     parametres.surAdresse('https://site.test/autre');
     await tester.pumpAndSettle();
+    await ouvrirCommandes(tester);
     expect(find.text('https://site.test/autre'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField), 'deux mots');
@@ -180,6 +385,7 @@ void main() {
     await afficher(tester);
     parametres.surAdresse(adresse1);
     await tester.pumpAndSettle();
+    await ouvrirCommandes(tester);
 
     await tester.tap(find.byTooltip(Textes.pagePrecedente));
     await tester.tap(find.byTooltip(Textes.rechargerPage));
@@ -213,6 +419,7 @@ void main() {
     tester,
   ) async {
     await afficher(tester, largeur: 400);
+    await ouvrirCommandes(tester);
     expect(find.byTooltip(Textes.rechargerPage), findsNothing);
 
     await tester.tap(find.byTooltip(Textes.autresActions));
