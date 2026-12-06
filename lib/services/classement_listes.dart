@@ -36,8 +36,8 @@ abstract final class ClassementListes {
   ///
   /// « Terminés » (décision de l'orchestrateur du 2026-11-18) est vérifiée
   /// comme « Planifié », en silence : ni annoncée ([listesAnnoncees]), ni
-  /// téléchargée automatiquement (seuls favoris et suivis le sont, hors
-  /// archive complète), ni dans « En attente » (absente de
+  /// téléchargée automatiquement (ses archives sont même supprimées hors
+  /// archive complète, ticket #20), ni dans « En attente » (absente de
   /// [listesSurveillees] : un titre terminé n'a rien à attendre). Le client
   /// garde ainsi la fiche à jour d'un titre fini.
   static const List<String> listesVerifiees = <String>[
@@ -53,8 +53,11 @@ abstract final class ClassementListes {
   ///
   /// « Terminés » n'en fait pas partie : le client y range ses titres
   /// lui-même, et y ajouter un titre ne le retire d'aucune autre liste (un
-  /// titre à la fois « Suivis » et « Terminés » reste annoncé et téléchargé
-  /// comme un suivi : c'est au client de le retirer de « Suivis »).
+  /// titre à la fois « Suivis » et « Terminés » reste annoncé comme un
+  /// suivi). En revanche, depuis le ticket #20, « Terminés » l'emporte pour
+  /// les téléchargements : plus aucun chapitre n'est téléchargé et toutes
+  /// les archives sont supprimées, sauf en archive complète
+  /// (`PolitiqueTelechargement.calculer`).
   static const Set<String> listesAutomatiques = <String>{nomListeEnAttente};
 
   /// `true` si au moins un des [chapitres] est lisible dans les [langues] du

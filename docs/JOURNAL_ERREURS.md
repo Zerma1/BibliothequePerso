@@ -586,3 +586,16 @@ l'exécution de l'étiquette (ou lancer le workflow à la main) après tout ajou
 - **Prévention** : devant une série de « Dart compiler exited unexpectedly », lancer d'abord
   `flutter analyze` : c'est souvent une simple erreur de compilation.
 - **Statut** : résolu.
+
+### E35 — Copilot CLI : erreur 504 du serveur GitHub en posant une étiquette
+- **Date(s)** : 2026-12-06 (orchestrateur, étiquetage des tickets)
+- **Commande** : `copilot -p <consigne_tickets.md> -s --no-ask-user --add-github-mcp-toolset issues
+  --add-github-mcp-toolset labels --allow-tool='github-mcp-server' --deny-tool='write'
+  --deny-tool='shell'`.
+- **Erreur** : première tentative d'étiquetage du ticket #17 en erreur 504 (passerelle GitHub).
+- **Raison** : indisponibilité passagère de l'API GitHub.
+- **Solution** : Copilot a réessayé seul, avec succès ; résultat vérifié par l'API publique
+  (`/issues?state=all`).
+- **Prévention** : toujours vérifier les étiquettes par l'API publique après un passage de
+  Copilot sur les tickets.
+- **Statut** : résolu.

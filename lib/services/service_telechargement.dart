@@ -7,6 +7,7 @@ library;
 // ignore_for_file: prefer_initializing_formals
 
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -835,7 +836,7 @@ class ServiceTelechargement {
 
   // ------------------------------------------------- Règles de conservation
 
-  /// Applique les règles à tous les titres favoris et suivis (à **tous** les
+  /// Applique les règles à tous les titres favoris, suivis et terminés (à **tous** les
   /// titres de la bibliothèque si « Archive complète » est activée,
   /// `ServiceParametres.chargerArchiveComplete`), puis lance le traitement
   /// de la file (sans l'attendre).
@@ -875,7 +876,15 @@ class ServiceTelechargement {
         final titres = await _depotTitres.chargerTitres();
         ids.addAll(titres.map((titre) => titre.id).whereType<int>());
       }
-      for (final nomListe in <String>[nomListeFavoris, nomListeSuivis]) {
+      // « Terminés » aussi (ticket #20) : un titre terminé qui n'est ni
+      // favori ni suivi doit quand même voir ses archives passer en
+      // suppression différée (titre rangé avant cette version, import). Le
+      // calcul se fait en base, sans aucune requête vers les sites.
+      for (final nomListe in <String>[
+        nomListeFavoris,
+        nomListeSuivis,
+        nomListeTermines,
+      ]) {
         final liste = await _depotListes.chargerListeParNom(nomListe);
         if (liste?.id == null) continue;
         final titres = await _depotTitres.chargerTitres(idListe: liste!.id);
@@ -927,6 +936,13 @@ class ServiceTelechargement {
   /// attente (sauf ceux demandés à la main pendant cette session) ; ses
   /// archives déjà présentes sont gardées (et leurs suppressions prévues
   /// annulées).
+  ///
+  /// Un titre rangé dans « Terminés » (ticket #20) perd ses téléchargements
+  /// en attente et toutes ses archives passent en suppression différée,
+  /// sauf en archive complète. L'en retirer ne remet en file que ce que les
+  /// règles ordinaires demandent (fenêtre des suivis, non lus des favoris,
+  /// rien pour un titre d'aucune de ces listes) et annule les suppressions
+  /// pas encore faites des chapitres de nouveau voulus.
   ///
   /// Les archives qui ne sont plus voulues ne sont pas effacées tout de
   /// suite : leur suppression est prévue après la durée de conservation
@@ -1012,6 +1028,9 @@ class ServiceTelechargement {
       chapitres,
       estFavori: noms.contains(nomListeFavoris),
       estSuivi: noms.contains(nomListeSuivis),
+      // Ticket #20 : un titre rangé dans « Terminés » perd toutes ses
+      // archives et n'est plus téléchargé (sauf archive complète).
+      estTermine: noms.contains(nomListeTermines),
     );
     return (plan: plan, chapitres: chapitres);
   }

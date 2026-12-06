@@ -14,9 +14,8 @@ au fur et à mesure ; ne pas commiter ; `flutter analyze` à 0 sur son périmèt
 État : `main` 0.5.6 (publiée), `test` 0.6.0 (#9, #10, en essai chez le client).
 
 ### 0.6.1 (correction, décision du client 2026-12-04) — lecture plus grande
-- [ ] #14, #16 : contour de la page web trop large en lecture web ; bulle flottante avec
-  « retour au titre » et « télécharger » à la place (developpeur-interface en cours).
-- [ ] #18 : bandeaux haut et bas masqués pendant la lecture (bouton pour les afficher).
+- [x] #14, #16 : bulle flottante en lecture web (publiée en pré-version v0.6.1, à tester).
+- [x] #18 : barres masquées pendant la lecture (appui au centre, Échap sur ordinateur).
 
 ### 0.7.0 — historique et Wi-Fi
 - [ ] #19 : historique du dernier chapitre **ouvert** (pas seulement terminé) : date
