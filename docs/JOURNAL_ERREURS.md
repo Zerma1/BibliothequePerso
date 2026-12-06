@@ -623,3 +623,15 @@ l'exécution de l'étiquette (ou lancer le workflow à la main) après tout ajou
 - **Prévention** : ne pas lire un `InheritedWidget` dans `initState` ; créer les `Completer`
   des tests de widgets dans le corps du test ; typer explicitement les listes par défaut.
 - **Statut** : résolu.
+
+### E37 — Remplacement global par script : une aide qui s'appelle elle-même
+- **Date(s)** : 2026-12-06 (developpeur-services, corrections de la relecture 0.6.2)
+- **Commande** : remplacement par expression régulière (PowerShell) de `_occupationEnCache = null;`
+  par `_oublierOccupation();` dans `lib/services/service_telechargement.dart`.
+- **Erreur** : la ligne à l'intérieur de `_oublierOccupation` a aussi été remplacée : récursion
+  infinie (repérée à la relecture du `git diff`, avant tout test).
+- **Raison** : le motif touchait toutes les occurrences, y compris le corps de l'aide.
+- **Solution** : corps de l'aide rétabli à la main, vérifié par `git diff`.
+- **Prévention** : pour remplacer des appels par une nouvelle aide, exclure sa définition (ou
+  utiliser l'outil Edit occurrence par occurrence) et relire le diff.
+- **Statut** : résolu.

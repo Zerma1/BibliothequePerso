@@ -241,6 +241,7 @@ void main() {
     late ServiceTelechargement service;
     late int idSource;
     late List<String> chapitresDemandes;
+    late ServiceTelechargement Function({bool estTacheDeFond}) creerService;
 
     setUp(() async {
       base = await ouvrirBaseDeTest();
@@ -275,7 +276,7 @@ void main() {
       parametres = ServiceParametres(DepotParametres(base));
       // Un chapitre à la fois : les décisions sont prévisibles.
       await parametres.enregistrerTelechargementsSimultanes(1);
-      service = ServiceTelechargement(
+      creerService = ({bool estTacheDeFond = false}) => ServiceTelechargement(
         depotTelechargements: depotTelechargements,
         depotChapitres: depotChapitres,
         depotTitres: depotTitres,
@@ -285,8 +286,10 @@ void main() {
         fabriqueSources: _FausseFabrique(client),
         client: client,
         serviceParametres: parametres,
-        identifiantVerrou: 'application',
+        identifiantVerrou: estTacheDeFond ? 'tache-de-fond' : 'application',
+        estTacheDeFond: estTacheDeFond,
       );
+      service = creerService();
       idSource = (await depotSources.enregistrerSource(
         const Source(
           nom: 'Exemple',
@@ -500,8 +503,8 @@ void main() {
       service.libererChapitre(suivi[2].id!);
     });
 
-    test('une demande manuelle peut libérer la place, mais seulement chez '
-        'les titres seulement suivis', () async {
+    test('une demande manuelle d’un titre non favori ne supprime rien : elle '
+        'n’est servie que s’il y a la place', () async {
       await parametres.enregistrerTailleMaximaleChapitresMo(100);
       final suivi = await creerTitre('suivi', <String>[nomListeSuivis]);
       final sansListe = await creerTitre('sansliste', const <String>[]);
@@ -511,11 +514,119 @@ void main() {
       await service.telechargerChapitre(sansListe[1].id!);
       await service.lancerTraitement();
 
-      expect((await relire(sansListe[1])).estTelecharge, isTrue);
-      expect((await relire(suivi[0])).estTelecharge, isFalse);
-      // L'archive d'un titre sans liste n'est pas supprimée, même plus
-      // ancienne.
+      // Décision du client : seule la sortie d'un chapitre de favori fait
+      // de la place.
+      expect((await relire(sansListe[1])).estTelecharge, isFalse);
+      expect((await relire(suivi[0])).estTelecharge, isTrue);
       expect((await relire(sansListe[0])).estTelecharge, isTrue);
+      final ligne = await ligneDe(sansListe[1]);
+      expect(ligne!.statut, StatutTelechargement.echec);
+      expect(ligne.messageErreur, contains('seuls les nouveaux chapitres'));
+      expect(chapitresDemandes, isEmpty);
+    });
+
+    test('« Réessayer » sur des refus faute de place ne supprime rien et ne '
+        'fait pas osciller deux titres suivis', () async {
+      await parametres.enregistrerTailleMaximaleChapitresMo(100);
+      final a = await creerTitre('a', <String>[nomListeSuivis]);
+      final b = await creerTitre('b', <String>[nomListeSuivis]);
+      await creerArchive(a[0], 40, date: DateTime(2025));
+      await creerArchive(b[0], 40, date: DateTime(2026));
+      await depotTelechargements.ajouterEnFile(a[1].id!);
+      await depotTelechargements.ajouterEnFile(b[1].id!);
+      await service.lancerTraitement();
+
+      // Plusieurs « Réessayer tous les échecs » de suite (demandes
+      // manuelles de chaque ligne refusée ou en attente).
+      for (var tour = 0; tour < 3; tour++) {
+        for (final chapitre in <Chapitre>[a[1], b[1]]) {
+          await service.telechargerChapitre(chapitre.id!);
+        }
+        await service.lancerTraitement();
+      }
+
+      expect((await relire(a[0])).estTelecharge, isTrue);
+      expect((await relire(b[0])).estTelecharge, isTrue);
+      expect((await relire(a[1])).estTelecharge, isFalse);
+      expect((await relire(b[1])).estTelecharge, isFalse);
+      expect(chapitresDemandes, isEmpty);
+    });
+
+    test('après un refus non prioritaire, les autres chapitres non '
+        'prioritaires restent en attente sans être réservés', () async {
+      await parametres.enregistrerTailleMaximaleChapitresMo(100);
+      final suivi = await creerTitre('suivi', <String>[nomListeSuivis]);
+      await creerArchive(suivi[0], 50, date: DateTime(2025));
+      await creerArchive(suivi[1], 50, date: DateTime(2026));
+      for (final chapitre in suivi.skip(2)) {
+        await depotTelechargements.ajouterEnFile(chapitre.id!);
+      }
+
+      await service.lancerTraitement();
+
+      final statuts = <StatutTelechargement>[
+        for (final chapitre in suivi.skip(2)) (await ligneDe(chapitre))!.statut,
+      ];
+      expect(statuts, <StatutTelechargement>[
+        StatutTelechargement.echec,
+        StatutTelechargement.enAttente,
+        StatutTelechargement.enAttente,
+      ]);
+      expect(chapitresDemandes, isEmpty);
+    });
+
+    test('dans la tâche de fond, la limite ne supprime jamais rien : le '
+        'favori attend l’application', () async {
+      await service.fermer();
+      service = creerService(estTacheDeFond: true);
+      await parametres.enregistrerTailleMaximaleChapitresMo(100);
+      final suivi = await creerTitre('suivi', <String>[nomListeSuivis]);
+      final favori = await creerTitre('favori', <String>[nomListeFavoris]);
+      // Chapitre peut-être ouvert dans le lecteur de l'application : la
+      // tâche de fond ne le voit pas.
+      await creerArchive(suivi[0], 40, date: DateTime(2025));
+      await creerArchive(suivi[1], 40, date: DateTime(2026));
+      await depotTelechargements.ajouterEnFile(favori[0].id!);
+
+      await service.lancerTraitement();
+
+      expect((await relire(suivi[0])).estTelecharge, isTrue);
+      expect((await relire(suivi[1])).estTelecharge, isTrue);
+      expect((await relire(favori[0])).estTelecharge, isFalse);
+      final ligne = await ligneDe(favori[0]);
+      expect(ligne!.statut, StatutTelechargement.echec);
+      expect(ligne.messageErreur, contains('prochaine ouverture'));
+    });
+
+    test('la limite ne supprime jamais un doublon', () async {
+      await parametres.enregistrerTailleMaximaleChapitresMo(150);
+      final suivi = await creerTitre('suivi', <String>[nomListeSuivis]);
+      final favori = await creerTitre('favori', <String>[nomListeFavoris]);
+      // Deux versions françaises du chapitre 1 (deux groupes), les plus
+      // anciennes.
+      final idTitre = suivi.first.idTitre!;
+      await depotChapitres.enregistrerChapitres(<Chapitre>[
+        Chapitre(
+          idTitre: idTitre,
+          urlChapitre: 'https://exemple.test/suivi/chapitre-1-bis',
+          nom: 'Chapitre 1 (autre groupe)',
+          numero: 1,
+          langue: 'fr',
+        ),
+      ]);
+      final bis = (await depotChapitres.chargerChapitres(idTitre))
+          .firstWhere((c) => c.urlChapitre.endsWith('-bis'));
+      await creerArchive(suivi[0], 40, date: DateTime(2024));
+      await creerArchive(bis, 40, date: DateTime(2024, 2));
+      await creerArchive(suivi[2], 40, date: DateTime(2026));
+      await depotTelechargements.ajouterEnFile(favori[0].id!);
+
+      await service.lancerTraitement();
+
+      expect((await relire(favori[0])).estTelecharge, isTrue);
+      expect((await relire(suivi[0])).estTelecharge, isTrue);
+      expect((await relire(bis)).estTelecharge, isTrue);
+      expect((await relire(suivi[2])).estTelecharge, isFalse);
     });
 
     test('les chapitres des favoris passent avant ceux des suivis dans la '
