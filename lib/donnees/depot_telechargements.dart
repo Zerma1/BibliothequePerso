@@ -8,6 +8,7 @@ import '../modeles/erreur_base_de_donnees.dart';
 import '../modeles/outils_modeles.dart';
 import '../modeles/telechargement.dart';
 import 'depot_chapitres.dart' show enregistrerArchiveChapitre;
+import 'lots_sql.dart';
 
 /// Fonction qui renvoie l'heure courante ; injectable pour les tests.
 typedef Horloge = DateTime Function();
@@ -188,6 +189,88 @@ class DepotTelechargements {
       limit: 1,
     );
     return lignes.isEmpty ? null : Telechargement.depuisMap(lignes.first);
+  }
+
+  /// Lecture groupée de [chargerParChapitre] : idChapitre → téléchargement,
+  /// pour les chapitres de [idsChapitres] présents dans la file (les autres
+  /// sont absents du résultat ; doublons ignorés).
+  ///
+  /// Lots de [tailleMaxLotParametresSql] identifiants (limite de 999
+  /// paramètres des anciens SQLite), servis par l'index UNIQUE de
+  /// `id_chapitre` (migration 2).
+  Future<Map<int, Telechargement>> chargerParChapitres(
+    Iterable<int> idsChapitres,
+  ) async {
+    final ids = idsChapitres.toSet().toList();
+    final resultat = <int, Telechargement>{};
+    for (final lot in decouperEnLots(ids)) {
+      final lignes = await _baseDeDonnees.query(
+        _table,
+        where: 'id_chapitre IN (${marqueursSql(lot.length)})',
+        whereArgs: lot,
+      );
+      for (final ligne in lignes) {
+        final telechargement = Telechargement.depuisMap(ligne);
+        resultat[telechargement.idChapitre] = telechargement;
+      }
+    }
+    return resultat;
+  }
+
+  /// Charge la file d'un seul titre, dans l'ordre de la file (plus ancien
+  /// ajout d'abord) ; si [statuts] est donné, seuls ces statuts.
+  ///
+  /// Jointure `telechargements` / `chapitres` sur `id_chapitre`, filtrée par
+  /// `chapitres.id_titre` : SQLite part des chapitres du titre (index
+  /// `index_chapitres_titre_lu`, id_titre en tête) puis retrouve chaque
+  /// téléchargement par l'index UNIQUE de `id_chapitre`, sans parcourir la
+  /// file entière (ticket #21). Le tri final porte sur les seules lignes du
+  /// titre.
+  ///
+  /// `CROSS JOIN` impose cet ordre à SQLite (comportement documenté) : avec
+  /// un filtre de statut et sans statistiques (`ANALYZE`), il partait sinon
+  /// de l'index des statuts, donc de toutes les lignes de ce statut, quel
+  /// que soit leur titre (vu avec EXPLAIN QUERY PLAN).
+  Future<List<Telechargement>> chargerFileTitre(
+    int idTitre, {
+    Set<StatutTelechargement>? statuts,
+  }) async {
+    if (statuts != null && statuts.isEmpty) {
+      return <Telechargement>[];
+    }
+    final valeurs = statuts?.map((s) => s.valeurSql).toList();
+    final lignes = await _baseDeDonnees.rawQuery(
+      'SELECT t.* FROM chapitres c '
+      'CROSS JOIN $_table t ON t.id_chapitre = c.id '
+      'WHERE c.id_titre = ?'
+      '${valeurs == null ? '' : ' AND t.statut IN (${marqueursSql(valeurs.length)})'} '
+      'ORDER BY t.date_ajout, t.id',
+      <Object?>[idTitre, ...?valeurs],
+    );
+    return lignes.map(Telechargement.depuisMap).toList();
+  }
+
+  /// Compte les téléchargements de la file par statut, en une seule
+  /// requête (`GROUP BY statut`). Chaque statut est présent dans le
+  /// résultat, à 0 s'il n'a aucune ligne.
+  ///
+  /// Servie par l'index `index_telechargements_statut` (statut,
+  /// date_ajout) de la migration 2, qui la couvre entièrement : la table
+  /// elle-même n'est pas lue.
+  Future<Map<StatutTelechargement, int>> compterParStatut() async {
+    final lignes = await _baseDeDonnees.rawQuery(
+      'SELECT statut, COUNT(*) AS nombre FROM $_table GROUP BY statut',
+    );
+    final resultat = <StatutTelechargement, int>{
+      for (final statut in StatutTelechargement.values) statut: 0,
+    };
+    for (final ligne in lignes) {
+      final statut = StatutTelechargement.depuisValeurSql(
+        ligne.lireTexte('statut', 'Telechargement'),
+      );
+      resultat[statut] = ligne.lireEntier('nombre', 'Telechargement');
+    }
+    return resultat;
   }
 
   /// Charge le prochain téléchargement à lancer : le plus ancien « en

@@ -527,6 +527,7 @@ l'exécution de l'étiquette (ou lancer le workflow à la main) après tout ajou
   (`implements <Service>`) dans `test/` ; préférer une méthode statique ou prévenir
   `developpeur-interface`/`testeur-qualite` de compléter le faux.
 - **Statut** : résolu.
+- **Récidive (2026-12-06, developpeur-services, #21)** : `flutter analyze` → `non_abstract_class_inherits_abstract_member` (`test/etat/outils_tests_etat.dart:82` et `:1146`) et `invalid_override` (`:1279`) après ajout de méthodes à `ServiceBibliotheque`/`ServiceTelechargement` et nouvelle signature de `chargerFile`. Méthodes d'instance gardées (une extension appelée sur un faux lirait les dépôts privés). Solution : faux complétés dans le paquet E17 par l'agent, reportés par l'orchestrateur.
 
 ### E31 — Interface 0.6.0 : erreurs de l'agent developpeur-interface (#9, #10)
 - **Date(s)** : 2026-12-02 (developpeur-interface)
@@ -585,4 +586,52 @@ l'exécution de l'étiquette (ou lancer le workflow à la main) après tout ajou
 - **Solution** : importer `package:flutter/foundation.dart`.
 - **Prévention** : devant une série de « Dart compiler exited unexpectedly », lancer d'abord
   `flutter analyze` : c'est souvent une simple erreur de compilation.
+- **Statut** : résolu.
+
+### E35 — Copilot CLI : erreur 504 du serveur GitHub en posant une étiquette
+- **Date(s)** : 2026-12-06 (orchestrateur, étiquetage des tickets)
+- **Commande** : `copilot -p <consigne_tickets.md> -s --no-ask-user --add-github-mcp-toolset issues
+  --add-github-mcp-toolset labels --allow-tool='github-mcp-server' --deny-tool='write'
+  --deny-tool='shell'`.
+- **Erreur** : première tentative d'étiquetage du ticket #17 en erreur 504 (passerelle GitHub).
+- **Raison** : indisponibilité passagère de l'API GitHub.
+- **Solution** : Copilot a réessayé seul, avec succès ; résultat vérifié par l'API publique
+  (`/issues?state=all`).
+- **Prévention** : toujours vérifier les étiquettes par l'API publique après un passage de
+  Copilot sur les tickets.
+- **Statut** : résolu.
+
+### E36 — 0.6.2 : erreurs des agents services et interface (#20, #21, #22)
+- **Date(s)** : 2026-12-06 (developpeur-services, developpeur-interface)
+- **Commandes et erreurs** :
+  1. `flutter analyze` → « The element type 'dynamic' can't be assigned to the list type
+     'String' » (`lib/services/dossier_chapitres.dart:147`) : `dossiers ?? const []` donnait une
+     liste `dynamic` → `if (dossiers != null) for (...)`.
+  2. `flutter test test/ecrans/ecran_bibliotheque_grande_test.dart` → « dependOnInheritedWidget
+     OfExactType<_ViewScope>() … was called before _EtatImageCouverture.initState() completed » :
+     `Scrollable.recommendDeferredLoadingForContext` lit `View.of` → décision déplacée dans
+     `didChangeDependencies` (une seule fois, drapeau).
+  3. `flutter test` → « The field '_BibliothequeLente.retenue' has type 'Completer<void>', which
+     does not match … 'Completer<void>?' » : nom déjà pris par `FauxServiceBibliotheque.retenue`
+     → renommé `retenueDetails`.
+  4. Test bloqué : un `Completer` créé dans `setUp` n'était jamais vu par `tester.pump` (hors de
+     la zone au temps simulé) → le créer dans le corps du `testWidgets`.
+  5. `flutter analyze` → `prefer_initializing_formals` sur `LimiteurRelectures` → paramètres
+     nommés privés (`required this._relire`).
+  6. Tests des emplacements Android : « does not contain 'Carte SD…' », « Bad state: No
+     element » : un seul dossier externe = stockage de l'appareil → tests avec deux dossiers.
+- **Prévention** : ne pas lire un `InheritedWidget` dans `initState` ; créer les `Completer`
+  des tests de widgets dans le corps du test ; typer explicitement les listes par défaut.
+- **Statut** : résolu.
+
+### E37 — Remplacement global par script : une aide qui s'appelle elle-même
+- **Date(s)** : 2026-12-06 (developpeur-services, corrections de la relecture 0.6.2)
+- **Commande** : remplacement par expression régulière (PowerShell) de `_occupationEnCache = null;`
+  par `_oublierOccupation();` dans `lib/services/service_telechargement.dart`.
+- **Erreur** : la ligne à l'intérieur de `_oublierOccupation` a aussi été remplacée : récursion
+  infinie (repérée à la relecture du `git diff`, avant tout test).
+- **Raison** : le motif touchait toutes les occurrences, y compris le corps de l'aide.
+- **Solution** : corps de l'aide rétabli à la main, vérifié par `git diff`.
+- **Prévention** : pour remplacer des appels par une nouvelle aide, exclure sa définition (ou
+  utiliser l'outil Edit occurrence par occurrence) et relire le diff.
 - **Statut** : résolu.

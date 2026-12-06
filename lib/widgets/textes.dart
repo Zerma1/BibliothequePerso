@@ -598,6 +598,13 @@ abstract final class Textes {
 
   // --------------------------- Titre : suppressions prévues et doublons
 
+  /// Message après le rangement d'un titre dans « Terminés » (ticket #20) ;
+  /// [delai] : durée de conservation réglée dans les Paramètres (« 24
+  /// heures », « 2 jours »…).
+  static String titreTermineSuppression(Duration delai) =>
+      'Titre terminé : ses chapitres téléchargés seront supprimés dans '
+      '${dureeEnToutesLettres(delai)} (sauf ceux marqués « Garder »).';
+
   /// Légende : archive dont la suppression automatique est prévue.
   /// [delai] : durée de conservation réglée dans les Paramètres.
   static String legendeSuppressionPrevue(Duration delai) =>
@@ -913,6 +920,13 @@ abstract final class Textes {
   /// Titre inconnu.
   static const String titreInconnu = 'Titre inconnu';
 
+  /// Ligne de la file dont le nom du titre n'est pas encore lu (longue file,
+  /// noms lus par lots).
+  static const String titreEnLecture = 'Chargement…';
+
+  /// Chapitre de la file dont le nom n'est pas encore lu.
+  static String chapitreEnLecture(int idChapitre) => 'Chapitre n°$idChapitre';
+
   // ------------------------------------------------------------- Paramètres
 
   /// Section des réglages de téléchargement.
@@ -1226,6 +1240,12 @@ abstract final class Textes {
       'Les titres suivis sont vérifiés à heures fixes, réparties dans la '
       'journée à partir de minuit UTC. Moins de recherches ménage la batterie '
       'et les sites.';
+
+  /// Aide sous le réglage des recherches : lesquels des titres sont
+  /// concernés.
+  static const String explicationTitresRecherches =
+      "La recherche automatique ne concerne que les titres Favoris et "
+      "Suivis. Les autres titres s'actualisent avec le bouton de leur fiche.";
 
   /// Heure « HH:MM ».
   static String formaterHeure(DateTime date) =>
@@ -2126,6 +2146,22 @@ abstract final class Textes {
   static const String aideNouveauDossier =
       r'D:\Mangas, Z:\Mangas ou \\nas\partage\Mangas';
 
+  /// Titre de la fenêtre de l'explorateur pour choisir le dossier des
+  /// chapitres (« Parcourir… », ticket #22).
+  static const String titreChoixDossierChapitres =
+      'Choisir le dossier des chapitres';
+
+  /// Intertitre de la liste des emplacements possibles (Android).
+  static const String emplacementsPossibles = 'Emplacements possibles';
+
+  /// Erreur de l'explorateur de dossiers (« Parcourir… »).
+  static const String choixDossierImpossible =
+      "L'explorateur de dossiers n'a pas pu s'ouvrir : saisissez le chemin "
+      'dans le champ.';
+
+  /// Infobulle de l'emplacement déjà choisi (Android).
+  static const String emplacementActuel = 'Emplacement actuel';
+
   /// Explication en tête du dialogue.
   static const String explicationChangementDossier =
       'Collez le chemin complet du dossier. Il est créé s\'il n\'existe pas, '
@@ -2402,6 +2438,63 @@ abstract final class Textes {
 
   /// Titre de la confirmation d'activation.
   static const String activerArchiveComplete = "Activer l'archive complète ?";
+
+  // ------------------- Taille maximale du dossier des chapitres (#22)
+
+  /// Interrupteur de la limite de taille.
+  static const String limiterTailleChapitres =
+      'Limiter la taille du dossier des chapitres';
+
+  /// Aide de la limite de taille.
+  static const String explicationLimiteTaille =
+      'Les Favoris passent avant les Suivis. Limite atteinte : les chapitres '
+      'les plus anciens des titres seulement suivis sont supprimés pour faire '
+      'place aux nouveaux chapitres des Favoris.';
+
+  /// Libellé du champ de la taille maximale.
+  static const String champTailleMaximale = 'Taille maximale';
+
+  /// Unités proposées.
+  static const String uniteMo = 'Mo';
+
+  /// Unité gigaoctet.
+  static const String uniteGo = 'Go';
+
+  /// Erreur de saisie de la taille maximale.
+  static const String tailleMaximaleInvalide =
+      'Entre 100 Mo et 10 To (par exemple 5 Go ou 1,5 Go).';
+
+  /// Bouton qui enregistre la limite saisie.
+  static const String appliquerLimite = 'Appliquer';
+
+  /// Message après l'enregistrement de la limite.
+  static String limiteTailleEnregistree(int? mo) => mo == null
+      ? 'Plus de limite de taille pour les chapitres.'
+      : 'Limite enregistrée : ${LimiteTailleChapitres.formaterTaille(mo * LimiteTailleChapitres.octetsParMo)}.';
+
+  /// Occupation avec limite : « 3,2 Go sur 5 Go ».
+  static String occupationSurLimite(String occupe, String maximum) =>
+      '$occupe sur $maximum';
+
+  /// Occupation sans limite : « 3,2 Go occupés (120 chapitres) ».
+  static String occupationSansLimite(String occupe, int nombre) =>
+      '$occupe occupés (${nombre <= 1 ? '$nombre chapitre' : '$nombre chapitres'})';
+
+  /// Mesure de la place en cours.
+  static const String calculOccupation = 'Calcul de la place occupée…';
+
+  /// Bouton qui relance la mesure.
+  static const String recalculer = 'Recalculer';
+
+  /// Limite inactive en archive complète.
+  static const String limiteInactiveArchiveComplete =
+      "« Archive complète » est active : la limite ne s'applique pas, aucun "
+      'chapitre n\'est supprimé pour faire de la place.';
+
+  /// Limite dépassée.
+  static const String limiteDepassee =
+      'Limite dépassée : les nouveaux chapitres des titres suivis attendent '
+      'que de la place se libère.';
 
   /// Avertissement avant l'activation de l'archive complète.
   static const String confirmationArchiveComplete =

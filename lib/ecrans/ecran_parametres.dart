@@ -13,6 +13,7 @@ import '../etat/etat_sources.dart';
 import '../etat/etat_theme.dart';
 import '../etat/etat_tickets.dart';
 import '../modeles/source.dart';
+import '../widgets/bloc_limite_taille.dart';
 import '../widgets/constantes_interface.dart';
 import '../widgets/dialogue_envoi_export.dart';
 import '../widgets/dialogue_import.dart';
@@ -254,6 +255,13 @@ class _SectionMisesAJour extends StatelessWidget {
           Textes.explicationVerificationsParJour,
           style: theme.textTheme.bodyMedium,
         ),
+        const SizedBox(height: espacementPetit),
+        // Précision demandée par le client : un titre ni favori ni suivi
+        // n'est jamais recherché automatiquement.
+        Text(
+          Textes.explicationTitresRecherches,
+          style: theme.textTheme.bodySmall,
+        ),
         const SizedBox(height: espacementMoyen),
         // Jauge de 1 à 24 : les horaires en dessous suivent le curseur
         // pendant le glissement ; l'enregistrement se fait au lâcher.
@@ -449,6 +457,11 @@ class _SectionTelechargements extends StatelessWidget {
               ? null
               : (active) => _basculerArchive(context, etat, active),
         ),
+        const Divider(),
+        // Juste sous « Archive complète » : les deux réglages décident de ce
+        // qui reste sur le disque (et l'archive complète rend la limite
+        // inactive).
+        BlocLimiteTaille(etat: etat),
         const Divider(),
         // Jauges enregistrées aussitôt (au lâcher) en haut, puis les limites
         // en brouillon avec leur bouton « Enregistrer » : les deux modes de

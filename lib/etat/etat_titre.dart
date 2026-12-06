@@ -19,10 +19,12 @@ import '../services/classement_listes.dart';
 import '../services/constantes_services.dart';
 import '../services/service_bibliotheque.dart';
 import '../services/service_categories.dart';
+import '../services/service_parametres.dart';
 import '../services/service_telechargement.dart';
 import 'constantes_etat.dart';
 import 'description_erreur.dart';
 import 'etat_lecteur.dart';
+import 'limiteur_relectures.dart';
 import 'outils_chapitres.dart';
 
 // L'interface affiche les sites du titre sans importer les services.
@@ -71,24 +73,41 @@ class EtatTitre extends EtatNotifiant {
   /// Avec [serviceCategories], la fiche montre les catégories ramenées à
   /// leur groupe, sans doublon de même sens (« survie » seulement, pas
   /// aussi « survival ») ; sans lui, les catégories telles qu'enregistrées.
+  ///
+  /// [serviceParametres] donne l'« Archive complète » et la durée de
+  /// conservation pour l'annonce d'un titre rangé dans « Terminés » (sans
+  /// lui : archive complète inactive, durée par défaut).
   EtatTitre(
     this._service,
     this.idTitre, {
     ServiceTelechargement? serviceTelechargement,
     this._serviceCategories,
+    this._serviceParametres,
     DateTime Function()? maintenant,
+    Duration intervalleRelecture = intervalleRelectureFile,
   }) : _serviceTelechargement = serviceTelechargement,
        _maintenant = maintenant ?? (() => DateTime.now().toUtc()) {
     // La file change à chaque page téléchargée : la fiche suit la
-    // progression de ses chapitres sans que le client ne recharge.
+    // progression de ses chapitres sans que le client ne recharge. Pendant
+    // un téléchargement, au plus une relecture par intervalle : même limitée
+    // aux lignes de ce titre, une relecture à chaque page reste inutile
+    // (ticket #21).
+    _limiteur = LimiteurRelectures(
+      relire: () => unawaited(_relireTelechargements()),
+      estActif: () => serviceTelechargement?.estEnCours ?? false,
+      intervalle: intervalleRelecture,
+    );
     _abonnement = serviceTelechargement?.changements.listen(
-      (_) => unawaited(_relireTelechargements()),
+      (_) => _limiteur.demander(),
     );
   }
+
+  late final LimiteurRelectures _limiteur;
 
   final ServiceBibliotheque _service;
   final ServiceTelechargement? _serviceTelechargement;
   final ServiceCategories? _serviceCategories;
+  final ServiceParametres? _serviceParametres;
   final DateTime Function() _maintenant;
   StreamSubscription<void>? _abonnement;
 
@@ -616,16 +635,57 @@ class EtatTitre extends EtatNotifiant {
   }
 
   /// Ajoute le titre à la liste [idListe].
-  Future<ResultatAction<bool>> ajouterALaListe(int idListe) async {
+  ///
+  /// La réussite porte une durée quand le titre vient d'entrer dans
+  /// « Terminés » avec des chapitres téléchargés (ticket #20) : leurs
+  /// archives seront supprimées après ce délai de conservation (réglage du
+  /// client), sauf celles gardées. `null` sinon, et toujours `null` en
+  /// « Archive complète » (rien n'est alors supprimé).
+  Future<ResultatAction<Duration?>> ajouterALaListe(int idListe) async {
     try {
+      // Calculé avant l'ajout : après, les règles ont pu changer les
+      // chapitres relus.
+      final entreDansTermines =
+          !_idsListesDuTitre.contains(idListe) &&
+          _listes.any(
+            (liste) => liste.id == idListe && liste.nom == nomListeTermines,
+          );
+      final aDesTelecharges = _chapitres.any((c) => c.estTelecharge);
       await _service.ajouterTitreALaListe(idListe, idTitre);
       _idsListesDuTitre = <int>{..._idsListesDuTitre, idListe};
       notifier();
       await _relireListesDuTitre();
       await _appliquerReglesSiSysteme(idListe);
-      return const ResultatAction<bool>.reussite(true);
+      final delai = entreDansTermines && aDesTelecharges
+          ? await _delaiSuppressionTermine()
+          : null;
+      return ResultatAction<Duration?>.reussite(delai);
     } catch (erreur, pile) {
-      return ResultatAction<bool>.echec(DescriptionErreur.depuis(erreur, pile));
+      return ResultatAction<Duration?>.echec(
+        DescriptionErreur.depuis(erreur, pile),
+      );
+    }
+  }
+
+  /// Délai avant la suppression des archives d'un titre terminé, ou `null`
+  /// si rien ne sera supprimé (pas de file de téléchargement, « Archive
+  /// complète » active ou réglage illisible : mieux vaut ne rien annoncer
+  /// qu'annoncer à tort une suppression).
+  Future<Duration?> _delaiSuppressionTermine() async {
+    if (_serviceTelechargement == null) return null;
+    final parametres = _serviceParametres;
+    if (parametres == null) return delaiSuppressionDifferee;
+    try {
+      if (await parametres.chargerArchiveComplete()) return null;
+      return await parametres.chargerDelaiSuppression();
+    } catch (erreur, pile) {
+      Journal.actuel.avertissement(
+        CategorieJournal.interface,
+        'Fiche du titre n°$idTitre : réglages de conservation illisibles',
+        erreur: erreur,
+        pile: pile,
+      );
+      return null;
     }
   }
 
@@ -911,11 +971,12 @@ class EtatTitre extends EtatNotifiant {
   /// Applique les règles de conservation si [idListe] est Favoris, Suivis
   /// ou Terminés (ou si la liste est introuvable).
   ///
-  /// Seules Favoris et Suivis (et l'archive complète) comptent pour la
-  /// politique de téléchargement : Terminés ne l'arrête pas (un titre à la
-  /// fois Suivis et Terminés reste téléchargé, voir `ClassementListes`). Le
-  /// déclenchement sur Terminés ne fait que relire la politique, sans effet
-  /// propre.
+  /// Ces trois listes comptent pour la politique de téléchargement. Depuis
+  /// le ticket #20, Terminés l'emporte sur Favoris et Suivis : un titre
+  /// terminé n'est plus téléchargé et toutes ses archives passent en
+  /// suppression différée (sauf celles gardées) ; seule l'« Archive
+  /// complète » l'emporte sur Terminés (rien n'est alors supprimé). En
+  /// retirer le titre remet en file ce que les règles ordinaires demandent.
   Future<void> _appliquerReglesSiSysteme(int idListe) async {
     final liste = _listes.where((liste) => liste.id == idListe).firstOrNull;
     if (liste == null ||
@@ -1209,16 +1270,13 @@ class EtatTitre extends EtatNotifiant {
       // déjà la base : sa réponse est plus récente que la nôtre.
       final numero = _numeroLecture;
       try {
-        final idsChapitres = <int>{
-          for (final chapitre in _chapitres)
-            if (chapitre.id != null) chapitre.id!,
-        };
-        final file = await service.chargerFile();
+        // Seules les lignes de ce titre sont lues (ticket #21) : la file
+        // entière compte des milliers de lignes sur une grande bibliothèque.
+        final file = await service.chargerFileDuTitre(idTitre);
         if (numero != _numeroLecture) continue;
         final nouveaux = <int, Telechargement>{
           for (final telechargement in file)
-            if (idsChapitres.contains(telechargement.idChapitre))
-              telechargement.idChapitre: telechargement,
+            telechargement.idChapitre: telechargement,
         };
         final anciens = _telechargements;
         final statutsChanges =
@@ -1275,16 +1333,14 @@ class EtatTitre extends EtatNotifiant {
     final chapitres = await _service.chargerChapitres(idTitre);
     final tries = _trier(chapitres);
     final service = _serviceTelechargement;
-    final idsChapitres = <int>{
-      for (final chapitre in tries)
-        if (chapitre.id != null) chapitre.id!,
-    };
+    // Lignes de file de ce seul titre (ticket #21), pas toute la file.
     final telechargements = service == null
         ? const <int, Telechargement>{}
         : <int, Telechargement>{
-            for (final telechargement in await service.chargerFile())
-              if (idsChapitres.contains(telechargement.idChapitre))
-                telechargement.idChapitre: telechargement,
+            for (final telechargement in await service.chargerFileDuTitre(
+              idTitre,
+            ))
+              telechargement.idChapitre: telechargement,
           };
     final doublons = service == null
         ? const <List<Chapitre>>[]
@@ -1394,6 +1450,7 @@ class EtatTitre extends EtatNotifiant {
     }
     _minuterieCompteARebours?.cancel();
     _minuterieCompteARebours = null;
+    _limiteur.annuler();
     unawaited(_abonnement?.cancel());
     super.dispose();
   }

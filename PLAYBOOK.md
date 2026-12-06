@@ -187,13 +187,28 @@ Exemple : `manga/One Punch Man/ch1.en.zip`, `manhwa/Solo Leveling/ch10.5.fr.zip`
   traduction, plusieurs oneshots), on ajoute un numéro : `ch1.fr.2.zip`, `ch1.fr.3.zip`… Le nom
   réellement écrit est enregistré (`chapitres.nom_archive`) et sert ensuite à la lecture et à la
   suppression. Les doublons sont affichés **en orange** et le client choisit lequel supprimer ;
-  les règles automatiques ne suppriment jamais un doublon. Les oneshots sont des chapitres
-  distincts.
+  les règles automatiques ne suppriment jamais un doublon, **sauf pour un titre de la liste
+  « Terminés »**, dont toutes les archives sont supprimées (#20, validé par le client le
+  2026-12-06). Les oneshots sont des chapitres distincts.
 - **Suppression différée** : une suppression décidée par les règles de conservation n'est faite
-  qu'après **24 heures** (`chapitres.date_suppression_prevue`). Pendant ce délai le chapitre est
-  affiché **en rouge avec un compte à rebours**, et le client peut le garder ou le supprimer tout
-  de suite. Une suppression demandée par le client reste immédiate. Le chapitre ouvert dans le
-  lecteur n'est jamais supprimé.
+  qu'après le **délai réglé par le client** (24 heures par défaut,
+  `ServiceParametres.chargerDelaiSuppression`, `chapitres.date_suppression_prevue`). Pendant ce
+  délai le chapitre est affiché **en rouge avec un compte à rebours**, et le client peut le garder
+  ou le supprimer tout de suite. Une suppression demandée par le client reste immédiate. Le
+  chapitre ouvert dans le lecteur n'est jamais supprimé.
+- **Liste « Terminés »** (#20, 2026-12-06) : arrête les téléchargements du titre, même favori ou
+  suivi : plus aucun téléchargement automatique, toutes ses archives sont supprimées après le
+  délai (sauf « Garder », fichiers importés, chapitre ouvert, « Archive complète »).
+- **Limite de taille du dossier des chapitres** (#22, réglage désactivé par défaut, validé par
+  le client le 2026-12-06) : les Favoris passent avant les autres titres dans la file. Seul un
+  nouveau chapitre d'un **Favori** peut libérer de la place : les archives les plus anciennes
+  des titres **seulement Suivis** sont alors supprimées **immédiatement** (exception à la
+  suppression différée), jamais un chapitre de Favori, « Garder », importé, ouvert dans le
+  lecteur ni un doublon. La tâche de fond ne supprime jamais pour faire de la place. Les autres
+  chapitres ne sont téléchargés que s'il reste de la place. Sans effet en « Archive complète ».
+- **Recherche automatique des mises à jour** (2026-12-06) : seulement pour les titres Favoris
+  et/ou Suivis ; en « Archive complète » (NAS), toute la bibliothèque reste vérifiée (validé par
+  le client). L'actualisation manuelle depuis la fiche d'un titre reste possible pour tous.
 
 `StockageTelechargements` est la seule classe qui construit ces chemins, crée les archives et les
 lit.

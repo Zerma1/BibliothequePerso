@@ -31,6 +31,7 @@ import 'package:bibliotheque_perso/etat/etat_theme.dart';
 import 'package:bibliotheque_perso/main.dart';
 import 'package:bibliotheque_perso/modeles/categorie.dart';
 import 'package:bibliotheque_perso/modeles/chapitre.dart';
+import 'package:bibliotheque_perso/modeles/chapitre_avec_titre.dart';
 import 'package:bibliotheque_perso/modeles/constantes.dart';
 import 'package:bibliotheque_perso/modeles/equivalence_categorie.dart';
 import 'package:bibliotheque_perso/modeles/groupe_categories.dart';
@@ -767,6 +768,28 @@ class FauxServiceBibliotheque implements ServiceBibliotheque {
   }
 
   @override
+  Future<Map<int, ChapitreAvecTitre>> chargerChapitresAvecTitre(
+    Iterable<int> idsChapitres,
+  ) async {
+    await _lire();
+    final resultat = <int, ChapitreAvecTitre>{};
+    for (final id in idsChapitres) {
+      for (final MapEntry(key: idTitre, value: chapitres)
+          in chapitresParTitre.entries) {
+        final chapitre = chapitres.where((c) => c.id == id).firstOrNull;
+        final titre = titres.where((t) => t.id == idTitre).firstOrNull;
+        if (chapitre != null && titre != null) {
+          resultat[id] = ChapitreAvecTitre(
+            chapitre: chapitre,
+            nomTitre: titre.nom,
+          );
+        }
+      }
+    }
+    return resultat;
+  }
+
+  @override
   Future<List<Source>> chargerSources() async {
     await _lire();
     return List<Source>.of(sources);
@@ -1275,8 +1298,45 @@ class FauxServiceTelechargement implements ServiceTelechargement {
   /// Si défini, [chargerFile] attend qu'il soit complété (lecture lente).
   Completer<void>? retenueFile;
 
+  /// Occupation renvoyée par [chargerOccupationDossier].
+  OccupationDossierChapitres occupationDossier =
+      const OccupationDossierChapitres(octetsOccupes: 0, nombreArchives: 0);
+
+  /// Appels à [chargerOccupationDossier].
+  int nombreMesuresOccupation = 0;
+
+  /// Si défini, [chargerOccupationDossier] attend qu'il soit complété
+  /// (mesure longue de chaque fichier).
+  Completer<void>? retenueOccupation;
+
   @override
-  Future<List<Telechargement>> chargerFile() async {
+  Future<OccupationDossierChapitres> chargerOccupationDossier() async {
+    nombreMesuresOccupation++;
+    final attente = retenueOccupation;
+    if (attente != null) await attente.future;
+    return occupationDossier;
+  }
+
+  /// Méthode de lecture appelée, dans l'ordre : `file` (toute la file),
+  /// `titre:<id>`, `chapitre:<id>`, `chapitres` (ticket #21 : vérifier que
+  /// la fiche et le lecteur ne lisent plus toute la file).
+  final List<String> lecturesFile = <String>[];
+
+  /// Appels à [compterParStatut].
+  int nombreComptages = 0;
+
+  @override
+  Future<List<Telechargement>> chargerFile({
+    Set<StatutTelechargement>? statuts,
+  }) {
+    lecturesFile.add('file');
+    return _lireFile(statuts);
+  }
+
+  /// Lecture commune (compte, lenteur et erreur simulées).
+  Future<List<Telechargement>> _lireFile(
+    Set<StatutTelechargement>? statuts,
+  ) async {
     nombreLecturesFile++;
     final attente = retenueFile;
     if (attente != null) {
@@ -1286,7 +1346,59 @@ class FauxServiceTelechargement implements ServiceTelechargement {
     if (erreur != null) {
       throw erreur;
     }
-    return List<Telechargement>.of(file);
+    return <Telechargement>[
+      for (final t in file)
+        if (statuts == null || statuts.contains(t.statut)) t,
+    ];
+  }
+
+  @override
+  Future<Map<StatutTelechargement, int>> compterParStatut() async {
+    nombreComptages++;
+    final erreur = erreurFile;
+    if (erreur != null) throw erreur;
+    return <StatutTelechargement, int>{
+      for (final statut in StatutTelechargement.values)
+        statut: file.where((t) => t.statut == statut).length,
+    };
+  }
+
+  @override
+  Future<List<Telechargement>> chargerFileDuTitre(
+    int idTitre, {
+    Set<StatutTelechargement>? statuts,
+  }) async {
+    final ids = <int?>{
+      for (final c in bibliotheque.chapitresParTitre[idTitre] ?? <Chapitre>[])
+        c.id,
+    };
+    lecturesFile.add('titre:$idTitre');
+    return <Telechargement>[
+      for (final t in await _lireFile(statuts))
+        if (ids.contains(t.idChapitre)) t,
+    ];
+  }
+
+  @override
+  Future<Telechargement?> chargerTelechargementDuChapitre(
+    int idChapitre,
+  ) async {
+    lecturesFile.add('chapitre:$idChapitre');
+    return (await _lireFile(null))
+        .where((t) => t.idChapitre == idChapitre)
+        .firstOrNull;
+  }
+
+  @override
+  Future<Map<int, Telechargement>> chargerTelechargementsDesChapitres(
+    Iterable<int> idsChapitres,
+  ) async {
+    lecturesFile.add('chapitres');
+    final ids = idsChapitres.toSet();
+    return <int, Telechargement>{
+      for (final t in await _lireFile(null))
+        if (ids.contains(t.idChapitre)) t.idChapitre: t,
+    };
   }
 
   @override
@@ -1714,6 +1826,24 @@ class FauxServiceParametres implements ServiceParametres {
   @override
   Future<void> enregistrerArchiveComplete(bool active) async {
     archiveComplete = active;
+  }
+
+  /// Taille maximale du dossier des chapitres « enregistrée », en Mo
+  /// (`null` : aucune limite).
+  int? tailleMaximaleChapitresMo;
+
+  @override
+  Future<int?> chargerTailleMaximaleChapitresMo() async =>
+      tailleMaximaleChapitresMo;
+
+  @override
+  Future<void> enregistrerTailleMaximaleChapitresMo(int? mo) async {
+    tailleMaximaleChapitresMo = mo == null || mo <= 0
+        ? null
+        : mo.clamp(
+            ServiceParametres.tailleMaximaleChapitresMinimumMo,
+            ServiceParametres.tailleMaximaleChapitresMaximumMo,
+          );
   }
 
   /// Nombre de téléchargements simultanés « enregistré ».
@@ -2497,6 +2627,22 @@ class FauxServiceDossierChapitres implements ServiceDossierChapitres {
   /// Nombre d'appels à [ignorerInstallationEnAttente].
   int nombreRefusInstallation = 0;
 
+  /// `true` pour simuler Android (extension `EmplacementsDossierChapitres`
+  /// du vrai service, injectée dans l'état par [lireStockageLimite] et
+  /// [chargerEmplacements]).
+  bool estAndroid = false;
+
+  /// Emplacements « possibles » renvoyés sous Android simulé.
+  List<EmplacementDossierChapitres> emplacements =
+      const <EmplacementDossierChapitres>[];
+
+  /// Remplace `estStockageLimite` (extension).
+  bool lireStockageLimite() => estAndroid;
+
+  /// Remplace `chargerEmplacementsPossibles` (extension).
+  Future<List<EmplacementDossierChapitres>> chargerEmplacements() async =>
+      estAndroid ? emplacements : const <EmplacementDossierChapitres>[];
+
   /// Remplace `chargerDossierInstallationEnAttente` (extension).
   Future<String?> chargerInstallationEnAttente() async {
     _lire();
@@ -2764,6 +2910,8 @@ Widget envelopper(
                 dossierChapitres.chargerInstallationEnAttente,
             ignorerDossierInstallation:
                 dossierChapitres.ignorerInstallationEnAttente,
+            estStockageLimite: dossierChapitres.lireStockageLimite,
+            chargerEmplacements: dossierChapitres.chargerEmplacements,
           )..charger(),
         ),
       // Section « Journal » seulement si un faux service est fourni.

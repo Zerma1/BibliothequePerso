@@ -6,6 +6,21 @@
 > restent telles quelles ; la prochaine version de test est la **0.2.0-test** (règle du client :
 > chaque version de test a son propre numéro `X.Y.Z-test`, Z+1 à chaque nouvelle itération).
 
+## 0.6.2 — version de test (pré-version), Windows, Android et Linux (2026-12-06)
+
+Tickets #20, #21, #22 et décisions du client du 2026-12-06. Plan de tests :
+`testUtilisateur/plan_de_tests_v0.6.2.md`.
+- #20 : liste « Terminés » = arrêt des téléchargements (`PolitiqueTelechargement.calculer(estTermine:)`),
+  archives supprimées après `chargerDelaiSuppression()` ; Archive complète prioritaire.
+- Recherche automatique des mises à jour limitée aux Favoris et Suivis (`listesVerifiees`).
+- #21 : file lue par lots et relectures limitées (`LimiteurRelectures`), couvertures différées
+  pendant un défilement rapide, lectures groupées (`compterParStatut`, `chargerFileTitre`,
+  `chargerChapitresAvecTitre`, `chargerDerniersChapitresParus`, `compterSitesLisibles`) ;
+  onglet Mises à jour en nombre de requêtes constant. Aucune migration.
+- #22 : emplacements Android (`chargerEmplacementsPossibles`, carte SD), bouton « Parcourir… »
+  (`SelecteurDossier`), limite de taille du dossier (`limite_taille_chapitres.dart`) avec
+  favoris prioritaires et suppression immédiate des plus anciens chapitres de titres seulement
+  suivis.
 ## 0.6.1 — version de test (pré-version), Windows, Android et Linux (2026-12-04)
 
 Tickets #14, #16, #18 (correction, décision du client). Plan de tests :

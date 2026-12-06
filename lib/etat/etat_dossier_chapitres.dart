@@ -13,7 +13,11 @@ import 'description_erreur.dart';
 // Les écrans n'importent que les états (PLAYBOOK.md section 4) : les valeurs
 // échangées avec le service leur sont fournies par cet état.
 export '../services/dossier_chapitres.dart'
-    show AccesDossierChapitres, ResultatChangementDossier;
+    show
+        AccesDossierChapitres,
+        EmplacementDossierChapitres,
+        ResultatChangementDossier,
+        avertissementEmplacementsAndroid;
 
 /// État du dossier des chapitres, mis à jour en direct par
 /// `ServiceDossierChapitres.changements` (accès au dossier, pause de la
@@ -27,23 +31,44 @@ class EtatDossierChapitres extends EtatNotifiant {
   /// dans les tests. Par défaut, l'extension `DossierInstallationEnAttente`
   /// du service, qui lit le dépôt privé du vrai service (elle lève
   /// `NoSuchMethodError` sur un faux service qui l'implémente).
+  ///
+  /// [estStockageLimite] et [chargerEmplacements] (ticket #22, Android) :
+  /// remplacés dans les tests. Par défaut, l'extension
+  /// `EmplacementsDossierChapitres` du service (même limite : sur un faux
+  /// service, [charger] note l'erreur au journal et se comporte comme hors
+  /// d'Android).
   EtatDossierChapitres(
     this._service, {
     Future<String?> Function()? chargerDossierInstallation,
     Future<void> Function()? ignorerDossierInstallation,
+    bool Function()? estStockageLimite,
+    Future<List<EmplacementDossierChapitres>> Function()? chargerEmplacements,
   }) : _chargerDossierInstallation =
            chargerDossierInstallation ??
            _service.chargerDossierInstallationEnAttente,
        _ignorerDossierInstallation =
            ignorerDossierInstallation ??
-           _service.ignorerDossierInstallationEnAttente {
+           _service.ignorerDossierInstallationEnAttente,
+       // Lu à la demande (dans `charger`) : sur un faux service, l'accès
+       // lèverait dès la construction.
+       _lireStockageLimite =
+           estStockageLimite ?? (() => _service.estStockageLimite),
+       _chargerEmplacements =
+           chargerEmplacements ?? _service.chargerEmplacementsPossibles {
     _abonnement = _service.changements.listen((_) => notifier());
   }
 
   final ServiceDossierChapitres _service;
   final Future<String?> Function() _chargerDossierInstallation;
   final Future<void> Function() _ignorerDossierInstallation;
+  final bool Function() _lireStockageLimite;
+  final Future<List<EmplacementDossierChapitres>> Function()
+  _chargerEmplacements;
   StreamSubscription<void>? _abonnement;
+
+  bool _estStockageLimite = false;
+  List<EmplacementDossierChapitres> _emplacements =
+      const <EmplacementDossierChapitres>[];
 
   String? _dossierInstallationEnAttente;
   bool _estEnRefusInstallation = false;
@@ -114,6 +139,63 @@ class EtatDossierChapitres extends EtatNotifiant {
   String? get dossierAuProchainDemarrage {
     if (!_estCharge || !redemarrageNecessaire) return null;
     return _dossierChoisi ?? _cheminParDefaut;
+  }
+
+  // ------------------------------------------ Emplacements (Android, #22)
+
+  /// `true` sous Android : l'application ne peut écrire que dans ses
+  /// propres dossiers ; l'interface montre [emplacementsPossibles] avec
+  /// [avertissementEmplacementsAndroid]. Connu après [charger].
+  bool get estStockageLimite => _estStockageLimite;
+
+  /// Emplacements où l'application peut écrire (Android seulement ; liste
+  /// vide ailleurs ou avant [charger]).
+  List<EmplacementDossierChapitres> get emplacementsPossibles => _emplacements;
+
+  /// `true` si [emplacement] est le dossier enregistré (celui de la session,
+  /// ou du prochain démarrage après un changement).
+  bool estEmplacementChoisi(EmplacementDossierChapitres emplacement) {
+    final choisi = _dossierChoisi;
+    if (choisi == null || choisi.trim().isEmpty) {
+      return emplacement.estParDefaut;
+    }
+    return _sansSeparateurFinal(choisi) ==
+        _sansSeparateurFinal(emplacement.chemin);
+  }
+
+  static String _sansSeparateurFinal(String chemin) {
+    var resultat = chemin.trim();
+    while (resultat.length > 1 &&
+        (resultat.endsWith('/') || resultat.endsWith(r'\'))) {
+      resultat = resultat.substring(0, resultat.length - 1);
+    }
+    return resultat;
+  }
+
+  /// Lit le genre de stockage et les emplacements possibles. Secondaire :
+  /// une erreur est notée au journal, la section reste utilisable avec
+  /// « Parcourir… » et la saisie du chemin.
+  Future<({bool estLimite, List<EmplacementDossierChapitres> emplacements})>
+  _lireEmplacements() async {
+    try {
+      final estLimite = _lireStockageLimite();
+      return (
+        estLimite: estLimite,
+        emplacements: estLimite
+            ? await _chargerEmplacements()
+            : const <EmplacementDossierChapitres>[],
+      );
+    } catch (exception) {
+      Journal.actuel.avertissement(
+        CategorieJournal.stockage,
+        'Emplacements possibles du dossier des chapitres illisibles',
+        erreur: exception,
+      );
+      return (
+        estLimite: false,
+        emplacements: const <EmplacementDossierChapitres>[],
+      );
+    }
   }
 
   // ------------------------------------------- Dossier de l'installateur
@@ -196,6 +278,9 @@ class EtatDossierChapitres extends EtatNotifiant {
       final parDefaut = await _service.chargerCheminDossierParDefaut();
       final inacheve = await _service.chargerDeplacementInacheve();
       final installation = await _lireDossierInstallation();
+      final emplacements = await _lireEmplacements();
+      _estStockageLimite = emplacements.estLimite;
+      _emplacements = emplacements.emplacements;
       _dossierChoisi = choisi;
       _cheminParDefaut = parDefaut;
       _deplacementInacheve = inacheve;

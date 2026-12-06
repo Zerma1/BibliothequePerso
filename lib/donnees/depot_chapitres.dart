@@ -4,11 +4,13 @@ library;
 import 'package:sqflite/sqflite.dart';
 
 import '../modeles/chapitre.dart';
+import '../modeles/chapitre_avec_titre.dart';
 import '../modeles/constantes.dart';
 import '../modeles/erreur_base_de_donnees.dart';
 import '../modeles/outils_modeles.dart';
 import '../modeles/telechargement.dart';
 import 'gestionnaire_transactions.dart';
+import 'lots_sql.dart';
 
 /// Enregistre le chemin relatif de l'archive d'un chapitre dans [executeur]
 /// (une transaction) ; partagé par `DepotChapitres.enregistrerArchive` et
@@ -1088,6 +1090,107 @@ class DepotChapitres {
       <Object?>[idTitre, ...codes],
     );
     return lignes.isEmpty ? null : Chapitre.depuisMap(lignes.first);
+  }
+
+  /// Lecture groupée de [chargerDernierChapitreParu] pour plusieurs titres
+  /// (ticket #21 : l'onglet Mises à jour faisait une requête par titre
+  /// suivi). Renvoie idTitre → dernier chapitre paru dans les langues de ce
+  /// titre ([languesParTitre]).
+  ///
+  /// Résultat **identique** à un appel de [chargerDernierChapitreParu] par
+  /// titre : mêmes langues (casse ignorée), même date (publication, sinon
+  /// détection), mêmes départages (plus grand numéro, puis plus grand
+  /// identifiant). Un titre sans chapitre daté dans ses langues, avec une
+  /// liste de langues vide ou inexistant est absent du résultat.
+  ///
+  /// Une requête par jeu de langues distinct et par lot de titres
+  /// ([tailleMaxLotParametresSql] paramètres au plus). Pour chaque titre du
+  /// lot, une sous-requête corrélée `ORDER BY … LIMIT 1`, servie par l'index
+  /// `index_chapitres_titre_lu` (filtre sur `id_titre`), choisit l'identifiant
+  /// du chapitre ; la requête externe relit ces chapitres par clé primaire.
+  /// Les fonctions de fenêtre (`ROW_NUMBER`) ne sont pas utilisées : elles
+  /// exigent SQLite 3.25, absent des anciens Android.
+  Future<Map<int, Chapitre>> chargerDerniersChapitresParus(
+    Map<int, List<String>> languesParTitre,
+  ) async {
+    // Regroupement par jeu de langues normalisé : l'ordre des langues ne
+    // change pas le résultat d'un `IN`, on trie donc la clé.
+    final parJeu = <String, ({List<String> codes, List<int> ids})>{};
+    for (final MapEntry(key: idTitre, value: langues)
+        in languesParTitre.entries) {
+      final codes = _normaliserLangues(langues);
+      if (codes.isEmpty) {
+        continue;
+      }
+      final cle = ([...codes]..sort()).join('\n');
+      parJeu
+          .putIfAbsent(cle, () => (codes: codes, ids: <int>[]))
+          .ids
+          .add(idTitre);
+    }
+    final resultat = <int, Chapitre>{};
+    for (final (:codes, :ids) in parJeu.values) {
+      final marqueursLangues = marqueursSql(codes.length);
+      final tailleLot = tailleMaxLotParametresSql - codes.length > 0
+          ? tailleMaxLotParametresSql - codes.length
+          : 1;
+      for (final lot in decouperEnLots(ids, taille: tailleLot)) {
+        // Ordre des paramètres = ordre des `?` dans le texte : langues de la
+        // sous-requête d'abord, puis identifiants des titres.
+        final lignes = await _baseDeDonnees.rawQuery(
+          'SELECT c.* FROM chapitres c WHERE c.id IN ('
+          'SELECT (SELECT d.id FROM chapitres d '
+          'WHERE d.id_titre = t.id '
+          'AND lower(d.langue) IN ($marqueursLangues) '
+          'AND COALESCE(d.date_publication, d.date_detection) IS NOT NULL '
+          'ORDER BY COALESCE(d.date_publication, d.date_detection) DESC, '
+          'd.numero DESC, d.id DESC LIMIT 1) '
+          'FROM titres t WHERE t.id IN (${marqueursSql(lot.length)}))',
+          <Object?>[...codes, ...lot],
+        );
+        for (final ligne in lignes) {
+          final chapitre = Chapitre.depuisMap(ligne);
+          final idTitre = chapitre.idTitre;
+          if (idTitre != null) {
+            resultat[idTitre] = chapitre;
+          }
+        }
+      }
+    }
+    return resultat;
+  }
+
+  /// Charge plusieurs chapitres par identifiant, avec le nom de leur titre
+  /// (jointure `chapitres` / `titres`) : idChapitre → chapitre et titre,
+  /// dans l'ordre de [idsChapitres] (doublons ignorés). Les identifiants
+  /// introuvables sont absents du résultat.
+  ///
+  /// Remplace un [chargerChapitre] par chapitre suivi d'une lecture du titre
+  /// (écran des téléchargements, ticket #21). Lecture par lots de
+  /// [tailleMaxLotParametresSql] identifiants (limite de 999 paramètres des
+  /// anciens SQLite) ; chaque lot est servi par les clés primaires de
+  /// `chapitres` et de `titres`, sans nouvel index.
+  Future<Map<int, ChapitreAvecTitre>> chargerChapitresAvecTitre(
+    Iterable<int> idsChapitres,
+  ) async {
+    final ids = idsChapitres.toSet().toList();
+    final trouves = <int, ChapitreAvecTitre>{};
+    for (final lot in decouperEnLots(ids)) {
+      final lignes = await _baseDeDonnees.rawQuery(
+        'SELECT c.*, t.nom AS ${ChapitreAvecTitre.colonneNomTitre} '
+        'FROM chapitres c JOIN titres t ON t.id = c.id_titre '
+        'WHERE c.id IN (${marqueursSql(lot.length)})',
+        lot,
+      );
+      for (final ligne in lignes) {
+        final element = ChapitreAvecTitre.depuisMap(ligne);
+        final id = element.chapitre.id;
+        if (id != null) {
+          trouves[id] = element;
+        }
+      }
+    }
+    return <int, ChapitreAvecTitre>{for (final id in ids) id: ?trouves[id]};
   }
 
   /// Codes de langue en minuscules, sans espaces, vides et doublons retirés,

@@ -509,12 +509,30 @@ class _EnTete extends StatelessWidget {
                     onSelected: etat.estListeAutomatique(liste)
                         ? null
                         : (coche) async {
-                            final resultat = coche
-                                ? await etat.ajouterALaListe(liste.id!)
-                                : await etat.retirerDeLaListe(liste.id!);
-                            if (context.mounted) {
-                              afficherResultat(context, resultat);
+                            if (!coche) {
+                              final resultat = await etat.retirerDeLaListe(
+                                liste.id!,
+                              );
+                              if (context.mounted) {
+                                afficherResultat(context, resultat);
+                              }
+                              return;
                             }
+                            final resultat = await etat.ajouterALaListe(
+                              liste.id!,
+                            );
+                            if (!context.mounted) return;
+                            // Titre rangé dans « Terminés » (ticket #20) :
+                            // le client est prévenu que ses archives vont
+                            // disparaître, avec le délai réglé.
+                            final delai = resultat.donnee;
+                            afficherResultat(
+                              context,
+                              resultat,
+                              succes: delai == null
+                                  ? null
+                                  : Textes.titreTermineSuppression(delai),
+                            );
                           },
                   ),
             ],

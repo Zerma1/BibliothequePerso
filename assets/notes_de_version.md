@@ -1,3 +1,10 @@
+## 0.6.2 (2026-12-06)
+
+- **Liste « Terminés »** : un titre rangé dans « Terminés » ne télécharge plus rien, et ses chapitres téléchargés sont supprimés après le délai de suppression réglé (sauf ceux marqués « Garder »).
+- **Recherche des nouveaux chapitres** : seulement pour les titres Favoris et Suivis. Les autres s'actualisent avec le bouton de leur fiche.
+- **Limite de taille** (Paramètres, Téléchargements) : choisissez la place maximale des chapitres. Les Favoris passent avant les Suivis ; si la place manque pour un nouveau chapitre d'un Favori, les plus anciens chapitres des titres seulement suivis sont supprimés.
+- **Dossier des chapitres** : bouton « Parcourir… » ; sous Android, liste des emplacements utilisables (mémoire de l'application, stockage du téléphone, carte SD) au lieu d'une erreur de droits.
+- **Grandes bibliothèques** : chargements bien plus légers avec des centaines de titres (onglets Téléchargements et Mises à jour, couvertures).
 ## 0.6.1 (2026-12-04)
 
 - **Lecture en plein écran** : les barres du haut et du bas sont masquées pendant la lecture (sous Android, les barres du téléphone aussi). Un appui au centre de la page les affiche ou les masque ; sous Windows, la touche Échap aussi.

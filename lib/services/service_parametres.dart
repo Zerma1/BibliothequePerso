@@ -300,6 +300,69 @@ class ServiceParametres {
     _journaliser('téléchargement : $borne chapitre(s) en même temps');
   }
 
+  // ------------------------------------- Taille maximale du dossier des chapitres
+
+  /// Clé : taille maximale du dossier des chapitres, en mégaoctets (ticket
+  /// #22, décision du client du 2026-12-06). Absente : pas de limite.
+  ///
+  /// Quand la limite est atteinte, un nouveau chapitre d'un favori fait
+  /// supprimer les chapitres les plus anciens des titres seulement suivis ;
+  /// un chapitre d'un titre seulement suivi attend que de la place se
+  /// libère (`ServiceTelechargement`, `LimiteTailleChapitres`). Sans effet
+  /// en « Archive complète » ([cleArchiveComplete]) : le NAS garde tout.
+  static const String cleTailleMaximaleChapitres =
+      'telechargement.taille_maximale_mo';
+
+  /// Plus petite limite acceptée (100 Mo) : en dessous, à peine quelques
+  /// chapitres tiendraient et les favoris supprimeraient sans cesse ceux
+  /// des suivis.
+  static const int tailleMaximaleChapitresMinimumMo = 100;
+
+  /// Plus grande limite acceptée (10 To) : une faute de frappe ne doit pas
+  /// produire un nombre absurde, et aucun disque personnel ne la dépasse.
+  static const int tailleMaximaleChapitresMaximumMo = 10 * 1024 * 1024;
+
+  /// Taille maximale du dossier des chapitres en mégaoctets, ou `null` si le
+  /// client n'a pas fixé de limite (par défaut) ou si la valeur enregistrée
+  /// est hors bornes.
+  ///
+  /// Relue avant chaque chapitre de la file (pas de cache) : la tâche de fond
+  /// Android voit aussi le choix du client.
+  Future<int?> chargerTailleMaximaleChapitresMo() async {
+    final valeur = await _depot.chargerEntier(cleTailleMaximaleChapitres);
+    // Valeur hors bornes (écrite à la main, base abîmée) : pas de limite,
+    // plutôt qu'une limite minuscule qui supprimerait des chapitres.
+    if (valeur == null ||
+        valeur < tailleMaximaleChapitresMinimumMo ||
+        valeur > tailleMaximaleChapitresMaximumMo) {
+      return null;
+    }
+    return valeur;
+  }
+
+  /// Enregistre la taille maximale du dossier des chapitres, en mégaoctets
+  /// (l'interface convertit les Go : 1 Go = 1024 Mo), ramenée entre
+  /// [tailleMaximaleChapitresMinimumMo] et
+  /// [tailleMaximaleChapitresMaximumMo]. `null` (ou 0, ou négatif) retire la
+  /// limite.
+  ///
+  /// N'agit pas sur la file : l'appelant relance ensuite
+  /// `ServiceTelechargement.appliquerReglesATous` pour que les chapitres
+  /// refusés faute de place soient réessayés avec la nouvelle limite.
+  Future<void> enregistrerTailleMaximaleChapitresMo(int? mo) async {
+    if (mo == null || mo <= 0) {
+      await _depot.supprimer(cleTailleMaximaleChapitres);
+      _journaliser('taille maximale des chapitres : aucune limite');
+      return;
+    }
+    final borne = mo.clamp(
+      tailleMaximaleChapitresMinimumMo,
+      tailleMaximaleChapitresMaximumMo,
+    );
+    await _depot.enregistrerEntier(cleTailleMaximaleChapitres, borne);
+    _journaliser('taille maximale des chapitres : $borne Mo');
+  }
+
   // ------------------------------------------------------------ Thème
 
   /// Clé : thème de l'interface (nom d'une valeur de [ModeTheme] :
