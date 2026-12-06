@@ -31,6 +31,7 @@ import 'package:bibliotheque_perso/etat/etat_theme.dart';
 import 'package:bibliotheque_perso/main.dart';
 import 'package:bibliotheque_perso/modeles/categorie.dart';
 import 'package:bibliotheque_perso/modeles/chapitre.dart';
+import 'package:bibliotheque_perso/modeles/chapitre_avec_titre.dart';
 import 'package:bibliotheque_perso/modeles/constantes.dart';
 import 'package:bibliotheque_perso/modeles/equivalence_categorie.dart';
 import 'package:bibliotheque_perso/modeles/groupe_categories.dart';
@@ -767,6 +768,28 @@ class FauxServiceBibliotheque implements ServiceBibliotheque {
   }
 
   @override
+  Future<Map<int, ChapitreAvecTitre>> chargerChapitresAvecTitre(
+    Iterable<int> idsChapitres,
+  ) async {
+    await _lire();
+    final resultat = <int, ChapitreAvecTitre>{};
+    for (final id in idsChapitres) {
+      for (final MapEntry(key: idTitre, value: chapitres)
+          in chapitresParTitre.entries) {
+        final chapitre = chapitres.where((c) => c.id == id).firstOrNull;
+        final titre = titres.where((t) => t.id == idTitre).firstOrNull;
+        if (chapitre != null && titre != null) {
+          resultat[id] = ChapitreAvecTitre(
+            chapitre: chapitre,
+            nomTitre: titre.nom,
+          );
+        }
+      }
+    }
+    return resultat;
+  }
+
+  @override
   Future<List<Source>> chargerSources() async {
     await _lire();
     return List<Source>.of(sources);
@@ -1276,7 +1299,9 @@ class FauxServiceTelechargement implements ServiceTelechargement {
   Completer<void>? retenueFile;
 
   @override
-  Future<List<Telechargement>> chargerFile() async {
+  Future<List<Telechargement>> chargerFile({
+    Set<StatutTelechargement>? statuts,
+  }) async {
     nombreLecturesFile++;
     final attente = retenueFile;
     if (attente != null) {
@@ -1286,7 +1311,53 @@ class FauxServiceTelechargement implements ServiceTelechargement {
     if (erreur != null) {
       throw erreur;
     }
-    return List<Telechargement>.of(file);
+    return <Telechargement>[
+      for (final t in file)
+        if (statuts == null || statuts.contains(t.statut)) t,
+    ];
+  }
+
+  @override
+  Future<Map<StatutTelechargement, int>> compterParStatut() async {
+    final erreur = erreurFile;
+    if (erreur != null) throw erreur;
+    return <StatutTelechargement, int>{
+      for (final statut in StatutTelechargement.values)
+        statut: file.where((t) => t.statut == statut).length,
+    };
+  }
+
+  @override
+  Future<List<Telechargement>> chargerFileDuTitre(
+    int idTitre, {
+    Set<StatutTelechargement>? statuts,
+  }) async {
+    final ids = <int?>{
+      for (final c in bibliotheque.chapitresParTitre[idTitre] ?? <Chapitre>[])
+        c.id,
+    };
+    return <Telechargement>[
+      for (final t in await chargerFile(statuts: statuts))
+        if (ids.contains(t.idChapitre)) t,
+    ];
+  }
+
+  @override
+  Future<Telechargement?> chargerTelechargementDuChapitre(
+    int idChapitre,
+  ) async => (await chargerFile())
+      .where((t) => t.idChapitre == idChapitre)
+      .firstOrNull;
+
+  @override
+  Future<Map<int, Telechargement>> chargerTelechargementsDesChapitres(
+    Iterable<int> idsChapitres,
+  ) async {
+    final ids = idsChapitres.toSet();
+    return <int, Telechargement>{
+      for (final t in await chargerFile())
+        if (ids.contains(t.idChapitre)) t.idChapitre: t,
+    };
   }
 
   @override

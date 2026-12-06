@@ -23,6 +23,7 @@ import '../donnees/erreur_stockage.dart';
 import '../donnees/stockage_telechargements.dart';
 import '../modeles/categorie.dart';
 import '../modeles/chapitre.dart';
+import '../modeles/chapitre_avec_titre.dart';
 import '../modeles/constantes.dart';
 import '../modeles/erreur_base_de_donnees.dart';
 import '../modeles/fiche_titre.dart';
@@ -429,6 +430,17 @@ class ServiceBibliotheque {
   /// supprimé entre-temps, par exemple).
   Future<Chapitre?> chargerChapitre(int idChapitre) =>
       _depotChapitres.chargerChapitre(idChapitre);
+
+  /// Plusieurs chapitres avec le nom de leur titre : idChapitre → chapitre
+  /// et titre, dans l'ordre de [idsChapitres] (doublons ignorés). Les
+  /// chapitres disparus (titre supprimé entre-temps) sont absents.
+  ///
+  /// Ticket #21 : l'onglet Téléchargements lisait chaque chapitre puis son
+  /// titre un par un ([chargerChapitre], [chargerTitre]) ; une lecture
+  /// groupée par lots fait le même travail en quelques requêtes.
+  Future<Map<int, ChapitreAvecTitre>> chargerChapitresAvecTitre(
+    Iterable<int> idsChapitres,
+  ) => _depotChapitres.chargerChapitresAvecTitre(idsChapitres);
 
   /// Langues préférées d'un site (codes ISO 639-1, par ordre de préférence) :
   /// celles réglées pour [source], sinon [general] (le réglage général du
@@ -2534,8 +2546,11 @@ class ServiceBibliotheque {
   /// dernier chapitre paru. Les titres sans parution dans leurs langues
   /// viennent ensuite, par nom.
   ///
-  /// Base seulement (aucun réseau) : une requête de dates par jeu de langues
-  /// distinct, puis une requête par titre pour son dernier chapitre.
+  /// Base seulement (aucun réseau). Ticket #21 (plus de 700 titres chez le
+  /// client) : lectures groupées, dont le nombre ne dépend plus du nombre de
+  /// titres (une par jeu de langues distinct et par lot de titres), au lieu
+  /// de deux ou trois requêtes par titre. Résultat identique à l'ancien
+  /// calcul titre par titre (vérifié par `lectures_groupees_services_test`).
   Future<List<ParutionTitre>> chargerDernieresParutions() async {
     final titres = <int, Titre>{};
     final enAttente = <int>{};
@@ -2563,53 +2578,55 @@ class ServiceBibliotheque {
         if (source.id != null) source.id!: source,
     };
     final general = await chargerLanguesGenerales();
+    final depotSites = _depotTitresSources;
+    // Même test que [_aPlusieursSites] (plus d'un site hors liens seuls),
+    // en une lecture groupée ; sans dépôt des sites : un seul site.
+    final nombresSites = depotSites == null
+        ? const <int, int>{}
+        : await depotSites.compterSitesLisibles(titres.keys);
     final languesParTitre = <int, List<String>>{
       for (final MapEntry(key: id, value: titre) in titres.entries)
         id: languesPreferees(
           sources[titre.idSource],
           general: general,
           titre: titre,
-          // Une requête de base par titre : le dépôt des sites n'a pas de
-          // lecture groupée, et l'onglet ne compte que les titres suivis.
-          plusieursSites: await _aPlusieursSites(id),
+          plusieursSites: (nombresSites[id] ?? 0) > 1,
         ),
     };
-    // Les titres n'ont pas tous les mêmes langues : une requête par jeu.
-    final dates = <int, DateTime>{};
-    final parJeu = <String, List<int>>{};
-    for (final MapEntry(key: id, value: langues) in languesParTitre.entries) {
-      parJeu.putIfAbsent(langues.join(','), () => <int>[]).add(id);
-    }
-    for (final MapEntry(key: jeu, value: ids) in parJeu.entries) {
-      final parutions = await _depotChapitres.chargerDernieresParutions(
-        languesEtVariantes(jeu.split(',')),
-      );
-      for (final id in ids) {
-        final date = parutions[id];
-        if (date != null) dates[id] = date;
-      }
-    }
+    // Dernier chapitre paru de chaque titre dans ses langues (et leurs
+    // variantes régionales), même choix que `chargerDernierChapitreParu`.
+    final derniers = await _depotChapitres.chargerDerniersChapitresParus(
+      <int, List<String>>{
+        for (final MapEntry(key: id, value: langues) in languesParTitre.entries)
+          id: languesEtVariantes(langues),
+      },
+    );
+    // Sites des seuls titres qui ont un dernier chapitre (date d'ajout du
+    // site de ce chapitre, pour le badge « Nouveau »).
+    final liensParTitre = depotSites == null || derniers.isEmpty
+        ? const <int, List<LienTitreSource>>{}
+        : await depotSites.chargerLiensTitres(derniers.keys);
 
     final lignes = <ParutionTitre>[];
     for (final MapEntry(key: id, value: titre) in titres.entries) {
-      final langues = languesParTitre[id]!;
-      final date = dates[id];
-      final dernier = date == null
-          ? null
-          : await _depotChapitres.chargerDernierChapitreParu(
-              id,
-              languesEtVariantes(langues),
-            );
+      final dernier = derniers[id];
       lignes.add(
         ParutionTitre(
           titre: titre,
-          langues: langues,
-          derniereParution: date,
+          langues: languesParTitre[id]!,
+          // Date de parution = celle du dernier chapitre (publication, sinon
+          // détection) : c'est la même valeur que l'ancien
+          // `MAX(COALESCE(date_publication, date_detection))`, puisque ce
+          // chapitre est choisi par ce même ordre.
+          derniereParution: dernier?.datePublication ?? dernier?.dateDetection,
           dernierChapitre: dernier,
           estEnAttente: enAttente.contains(id),
-          dateAjoutSite: dernier == null
+          dateAjoutSite: dernier == null || depotSites == null
               ? null
-              : await _dateAjoutSite(id, dernier.idSource ?? titre.idSource),
+              : _dateAjoutSite(
+                  liensParTitre[id] ?? const <LienTitreSource>[],
+                  dernier.idSource ?? titre.idSource,
+                ),
         ),
       );
     }
@@ -2617,13 +2634,10 @@ class ServiceBibliotheque {
     return lignes;
   }
 
-  /// Date d'ajout du site [idSource] au titre [idTitre] (sinon de son site
-  /// principal, si ce site a été retiré depuis), ou `null` sans dépôt des
-  /// sites. Une requête par titre de l'onglet, comme [_aPlusieursSites].
-  Future<DateTime?> _dateAjoutSite(int idTitre, int? idSource) async {
-    final depot = _depotTitresSources;
-    if (depot == null) return null;
-    final liens = await depot.chargerLiensTitre(idTitre);
+  /// Date d'ajout du site [idSource] parmi les [liens] d'un titre (sinon de
+  /// son site principal, si ce site a été retiré depuis), ou `null`.
+  /// Fonction pure : les liens sont lus par lot par l'appelant.
+  static DateTime? _dateAjoutSite(List<LienTitreSource> liens, int? idSource) {
     for (final lien in liens) {
       if (lien.idSource == idSource) return lien.dateAjout;
     }

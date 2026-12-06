@@ -1452,9 +1452,44 @@ class ServiceTelechargement {
 
   // ------------------------------------------------- Actions du client
 
-  /// File de téléchargement (tous statuts), dans l'ordre d'ajout.
-  Future<List<Telechargement>> chargerFile() =>
-      _depotTelechargements.chargerFile();
+  /// File de téléchargement dans l'ordre d'ajout : tous statuts, ou
+  /// seulement ceux de [statuts] (ensemble vide : liste vide).
+  ///
+  /// Ticket #21 : avec des milliers de lignes « terminé », l'onglet
+  /// Téléchargements peut ne lire que les lignes actives (`enAttente`,
+  /// `enCours`) et les échecs, et compter le reste avec [compterParStatut].
+  Future<List<Telechargement>> chargerFile({
+    Set<StatutTelechargement>? statuts,
+  }) => _depotTelechargements.chargerFile(statuts: statuts);
+
+  /// Nombre de lignes de la file par statut, en une seule requête ; chaque
+  /// statut est présent (0 s'il n'a aucune ligne).
+  ///
+  /// Remplace le comptage après un [chargerFile] complet (ticket #21).
+  Future<Map<StatutTelechargement, int>> compterParStatut() =>
+      _depotTelechargements.compterParStatut();
+
+  /// File d'un seul titre, dans l'ordre d'ajout ; si [statuts] est donné,
+  /// seulement ces statuts.
+  ///
+  /// Pour la fiche d'un titre : lit les seules lignes de ce titre au lieu de
+  /// toute la file (ticket #21, plus de 700 titres chez le client).
+  Future<List<Telechargement>> chargerFileDuTitre(
+    int idTitre, {
+    Set<StatutTelechargement>? statuts,
+  }) => _depotTelechargements.chargerFileTitre(idTitre, statuts: statuts);
+
+  /// Ligne de file du chapitre [idChapitre], ou `null` s'il n'est pas dans
+  /// la file (lecteur : une requête par clé au lieu de toute la file).
+  Future<Telechargement?> chargerTelechargementDuChapitre(int idChapitre) =>
+      _depotTelechargements.chargerParChapitre(idChapitre);
+
+  /// Lignes de file de plusieurs chapitres : idChapitre → téléchargement,
+  /// pour ceux de [idsChapitres] qui sont dans la file (les autres sont
+  /// absents ; doublons ignorés). Lecture par lots, sans limite de nombre.
+  Future<Map<int, Telechargement>> chargerTelechargementsDesChapitres(
+    Iterable<int> idsChapitres,
+  ) => _depotTelechargements.chargerParChapitres(idsChapitres);
 
   /// Ajoute un chapitre à la file (téléchargement manuel) et lance la file.
   ///

@@ -527,6 +527,7 @@ l'exécution de l'étiquette (ou lancer le workflow à la main) après tout ajou
   (`implements <Service>`) dans `test/` ; préférer une méthode statique ou prévenir
   `developpeur-interface`/`testeur-qualite` de compléter le faux.
 - **Statut** : résolu.
+- **Récidive (2026-12-06, developpeur-services, #21)** : `flutter analyze` → `non_abstract_class_inherits_abstract_member` (`test/etat/outils_tests_etat.dart:82` et `:1146`) et `invalid_override` (`:1279`) après ajout de méthodes à `ServiceBibliotheque`/`ServiceTelechargement` et nouvelle signature de `chargerFile`. Méthodes d'instance gardées (une extension appelée sur un faux lirait les dépôts privés). Solution : faux complétés dans le paquet E17 par l'agent, reportés par l'orchestrateur.
 
 ### E31 — Interface 0.6.0 : erreurs de l'agent developpeur-interface (#9, #10)
 - **Date(s)** : 2026-12-02 (developpeur-interface)
