@@ -10,6 +10,7 @@ import '../modeles/titre.dart';
 import 'depot_chapitres.dart';
 import 'depot_titres.dart';
 import 'gestionnaire_transactions.dart';
+import 'lots_sql.dart';
 
 /// Accès à la table `titres_sources` (migrations 7 et 8).
 ///
@@ -42,6 +43,72 @@ class DepotTitresSources {
       orderBy: 'est_principale DESC, date_ajout, id',
     );
     return lignes.map(LienTitreSource.depuisMap).toList();
+  }
+
+  /// Lecture groupée de [chargerLiensTitre] : idTitre → sites du titre,
+  /// dans le **même ordre** (principal d'abord, puis secondaires dans
+  /// l'ordre d'ajout). Un titre inexistant est absent du résultat ; doublons
+  /// de [idsTitres] ignorés.
+  ///
+  /// Ticket #21 : l'onglet Mises à jour lisait les sites titre par titre.
+  /// Lots de [tailleMaxLotParametresSql] identifiants (limite de 999
+  /// paramètres des anciens SQLite), servis par l'index UNIQUE (id_titre,
+  /// id_source).
+  Future<Map<int, List<LienTitreSource>>> chargerLiensTitres(
+    Iterable<int> idsTitres,
+  ) async {
+    final ids = idsTitres.toSet().toList();
+    final resultat = <int, List<LienTitreSource>>{};
+    for (final lot in decouperEnLots(ids)) {
+      final lignes = await _baseDeDonnees.query(
+        'titres_sources',
+        where: 'id_titre IN (${marqueursSql(lot.length)})',
+        whereArgs: lot,
+        // id_titre en tête pour regrouper ; le reste reprend l'ordre de
+        // chargerLiensTitre.
+        orderBy: 'id_titre, est_principale DESC, date_ajout, id',
+      );
+      for (final ligne in lignes) {
+        final lien = LienTitreSource.depuisMap(ligne);
+        (resultat[lien.idTitre] ??= <LienTitreSource>[]).add(lien);
+      }
+    }
+    return resultat;
+  }
+
+  /// Nombre de sites **lisibles** (hors liens seuls) par titre, en une
+  /// requête `GROUP BY` par lot : idTitre → nombre. Chaque identifiant de
+  /// [idsTitres] est présent, à 0 si le titre n'existe pas.
+  ///
+  /// `nombre > 1` donne exactement le test « titre suivi sur plusieurs
+  /// sites » que la couche services fait sur [chargerLiensTitre] (liens qui
+  /// ne sont pas des liens seuls, plus d'un). Servie par l'index UNIQUE
+  /// (id_titre, id_source) ; `lien_seul` est lu dans la ligne (colonne sans
+  /// index, voir la migration 8).
+  Future<Map<int, int>> compterSitesLisibles(Iterable<int> idsTitres) async {
+    final ids = idsTitres.toSet().toList();
+    final resultat = <int, int>{for (final id in ids) id: 0};
+    // Un paramètre de plus que les identifiants : la valeur de lien_seul.
+    for (final lot in decouperEnLots(
+      ids,
+      taille: tailleMaxLotParametresSql - 1,
+    )) {
+      final lignes = await _baseDeDonnees.rawQuery(
+        'SELECT id_titre, COUNT(*) AS nombre FROM titres_sources '
+        'WHERE lien_seul = ? AND id_titre IN (${marqueursSql(lot.length)}) '
+        'GROUP BY id_titre',
+        <Object?>[valeurSqlFaux, ...lot],
+      );
+      for (final ligne in lignes) {
+        if ((ligne['id_titre'], ligne['nombre']) case (
+          final int idTitre,
+          final int nombre,
+        )) {
+          resultat[idTitre] = nombre;
+        }
+      }
+    }
+    return resultat;
   }
 
   /// Charge le site principal d'un titre, ou `null` si le titre n'existe

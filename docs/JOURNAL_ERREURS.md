@@ -599,3 +599,26 @@ l'exécution de l'étiquette (ou lancer le workflow à la main) après tout ajou
 - **Prévention** : toujours vérifier les étiquettes par l'API publique après un passage de
   Copilot sur les tickets.
 - **Statut** : résolu.
+
+### E36 — 0.6.2 : erreurs des agents services et interface (#20, #21, #22)
+- **Date(s)** : 2026-12-06 (developpeur-services, developpeur-interface)
+- **Commandes et erreurs** :
+  1. `flutter analyze` → « The element type 'dynamic' can't be assigned to the list type
+     'String' » (`lib/services/dossier_chapitres.dart:147`) : `dossiers ?? const []` donnait une
+     liste `dynamic` → `if (dossiers != null) for (...)`.
+  2. `flutter test test/ecrans/ecran_bibliotheque_grande_test.dart` → « dependOnInheritedWidget
+     OfExactType<_ViewScope>() … was called before _EtatImageCouverture.initState() completed » :
+     `Scrollable.recommendDeferredLoadingForContext` lit `View.of` → décision déplacée dans
+     `didChangeDependencies` (une seule fois, drapeau).
+  3. `flutter test` → « The field '_BibliothequeLente.retenue' has type 'Completer<void>', which
+     does not match … 'Completer<void>?' » : nom déjà pris par `FauxServiceBibliotheque.retenue`
+     → renommé `retenueDetails`.
+  4. Test bloqué : un `Completer` créé dans `setUp` n'était jamais vu par `tester.pump` (hors de
+     la zone au temps simulé) → le créer dans le corps du `testWidgets`.
+  5. `flutter analyze` → `prefer_initializing_formals` sur `LimiteurRelectures` → paramètres
+     nommés privés (`required this._relire`).
+  6. Tests des emplacements Android : « does not contain 'Carte SD…' », « Bad state: No
+     element » : un seul dossier externe = stockage de l'appareil → tests avec deux dossiers.
+- **Prévention** : ne pas lire un `InheritedWidget` dans `initState` ; créer les `Completer`
+  des tests de widgets dans le corps du test ; typer explicitement les listes par défaut.
+- **Statut** : résolu.
