@@ -21,7 +21,8 @@ abstract final class ClassementListes {
 
   /// Listes dont les nouveautés sont annoncées dans les bilans et
   /// notifications. « Planifié » n'en fait pas partie : le client prévoit de
-  /// lire ces titres plus tard et ne veut pas en être averti.
+  /// lire ces titres plus tard et ne veut pas en être averti. Depuis la
+  /// 0.6.2, ce sont aussi les seules listes vérifiées ([listesVerifiees]).
   static const Set<String> listesAnnoncees = <String>{
     nomListeFavoris,
     nomListeSuivis,
@@ -29,23 +30,22 @@ abstract final class ClassementListes {
 
   /// Listes dont les titres sont vérifiés par la vérification complète
   /// (hors « Archive complète », qui vérifie toute la bibliothèque) :
-  /// listes surveillées, « En attente » et « Terminés ».
+  /// « Favoris » et « Suivis » seulement.
+  ///
+  /// Décision du client du 2026-12-06 (version 0.6.2) : « la règle du suivi
+  /// de mise à jour ne s'applique qu'aux titres tagués Favoris et/ou
+  /// Suivis ». Un titre seulement « Planifié », « Terminés », « En attente »
+  /// ou d'une liste du client n'est donc plus jamais interrogé
+  /// automatiquement (moins de requêtes vers les sites, PLAYBOOK.md section
+  /// 10) ; le client peut toujours l'actualiser depuis sa fiche. Un titre
+  /// suivi **et** terminé (ou en attente) reste vérifié : c'est
+  /// l'appartenance à Favoris ou Suivis qui compte.
   ///
   /// « Favoris » est indispensable : un titre peut n'être que favori (sans
   /// être aussi suivi) et doit quand même recevoir ses nouveaux chapitres.
-  ///
-  /// « Terminés » (décision de l'orchestrateur du 2026-11-18) est vérifiée
-  /// comme « Planifié », en silence : ni annoncée ([listesAnnoncees]), ni
-  /// téléchargée automatiquement (ses archives sont même supprimées hors
-  /// archive complète, ticket #20), ni dans « En attente » (absente de
-  /// [listesSurveillees] : un titre terminé n'a rien à attendre). Le client
-  /// garde ainsi la fiche à jour d'un titre fini.
   static const List<String> listesVerifiees = <String>[
     nomListeFavoris,
     nomListeSuivis,
-    nomListePlanifie,
-    nomListeEnAttente,
-    nomListeTermines,
   ];
 
   /// Listes que le client ne peut pas modifier à la main : « En attente »

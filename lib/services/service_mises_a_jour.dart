@@ -55,9 +55,9 @@ class ResultatVerificationTitre {
   /// tous les sites ont répondu).
   final Map<int, Object> erreursParSite;
 
-  /// `false` pour un titre vérifié en silence : ni favori ni suivi (liste
-  /// « Planifié », « En attente » ou « Terminés », ou titre vérifié
-  /// seulement parce que « Archive complète » est activée). Ses
+  /// `false` pour un titre vérifié en silence : ni favori ni suivi, vérifié
+  /// seulement parce que « Archive complète » est activée (depuis la 0.6.2,
+  /// hors archive complète, seuls les favoris et suivis sont vérifiés). Ses
   /// nouveautés n'apparaissent jamais dans les bilans ni les notifications
   /// (décision de l'étape 6).
   final bool estAnnonce;
@@ -114,9 +114,15 @@ class RapportMisesAJour {
       resultatsAnnonces.where((resultat) => resultat.aEchoue).toList();
 }
 
-/// Vérifie les titres des listes « Favoris », « Suivis », « Planifié »,
-/// « En attente » et « Terminés » (toute la bibliothèque si « Archive
-/// complète » est activée) et enregistre leurs nouveaux chapitres.
+/// Vérifie les titres des listes « Favoris » et « Suivis » (toute la
+/// bibliothèque si « Archive complète » est activée) et enregistre leurs
+/// nouveaux chapitres.
+///
+/// Décision du client du 2026-12-06 : un titre qui n'est ni favori ni suivi
+/// (seulement « Planifié », « Terminés », « En attente » ou d'une liste du
+/// client, ou sans liste) n'est jamais interrogé automatiquement ; son
+/// actualisation reste possible depuis sa fiche
+/// (`ServiceBibliotheque.actualiserTitre`).
 ///
 /// Règles du PLAYBOOK : au plus [maximumSourcesEnParallele] sources vérifiées
 /// en même temps, et un seul titre à la fois par source (les délais par
@@ -124,8 +130,9 @@ class RapportMisesAJour {
 /// est enregistrée dans le rapport et n'interrompt pas les autres.
 ///
 /// Les titres « En attente » (aucun chapitre dans les langues du client)
-/// sont en plus vérifiés seuls, plus souvent ([verifierTitresEnAttente],
-/// toutes les N heures pleines selon le réglage).
+/// qui sont aussi favoris ou suivis sont en plus vérifiés seuls, plus
+/// souvent ([verifierTitresEnAttente], toutes les N heures pleines selon le
+/// réglage).
 class ServiceMisesAJour {
   /// Crée le service.
   ServiceMisesAJour({
@@ -156,10 +163,8 @@ class ServiceMisesAJour {
   static const int maximumSourcesEnParallele = 3;
 
   /// Listes dont les titres sont vérifiés par la vérification complète
-  /// (voir `ClassementListes.listesVerifiees`). « Planifié » et « Terminés »
-  /// sont vérifiées en silence ; « En attente » regroupe des favoris, suivis
-  /// et planifiés sans chapitre dans les langues du client. Avec « Archive
-  /// complète », toute la bibliothèque est vérifiée.
+  /// (voir `ClassementListes.listesVerifiees`) : « Favoris » et « Suivis ».
+  /// Avec « Archive complète », toute la bibliothèque est vérifiée.
   static const List<String> listesVerifiees = ClassementListes.listesVerifiees;
 
   /// Vérification en cours, partagée si on la redemande avant la fin.
@@ -176,8 +181,8 @@ class ServiceMisesAJour {
   /// `true` pendant une vérification (ou si une est prévue juste après).
   bool get estEnCours => _enCours != null || _completeDemandee != null;
 
-  /// Lance la vérification complète (titres suivis, planifiés et en
-  /// attente), ou renvoie celle en cours.
+  /// Lance la vérification complète (titres favoris et suivis), ou renvoie
+  /// celle en cours.
   ///
   /// Une deuxième demande pendant une vérification (minuterie + bouton, par
   /// exemple) ne relance pas de requêtes : elle reçoit le même rapport. Si
@@ -195,9 +200,9 @@ class ServiceMisesAJour {
         });
   }
 
-  /// Vérifie seulement les titres de la liste « En attente » (surveillance
-  /// accrue), ou renvoie la vérification en cours : une vérification
-  /// complète les couvre déjà.
+  /// Vérifie seulement les titres de la liste « En attente » qui sont aussi
+  /// favoris ou suivis (surveillance accrue), ou renvoie la vérification en
+  /// cours : une vérification complète les couvre déjà.
   Future<RapportMisesAJour> verifierTitresEnAttente() {
     final enCours = _enCours ?? _completeDemandee;
     if (enCours != null) return enCours;
@@ -412,25 +417,38 @@ class ServiceMisesAJour {
     return enAttente.isBefore(normale) ? enAttente : normale;
   }
 
+  /// `true` si au moins un titre « En attente » est aussi favori ou suivi :
+  /// seuls ceux-là sont vérifiés par [verifierTitresEnAttente] (décision du
+  /// client du 2026-12-06). Sans eux, aucune échéance « En attente » n'est
+  /// prévue (pas de réveil inutile de la tâche de fond).
   Future<bool> _aDesTitresEnAttente() async {
-    final liste = await _depotListes.chargerListeParNom(nomListeEnAttente);
-    if (liste?.id == null) return false;
-    return (await _depotTitres.chargerTitres(idListe: liste!.id)).isNotEmpty;
+    final enAttente = await _titresDe(nomListeEnAttente);
+    if (enAttente.isEmpty) return false;
+    final annonces = await _idsTitresAnnonces();
+    return enAttente.any((titre) => annonces.contains(titre.id));
   }
 
+  /// Titres de la liste [nom] (vide si la liste n'existe pas).
+  Future<List<Titre>> _titresDe(String nom) async {
+    final liste = await _depotListes.chargerListeParNom(nom);
+    if (liste?.id == null) return const <Titre>[];
+    return _depotTitres.chargerTitres(idListe: liste!.id);
+  }
+
+  /// Identifiants des titres favoris ou suivis
+  /// (`ClassementListes.listesAnnoncees`).
+  Future<Set<int>> _idsTitresAnnonces() async => <int>{
+    for (final nom in ClassementListes.listesAnnoncees)
+      ...(await _titresDe(nom)).map((titre) => titre.id).whereType<int>(),
+  };
+
   /// Titres à vérifier (listes [listesVerifiees], toute la bibliothèque en
-  /// archive complète, ou « En attente » seulement), identifiants des
-  /// titres annoncés (favoris ou suivis) et
+  /// archive complète, ou « En attente » seulement, limitée aux favoris et
+  /// suivis), identifiants des titres annoncés (favoris ou suivis) et
   /// identifiants des sources actives (seuls leurs sites sont interrogés).
   Future<(List<Titre>, Set<int>, Set<int>)> _chargerTitresAVerifier({
     required bool complete,
   }) async {
-    Future<List<Titre>> titresDe(String nom) async {
-      final liste = await _depotListes.chargerListeParNom(nom);
-      if (liste?.id == null) return const <Titre>[];
-      return _depotTitres.chargerTitres(idListe: liste!.id);
-    }
-
     final parId = <int, Titre>{};
     // Archive complète (décision de l'orchestrateur du 2026-11-18, dans le
     // sens du client : tout archiver) : les titres sans liste ou des seules
@@ -452,24 +470,29 @@ class ServiceMisesAJour {
         );
       }
     }
+    // Seuls les titres d'une liste annoncée le sont, archive complète ou
+    // non : les autres (archive complète seulement) sont vérifiés en
+    // silence.
+    final idsAnnonces = await _idsTitresAnnonces();
     if (toutVerifier) {
       for (final titre in await _depotTitres.chargerTitres()) {
         if (titre.id != null) parId[titre.id!] = titre;
       }
-    } else {
-      for (final nom
-          in complete ? listesVerifiees : <String>[nomListeEnAttente]) {
-        for (final titre in await titresDe(nom)) {
+    } else if (complete) {
+      for (final nom in listesVerifiees) {
+        for (final titre in await _titresDe(nom)) {
           if (titre.id != null) parId[titre.id!] = titre;
         }
       }
+    } else {
+      // Surveillance « En attente » : la liste regroupe aussi des titres
+      // seulement planifiés ; eux ne sont jamais interrogés (décision du
+      // client du 2026-12-06, seuls favoris et suivis sont vérifiés).
+      for (final titre in await _titresDe(nomListeEnAttente)) {
+        final id = titre.id;
+        if (id != null && idsAnnonces.contains(id)) parId[id] = titre;
+      }
     }
-    // Seuls les titres d'une liste annoncée le sont, archive complète ou
-    // non : les autres sont vérifiés en silence.
-    final idsAnnonces = <int>{
-      for (final nom in ClassementListes.listesAnnoncees)
-        ...(await titresDe(nom)).map((titre) => titre.id).whereType<int>(),
-    };
     final sources = await _depotSources.chargerSources();
     final idsActifs = sources
         .where((source) => source.estActive && source.id != null)

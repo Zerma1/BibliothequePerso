@@ -382,7 +382,7 @@ class _LigneTelechargement extends StatelessWidget {
         ? Textes.chapitreIntrouvable(element.idChapitre)
         : Textes.chapitreEnLecture(element.idChapitre);
     final nomTitre =
-        element.titre?.nom ??
+        element.nomTitre ??
         (element.detailsCharges ? Textes.titreInconnu : Textes.titreEnLecture);
     final estEnCours = element.statut == StatutTelechargement.enCours;
     return ListTile(
@@ -461,9 +461,9 @@ class _LigneTelechargement extends StatelessWidget {
               if (element.statut == StatutTelechargement.termine) {
                 final confirme = await confirmerSuppressionTelechargement(
                   context,
-                  element.titre == null
+                  element.nomTitre == null
                       ? nomChapitre
-                      : Textes.chapitreDuTitre(element.titre!.nom, nomChapitre),
+                      : Textes.chapitreDuTitre(element.nomTitre!, nomChapitre),
                 );
                 if (!confirme || !context.mounted) return;
               }

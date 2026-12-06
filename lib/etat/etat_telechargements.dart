@@ -5,6 +5,7 @@ library;
 import 'dart:async';
 
 import '../modeles/chapitre.dart';
+import '../modeles/chapitre_avec_titre.dart';
 import '../modeles/journal.dart';
 import '../modeles/telechargement.dart';
 import '../modeles/titre.dart';
@@ -14,13 +15,13 @@ import 'constantes_etat.dart';
 import 'description_erreur.dart';
 import 'limiteur_relectures.dart';
 
-/// Une ligne de la file, avec le chapitre et le titre à afficher.
+/// Une ligne de la file, avec le chapitre et le nom du titre à afficher.
 class ElementTelechargement {
   /// Crée l'élément.
   const ElementTelechargement({
     required this.telechargement,
     this.chapitre,
-    this.titre,
+    this.nomTitre,
     this.detailsCharges = true,
   });
 
@@ -36,8 +37,10 @@ class ElementTelechargement {
   /// l'affichage de la file (ticket #21).
   final bool detailsCharges;
 
-  /// Titre du chapitre, `null` s'il n'a pas pu être retrouvé.
-  final Titre? titre;
+  /// Nom du titre du chapitre, `null` s'il n'a pas pu être retrouvé : la
+  /// ligne n'affiche que ce nom, lu avec le chapitre en une seule requête
+  /// par lot (ticket #21).
+  final String? nomTitre;
 
   /// Identifiant du chapitre.
   int get idChapitre => telechargement.idChapitre;
@@ -175,9 +178,11 @@ class EtatTelechargements extends EtatNotifiant {
   bool _estCharge = false;
   DescriptionErreur? _erreur;
 
-  /// Chapitres et titres déjà retrouvés : la file est relue à chaque page
-  /// téléchargée, inutile de relire les titres à chaque fois.
-  final Map<int, Chapitre> _chapitres = <int, Chapitre>{};
+  /// Chapitres de la file déjà retrouvés, avec le nom de leur titre : la
+  /// file est relue à chaque page téléchargée, inutile de les relire.
+  final Map<int, ChapitreAvecTitre> _details = <int, ChapitreAvecTitre>{};
+
+  /// Titres des suppressions prévues (peu nombreuses : lus un par un).
   final Map<int, Titre> _titres = <int, Titre>{};
 
   /// Chapitres introuvables (supprimés entre-temps) : on ne les recherche
@@ -188,7 +193,8 @@ class EtatTelechargements extends EtatNotifiant {
   Future<void>? _rechargement;
   bool _rechargementRedemande = false;
 
-  /// Lignes de la file, dans l'ordre d'ajout.
+  /// Lignes de la file : en cours, en attente, en échec, puis terminées
+  /// (dans l'ordre d'ajout à l'intérieur de chaque groupe).
   List<ElementTelechargement> get elements => _elements;
 
   /// `true` pendant le chargement demandé par le client.
@@ -252,7 +258,10 @@ class EtatTelechargements extends EtatNotifiant {
       _rechargementRedemande = false;
       if (estLibere) return;
       try {
-        final file = await _service.chargerFile();
+        // Compteurs (badge de l'onglet) en une requête groupée par statut,
+        // sans parcourir des milliers de lignes (ticket #21).
+        final compteurs = await _service.compterParStatut();
+        final file = _trierPourAffichage(await _service.chargerFile());
         // Seul un premier lot de chapitres est lu avant l'affichage : avec
         // des milliers de lignes (ticket #21), tout lire d'abord bloquait
         // l'onglet et la base pendant de longues secondes. Les autres
@@ -271,7 +280,7 @@ class EtatTelechargements extends EtatNotifiant {
           await _relireSuppressionsEtGardes();
         }
         _compositionFile = composition;
-        _appliquerFile(file);
+        _appliquerFile(file, compteurs);
         _estCharge = true;
         _erreur = null;
       } catch (erreur, pile) {
@@ -282,61 +291,76 @@ class EtatTelechargements extends EtatNotifiant {
     _lancerLectureDetails();
   }
 
-  /// Chapitres de [file] dont le nom et le titre restent à lire : ceux en
-  /// cours d'abord (le client suit leur progression), puis dans l'ordre de
-  /// la file.
+  /// Rang d'affichage d'un statut : ce qui demande l'attention du client
+  /// (progression, attente, échec) passe avant les milliers de lignes
+  /// terminées, qui restaient sinon en tête de la file (ordre d'ajout).
+  static int _rang(StatutTelechargement statut) => switch (statut) {
+    StatutTelechargement.enCours => 0,
+    StatutTelechargement.enAttente => 1,
+    StatutTelechargement.echec => 2,
+    StatutTelechargement.termine => 3,
+  };
+
+  /// [file] triée par [_rang], l'ordre d'ajout gardé dans chaque groupe
+  /// (tri stable par seaux : une seule passe, même sur des milliers de
+  /// lignes).
+  static List<Telechargement> _trierPourAffichage(List<Telechargement> file) {
+    final groupes = List<List<Telechargement>>.generate(
+      StatutTelechargement.values.length,
+      (_) => <Telechargement>[],
+    );
+    for (final telechargement in file) {
+      groupes[_rang(telechargement.statut)].add(telechargement);
+    }
+    return <Telechargement>[for (final groupe in groupes) ...groupe];
+  }
+
+  /// Chapitres de [file] (déjà triée pour l'affichage) dont le nom et le
+  /// titre restent à lire, dans l'ordre d'affichage : les lignes du haut
+  /// (en cours d'abord) sont complétées les premières.
   List<int> _ordonnerDetailsAttendus(List<Telechargement> file) {
-    bool attendu(int id) =>
-        !_chapitres.containsKey(id) && !_idsIntrouvables.contains(id);
     return <int>[
       for (final t in file)
-        if (t.statut == StatutTelechargement.enCours && attendu(t.idChapitre))
-          t.idChapitre,
-      for (final t in file)
-        if (t.statut != StatutTelechargement.enCours && attendu(t.idChapitre))
+        if (!_details.containsKey(t.idChapitre) &&
+            !_idsIntrouvables.contains(t.idChapitre))
           t.idChapitre,
     ];
   }
 
   /// Remplace les lignes, leurs positions, les compteurs et la liste des
-  /// détails à lire par ceux de [file].
-  void _appliquerFile(List<Telechargement> file) {
-    var actifs = 0;
-    var termines = 0;
-    var echecs = 0;
+  /// détails à lire par ceux de [file] et [compteurs].
+  void _appliquerFile(
+    List<Telechargement> file,
+    Map<StatutTelechargement, int> compteurs,
+  ) {
     final index = <int, int>{};
     final elements = <ElementTelechargement>[];
     for (final telechargement in file) {
-      switch (telechargement.statut) {
-        case StatutTelechargement.enAttente:
-        case StatutTelechargement.enCours:
-          actifs++;
-        case StatutTelechargement.termine:
-          termines++;
-        case StatutTelechargement.echec:
-          echecs++;
-      }
       index[telechargement.idChapitre] = elements.length;
       elements.add(_element(telechargement));
     }
     _elements = elements;
     _indexParChapitre = index;
-    _nombreActifs = actifs;
-    _nombreTermines = termines;
-    _nombreEchecs = echecs;
+    int compte(StatutTelechargement statut) => compteurs[statut] ?? 0;
+    _nombreActifs =
+        compte(StatutTelechargement.enAttente) +
+        compte(StatutTelechargement.enCours);
+    _nombreTermines = compte(StatutTelechargement.termine);
+    _nombreEchecs = compte(StatutTelechargement.echec);
     _detailsAttendus = _ordonnerDetailsAttendus(file);
     _curseurDetails = 0;
   }
 
-  /// Ligne de [telechargement] avec le chapitre et le titre déjà connus.
+  /// Ligne de [telechargement] avec le chapitre et le nom du titre déjà
+  /// connus.
   ElementTelechargement _element(Telechargement telechargement) {
     final id = telechargement.idChapitre;
-    final chapitre = _chapitres[id];
+    final details = _details[id];
     return ElementTelechargement(
       telechargement: telechargement,
-      chapitre: chapitre,
-      titre: _titres[chapitre?.idTitre],
-      detailsCharges: chapitre != null || _idsIntrouvables.contains(id),
+      chapitre: details?.chapitre,
+      nomTitre: details?.nomTitre,
+      detailsCharges: details != null || _idsIntrouvables.contains(id),
     );
   }
 
@@ -360,7 +384,7 @@ class EtatTelechargements extends EtatNotifiant {
       while (lot.length < _tailleLotDetails &&
           _curseurDetails < _detailsAttendus.length) {
         final id = _detailsAttendus[_curseurDetails++];
-        if (!_chapitres.containsKey(id) && !_idsIntrouvables.contains(id)) {
+        if (!_details.containsKey(id) && !_idsIntrouvables.contains(id)) {
           lot.add(id);
         }
       }
@@ -433,9 +457,11 @@ class EtatTelechargements extends EtatNotifiant {
     ];
     _idsGardes = gardes;
     // Le chapitre a pu changer (gardé, retéléchargé) : le cache de la file
-    // est rafraîchi avec la version lue.
+    // est rafraîchi avec la version lue (le nom du titre ne change pas).
     for (final chapitre in prevues) {
-      if (chapitre.id != null) _chapitres[chapitre.id!] = chapitre;
+      final id = chapitre.id;
+      final connu = id == null ? null : _details[id];
+      if (connu != null) _details[id!] = connu.copierAvec(chapitre: chapitre);
     }
     _suppressionsLues = true;
     _mettreAJourCompteARebours();
@@ -482,25 +508,24 @@ class EtatTelechargements extends EtatNotifiant {
   Future<ResultatAction<bool>> nePlusGarder(int idChapitre) =>
       _executer(() => _service.retirerGarde(idChapitre));
 
-  /// Retrouve le chapitre et le titre de chaque identifiant inconnu (une
-  /// seule lecture par chapitre et par titre grâce au cache).
+  /// Retrouve le chapitre et le nom du titre de chaque identifiant inconnu,
+  /// en une seule lecture groupée (ticket #21 : auparavant deux requêtes par
+  /// ligne) ; le cache évite de relire un chapitre déjà connu.
   Future<void> _retrouverChapitres(Iterable<int> idsChapitres) async {
     final manquants = idsChapitres
         .where(
-          (id) => !_chapitres.containsKey(id) && !_idsIntrouvables.contains(id),
+          (id) => !_details.containsKey(id) && !_idsIntrouvables.contains(id),
         )
         .toSet();
+    if (manquants.isEmpty) return;
+    final lus = await _serviceBibliotheque.chargerChapitresAvecTitre(manquants);
     for (final id in manquants) {
-      final chapitre = await _serviceBibliotheque.chargerChapitre(id);
-      if (chapitre == null) {
+      final details = lus[id];
+      if (details == null) {
+        // Chapitre supprimé entre-temps (ou sans titre) : « introuvable ».
         _idsIntrouvables.add(id);
-        continue;
-      }
-      _chapitres[id] = chapitre;
-      final idTitre = chapitre.idTitre;
-      if (idTitre != null && !_titres.containsKey(idTitre)) {
-        final titre = await _serviceBibliotheque.chargerTitre(idTitre);
-        if (titre != null) _titres[idTitre] = titre;
+      } else {
+        _details[id] = details;
       }
     }
   }

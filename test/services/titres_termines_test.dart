@@ -256,6 +256,36 @@ void main() {
       }
     });
 
+    test('la suppression d’un titre terminé suit la durée de conservation '
+        'réglée par le client, pas 24 h', () async {
+      // Décision du client du 2026-12-06 : « pas 24 h mais la variable temps
+      // d'un chapitre à supprimer ».
+      await parametres.enregistrerDelaiSuppression(const Duration(hours: 6));
+      await depotListes.ajouterTitre(idTermines, titre.id!);
+      await telechargerLesPremiers(2);
+      // Marge d'une seconde : les dates sont enregistrées à la milliseconde.
+      final avant = DateTime.now().toUtc().subtract(const Duration(seconds: 1));
+
+      await service.appliquerRegles(titre.id!);
+
+      final apres = DateTime.now().toUtc().add(const Duration(seconds: 1));
+      final telecharges = (await chapitres()).where((c) => c.estTelecharge);
+      expect(telecharges, hasLength(2));
+      for (final chapitre in telecharges) {
+        final date = chapitre.dateSuppressionPrevue!;
+        expect(
+          date.isBefore(avant.add(const Duration(hours: 6))),
+          isFalse,
+          reason: 'échéance avant maintenant + 6 h',
+        );
+        expect(
+          date.isAfter(apres.add(const Duration(hours: 6))),
+          isFalse,
+          reason: 'échéance après maintenant + 6 h',
+        );
+      }
+    });
+
     test('un chapitre gardé par le client n’est pas supprimé', () async {
       await depotListes.ajouterTitre(idTermines, titre.id!);
       final premiers = await telechargerLesPremiers(2);

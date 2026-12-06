@@ -3,6 +3,7 @@
 // aucune base, aucun réseau.
 import 'package:bibliotheque_perso/etat/etat_telechargements.dart';
 import 'package:bibliotheque_perso/modeles/chapitre.dart';
+import 'package:bibliotheque_perso/modeles/chapitre_avec_titre.dart';
 import 'package:bibliotheque_perso/modeles/telechargement.dart';
 import 'package:bibliotheque_perso/modeles/titre.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,16 +16,47 @@ import 'outils_tests_etat.dart';
 class _BibliothequeIndexee extends FauxServiceBibliotheque {
   final Map<int, Chapitre> chapitresParId = <int, Chapitre>{};
   final Map<int, Titre> titresParId = <int, Titre>{};
+
+  /// Chapitres demandés (tous lots confondus).
   int lecturesChapitres = 0;
+
+  /// Lectures groupées (une par lot).
+  int lecturesGroupees = 0;
+
+  /// Lectures une par une (ne doivent plus servir à la file, ticket #21).
+  int lecturesUnitaires = 0;
 
   @override
   Future<Chapitre?> chargerChapitre(int idChapitre) async {
-    lecturesChapitres++;
+    lecturesUnitaires++;
     return chapitresParId[idChapitre];
   }
 
   @override
-  Future<Titre?> chargerTitre(int idTitre) async => titresParId[idTitre];
+  Future<Titre?> chargerTitre(int idTitre) async {
+    lecturesUnitaires++;
+    return titresParId[idTitre];
+  }
+
+  @override
+  Future<Map<int, ChapitreAvecTitre>> chargerChapitresAvecTitre(
+    Iterable<int> idsChapitres,
+  ) async {
+    lecturesGroupees++;
+    final resultat = <int, ChapitreAvecTitre>{};
+    for (final id in idsChapitres.toSet()) {
+      lecturesChapitres++;
+      final chapitre = chapitresParId[id];
+      final titre = titresParId[chapitre?.idTitre];
+      if (chapitre != null && titre != null) {
+        resultat[id] = ChapitreAvecTitre(
+          chapitre: chapitre,
+          nomTitre: titre.nom,
+        );
+      }
+    }
+    return resultat;
+  }
 }
 
 /// File de téléchargement dont on choisit si un traitement est en cours.
@@ -103,7 +135,7 @@ void main() {
     etat.addListener(() {
       if (etat.estCharge && lecturesAuPremierAffichage == null) {
         lecturesAuPremierAffichage = bibliotheque.lecturesChapitres;
-        enCoursAuPremierAffichage = etat.elements.last;
+        enCoursAuPremierAffichage = etat.elements.first;
       }
     });
 
@@ -113,10 +145,12 @@ void main() {
     // le premier affichage.
     expect(lecturesAuPremierAffichage, lessThanOrEqualTo(100));
     expect(etat.elements, hasLength(5001));
-    // Le chapitre en cours est lu en premier : sa ligne est complète dès
-    // le premier affichage.
+    // Le chapitre en cours, ajouté en dernier, s'affiche en tête (avant
+    // les 5 000 terminés) et il est lu en premier : sa ligne est complète
+    // dès le premier affichage.
+    expect(enCoursAuPremierAffichage!.idChapitre, 5001);
     expect(enCoursAuPremierAffichage!.detailsCharges, isTrue);
-    expect(enCoursAuPremierAffichage!.titre!.nom, 'Titre 501');
+    expect(enCoursAuPremierAffichage!.nomTitre, 'Titre 501');
     // Compteurs calculés une fois par relecture.
     expect(etat.nombreActifs, 1);
     expect(etat.nombreTermines, 5000);
@@ -130,10 +164,13 @@ void main() {
     await _attendreDetails(etat);
 
     expect(etat.elements.every((element) => element.detailsCharges), isTrue);
-    expect(etat.elements.first.titre!.nom, 'Titre 1');
-    expect(etat.elements[4999].chapitre!.id, 5000);
-    // Chaque chapitre n'est lu qu'une fois.
+    expect(etat.elements[1].nomTitre, 'Titre 1');
+    expect(etat.elements.last.chapitre!.id, 5000);
+    // Chaque chapitre n'est lu qu'une fois, par lots de 100 (une requête
+    // par lot), jamais un par un.
     expect(bibliotheque.lecturesChapitres, 5001);
+    expect(bibliotheque.lecturesGroupees, 51);
+    expect(bibliotheque.lecturesUnitaires, 0);
   });
 
   test('pendant un téléchargement, une rafale de changements ne relit la '

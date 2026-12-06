@@ -126,7 +126,7 @@ void main() {
     await etat.charger();
 
     expect(etat.elements.map((e) => e.idChapitre), <int>[20, 10, 11]);
-    expect(etat.elements[0].titre!.nom, 'Titre B');
+    expect(etat.elements[0].nomTitre, 'Titre B');
     expect(etat.elements[0].chapitre!.nom, 'Vingt');
     expect(etat.elements[0].telechargement.progression, 0.25);
     expect(etat.elements[2].telechargement.messageErreur, 'HTTP 404');
@@ -168,7 +168,7 @@ void main() {
     await etat.charger();
 
     expect(etat.elements.single.chapitre, isNull);
-    expect(etat.elements.single.titre, isNull);
+    expect(etat.elements.single.nomTitre, isNull);
   });
 
   test('réessayer, supprimer, vider les terminés', () async {

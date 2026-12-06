@@ -699,6 +699,7 @@ class EtatBibliotheque extends EtatNotifiant {
     idTitre,
     serviceTelechargement: _serviceTelechargement,
     serviceCategories: _serviceCategories,
+    serviceParametres: _serviceParametres,
   );
 
   @override

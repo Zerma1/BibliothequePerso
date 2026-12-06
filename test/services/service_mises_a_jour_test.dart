@@ -367,8 +367,8 @@ void main() {
           ),
         ]);
 
-    test("un titre seulement planifié est vérifié mais n'apparaît pas dans "
-        'le bilan', () async {
+    test("un titre seulement planifié n'est jamais interrogé (décision du "
+        'client du 2026-12-06)', () async {
       final source = await creerSource('a.test');
       final planifie = await creerTitre(source, 'planifié', suivi: false);
       await ajouterChapitreFr(planifie);
@@ -385,13 +385,47 @@ void main() {
 
       final rapport = await service.verifierTitresSuivis();
 
-      expect(
-        bibliotheque.ordreAppels,
-        unorderedEquals(<String>['planifié', 'suivi']),
-      );
-      expect(rapport.resultats, hasLength(2));
+      expect(bibliotheque.ordreAppels, <String>['suivi']);
+      expect(rapport.resultats, hasLength(1));
       expect(rapport.nombreNouveauxChapitres, 1);
       expect(rapport.titresAvecNouveautes.single.titre.nom, 'suivi');
+    });
+
+    test("un titre planifié « En attente » n'est pas interrogé par la "
+        'surveillance « En attente », ni ne crée d’échéance', () async {
+      final parametres = ServiceParametres(DepotParametres(base));
+      final maintenant = DateTime.utc(2026, 11, 16, 12, 10);
+      final avecReglages = ServiceMisesAJour(
+        depotTitres: depotTitres,
+        depotListes: depotListes,
+        depotSources: depotSources,
+        serviceBibliotheque: bibliotheque,
+        serviceParametres: parametres,
+        maintenant: () => maintenant,
+      );
+      final source = await creerSource('a.test');
+      final planifie = await creerTitre(source, 'planifié', suivi: false);
+      final idPlanifie = (await depotListes.chargerListeParNom(
+        nomListePlanifie,
+      ))!.id!;
+      await depotListes.ajouterTitre(idPlanifie, planifie.id!);
+      // Classement « En attente » (aucun chapitre dans les langues du
+      // client) : le titre planifié y entre, mais n'est pas suivi.
+      await bibliotheque.classerTousEnAttente();
+      final noms = (await depotListes.chargerListesDuTitre(planifie.id!))
+          .map((liste) => liste.nom);
+      expect(noms, contains(nomListeEnAttente));
+
+      final rapport = await avecReglages.verifierTitresEnAttente();
+
+      expect(rapport.resultats, isEmpty);
+      expect(bibliotheque.ordreAppels, isEmpty);
+      // Seule l'échéance normale (00:00 UTC) est prévue, pas l'heure pleine
+      // suivante de la surveillance « En attente ».
+      expect(
+        await avecReglages.chargerProchaineEcheance(maintenant),
+        DateTime.utc(2026, 11, 17),
+      );
     });
 
     test('la vérification « En attente » ne vérifie que les titres sans '
@@ -520,7 +554,7 @@ void main() {
       await depotListes.ajouterTitre(liste!.id!, titre.id!);
     }
 
-    test('un titre seulement terminé est vérifié en silence et ne passe pas '
+    test("un titre seulement terminé n'est pas interrogé et ne passe pas "
         'dans « En attente »', () async {
       final source = await creerSource('a.test');
       final termine = await creerTitre(source, 'terminé', suivi: false);
@@ -529,9 +563,10 @@ void main() {
 
       final rapport = await service.verifierTitresSuivis();
 
-      expect(bibliotheque.ordreAppels, <String>['terminé']);
-      expect(rapport.resultats.single.estAnnonce, isFalse);
-      expect(rapport.nombreNouveauxChapitres, 0);
+      // Décision du client du 2026-12-06 : ni favori ni suivi, aucune
+      // requête vers son site.
+      expect(bibliotheque.ordreAppels, isEmpty);
+      expect(rapport.resultats, isEmpty);
       // Aucun chapitre dans les langues du client, mais rien à attendre.
       final noms = (await depotListes.chargerListesDuTitre(termine.id!))
           .map((liste) => liste.nom);
@@ -547,7 +582,19 @@ void main() {
 
       final rapport = await service.verifierTitresSuivis();
 
+      expect(bibliotheque.ordreAppels, <String>['suivi fini']);
       expect(rapport.titresAvecNouveautes.single.titre.nom, 'suivi fini');
+    });
+
+    test('un favori terminé reste vérifié', () async {
+      final source = await creerSource('a.test');
+      final titre = await creerTitre(source, 'favori fini', suivi: false);
+      await ranger(titre, nomListeFavoris);
+      await ranger(titre, nomListeTermines);
+
+      await service.verifierTitresSuivis();
+
+      expect(bibliotheque.ordreAppels, <String>['favori fini']);
     });
 
     test("sans archive complète, un titre sans liste ou d'une liste du "

@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:bibliotheque_perso/ecrans/ecran_telechargements.dart';
 import 'package:bibliotheque_perso/etat/etat_telechargements.dart';
 import 'package:bibliotheque_perso/modeles/chapitre.dart';
+import 'package:bibliotheque_perso/modeles/chapitre_avec_titre.dart';
 import 'package:bibliotheque_perso/modeles/telechargement.dart';
 import 'package:bibliotheque_perso/modeles/titre.dart';
 import 'package:bibliotheque_perso/widgets/textes.dart';
@@ -29,15 +30,24 @@ class _BibliothequeLente extends FauxServiceBibliotheque {
   /// serait pas vue par `tester.pump`.
   Completer<void> retenueDetails = Completer<void>();
 
+  /// Lecture groupée (ticket #21) : un lot qui dépasse [lecturesLibres]
+  /// chapitres attend [retenueDetails].
   @override
-  Future<Chapitre?> chargerChapitre(int idChapitre) async {
-    lecturesChapitres++;
+  Future<Map<int, ChapitreAvecTitre>> chargerChapitresAvecTitre(
+    Iterable<int> idsChapitres,
+  ) async {
+    final ids = idsChapitres.toSet();
+    lecturesChapitres += ids.length;
     if (lecturesChapitres > lecturesLibres) await retenueDetails.future;
-    return chapitresParId[idChapitre];
+    return <int, ChapitreAvecTitre>{
+      for (final id in ids)
+        if (chapitresParId[id] case final chapitre?)
+          id: ChapitreAvecTitre(
+            chapitre: chapitre,
+            nomTitre: titresParId[chapitre.idTitre]!.nom,
+          ),
+    };
   }
-
-  @override
-  Future<Titre?> chargerTitre(int idTitre) async => titresParId[idTitre];
 }
 
 void main() {
@@ -108,6 +118,38 @@ void main() {
     expect(lignes, lessThan(40));
     // ignore: avoid_print
     print('File de $_nombreLignes chapitres : $lignes lignes construites');
+  });
+
+  testWidgets('un téléchargement en attente, ajouté après 3 000 terminés, '
+      's\'affiche en tête', (tester) async {
+    bibliotheque.titresParId[9999] = Titre(
+      id: 9999,
+      urlTitre: 'https://exemple.test/t9999',
+      nom: 'Titre en attente',
+    );
+    bibliotheque.chapitresParId[9999] = const Chapitre(
+      id: 9999,
+      idTitre: 9999,
+      urlChapitre: 'https://exemple.test/c9999',
+      nom: 'Nouveau',
+      numero: 1,
+    );
+    service.file.add(
+      const Telechargement(
+        id: 9999,
+        idChapitre: 9999,
+        statut: StatutTelechargement.enAttente,
+      ),
+    );
+    final etat = await afficher(tester);
+    addTearDown(etat.dispose);
+
+    final enAttente = find.text('Titre en attente');
+    expect(enAttente, findsOneWidget);
+    expect(
+      tester.getTopLeft(enAttente).dy,
+      lessThan(tester.getTopLeft(find.text('Titre 1')).dy),
+    );
   });
 
   testWidgets('les noms pas encore lus s\'affichent « Chargement… », puis '

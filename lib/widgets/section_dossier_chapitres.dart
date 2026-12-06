@@ -10,6 +10,7 @@ import '../etat/etat_dossier_chapitres.dart';
 import 'constantes_interface.dart';
 import 'messages.dart';
 import 'section_pliable.dart';
+import 'selecteur_dossier.dart';
 import 'textes.dart';
 import 'vues_etat.dart';
 
@@ -100,6 +101,8 @@ class SectionDossierChapitres extends StatelessWidget {
             color: theme.colorScheme.outline,
           ),
         ),
+        if (etat.estStockageLimite)
+          _EmplacementsAndroid(etat: etat, desactive: occupe),
         if (prochain != null) ...<Widget>[
           const SizedBox(height: espacementPetit),
           Text(
@@ -190,6 +193,84 @@ class SectionDossierChapitres extends StatelessWidget {
   }
 }
 
+/// Emplacements où l'application peut écrire sous Android (ticket #22),
+/// précédés de l'avertissement du service : un appui ouvre le changement de
+/// dossier prérempli avec cet emplacement (même confirmation et même
+/// déplacement des archives qu'un chemin saisi).
+class _EmplacementsAndroid extends StatelessWidget {
+  const _EmplacementsAndroid({required this.etat, required this.desactive});
+
+  final EtatDossierChapitres etat;
+
+  /// `true` pendant un changement de dossier.
+  final bool desactive;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final emplacements = etat.emplacementsPossibles;
+    // Un seul changement par session : après un changement, la liste reste
+    // visible (elle explique où sont les chapitres) mais n'est plus active.
+    final actif = !desactive && !etat.redemarrageNecessaire;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        const SizedBox(height: espacementMoyen),
+        Text(Textes.emplacementsPossibles, style: theme.textTheme.titleSmall),
+        const SizedBox(height: espacementPetit),
+        // Avertissement en couleur d'erreur : désinstaller l'application
+        // efface ces dossiers, avec les chapitres.
+        Text(
+          avertissementEmplacementsAndroid,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.error,
+          ),
+        ),
+        for (final emplacement in emplacements)
+          _ligne(context, theme, emplacement, actif: actif),
+      ],
+    );
+  }
+
+  Widget _ligne(
+    BuildContext context,
+    ThemeData theme,
+    EmplacementDossierChapitres emplacement, {
+    required bool actif,
+  }) {
+    final estChoisi = etat.estEmplacementChoisi(emplacement);
+    return ListTile(
+      key: ValueKey<String>('emplacement-${emplacement.chemin}'),
+      contentPadding: EdgeInsets.zero,
+      leading: Icon(
+        estChoisi ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+        color: estChoisi ? theme.colorScheme.primary : null,
+      ),
+      // Libellé du service, déjà en français ; celui de l'emplacement par
+      // défaut porte la mention « (par défaut) ».
+      title: Text(emplacement.libelle),
+      // Chemin complet : le client sait où chercher ses fichiers.
+      subtitle: Text(emplacement.chemin),
+      selected: estChoisi,
+      // L'emplacement déjà choisi n'est pas proposé à nouveau (le service
+      // répondrait « C'est déjà le dossier des chapitres »).
+      onTap: !actif || estChoisi
+          ? null
+          : () => ouvrirChangementDossier(
+              context,
+              etat,
+              cheminPropose: emplacement.chemin,
+            ),
+      trailing: estChoisi
+          ? const Tooltip(
+              message: Textes.emplacementActuel,
+              child: Icon(Icons.check),
+            )
+          : null,
+    );
+  }
+}
+
 /// Ouvre le dialogue de changement de dossier. Avec [cheminImpose]
 /// (déplacement inachevé à terminer), le chemin n'est pas modifiable et le
 /// déplacement commence aussitôt. Avec [cheminPropose] (dossier choisi à
@@ -204,6 +285,10 @@ Future<void> ouvrirChangementDossier(
   String? cheminImpose,
   String? cheminPropose,
 }) async {
+  // Lu avant d'ouvrir la boîte : elle est construite au-dessus de la route
+  // courante, hors de portée des fournisseurs de l'écran.
+  final selecteur =
+      context.read<SelecteurDossier?>() ?? SelecteurDossier.systeme;
   final resultat = await showDialog<ResultatChangementDossier>(
     context: context,
     // Un appui à côté ne ferme pas la boîte : pendant le déplacement, le
@@ -213,6 +298,7 @@ Future<void> ouvrirChangementDossier(
       etat: etat,
       cheminImpose: cheminImpose,
       cheminPropose: cheminPropose,
+      selecteur: selecteur,
     ),
   );
   if (resultat == null && etat.peutReprendreFile) {
@@ -237,10 +323,14 @@ class DialogueChangementDossier extends StatefulWidget {
     required this.etat,
     this.cheminImpose,
     this.cheminPropose,
+    this.selecteur = SelecteurDossier.systeme,
   });
 
   /// État du dossier des chapitres.
   final EtatDossierChapitres etat;
+
+  /// Explorateur ouvert par « Parcourir… » (un faux dans les tests).
+  final SelecteurDossier selecteur;
 
   /// Chemin imposé (déplacement inachevé à terminer), ou `null`.
   final String? cheminImpose;
@@ -266,7 +356,38 @@ class _EtatDialogueChangementDossier extends State<DialogueChangementDossier> {
   /// `true` pendant la lecture de l'avertissement avant changement.
   bool _verificationEnCours = false;
 
+  /// `true` pendant que l'explorateur de « Parcourir… » est ouvert.
+  bool _choixEnCours = false;
+
   bool get _estImpose => widget.cheminImpose != null;
+
+  /// Ouvre l'explorateur de dossiers du système ; le dossier choisi remplit
+  /// le champ (le client valide ensuite avec « Changer », après avoir
+  /// éventuellement décoché le déplacement). Une erreur de l'explorateur
+  /// s'affiche dans la boîte.
+  Future<void> _parcourir() async {
+    setState(() {
+      _choixEnCours = true;
+      _erreur = null;
+    });
+    String? chemin;
+    try {
+      final saisi = _chemin.text.trim();
+      chemin = await widget.selecteur.choisir(
+        dossierInitial: saisi.isNotEmpty ? saisi : widget.etat.dossierActuel,
+      );
+    } catch (_) {
+      // Explorateur indisponible (bureau Linux sans portail…) : la saisie
+      // du chemin reste possible.
+      if (mounted) {
+        setState(() => _erreur = Textes.choixDossierImpossible);
+      }
+    } finally {
+      if (mounted) setState(() => _choixEnCours = false);
+    }
+    if (!mounted || chemin == null || chemin.trim().isEmpty) return;
+    _chemin.text = chemin;
+  }
 
   @override
   void initState() {
@@ -398,6 +519,49 @@ class _EtatDialogueChangementDossier extends State<DialogueChangementDossier> {
     ),
   );
 
+  /// Champ du chemin et bouton « Parcourir… » : le bouton remplit le champ,
+  /// que le client peut encore corriger avant de valider.
+  Widget _champEtParcourir(BuildContext context, bool peutChanger) {
+    final champ = TextField(
+      controller: _chemin,
+      readOnly: _estImpose,
+      autofocus: !_estImpose,
+      decoration: const InputDecoration(
+        labelText: Textes.champNouveauDossier,
+        hintText: Textes.aideNouveauDossier,
+        border: OutlineInputBorder(),
+      ),
+      onSubmitted: peutChanger ? (texte) => _changer(texte) : null,
+    );
+    if (_estImpose) return champ;
+    final bouton = OutlinedButton.icon(
+      onPressed: _verificationEnCours || _choixEnCours ? null : _parcourir,
+      icon: const Icon(Icons.folder_open_outlined),
+      label: const Text(Textes.parcourir),
+    );
+    // Sur un téléphone (même seuil que la navigation), le bouton passe sous
+    // le champ pour lui laisser toute la largeur ; ailleurs, à côté.
+    // MediaQuery et non LayoutBuilder : AlertDialog mesure son contenu
+    // (largeur intrinsèque), ce que LayoutBuilder ne permet pas.
+    if (MediaQuery.sizeOf(context).width < largeurMinNavigationLaterale) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          champ,
+          const SizedBox(height: espacementPetit),
+          Align(alignment: Alignment.centerRight, child: bouton),
+        ],
+      );
+    }
+    return Row(
+      children: <Widget>[
+        Expanded(child: champ),
+        const SizedBox(width: espacementPetit),
+        bouton,
+      ],
+    );
+  }
+
   Widget _saisie(BuildContext context) {
     final theme = Theme.of(context);
     final etat = widget.etat;
@@ -413,17 +577,7 @@ class _EtatDialogueChangementDossier extends State<DialogueChangementDossier> {
           const Text(Textes.explicationChangementDossier),
           const SizedBox(height: espacementMoyen),
         ],
-        TextField(
-          controller: _chemin,
-          readOnly: _estImpose,
-          autofocus: !_estImpose,
-          decoration: const InputDecoration(
-            labelText: Textes.champNouveauDossier,
-            hintText: Textes.aideNouveauDossier,
-            border: OutlineInputBorder(),
-          ),
-          onSubmitted: peutChanger ? (texte) => _changer(texte) : null,
-        ),
+        _champEtParcourir(context, peutChanger),
         if (!_estImpose) ...<Widget>[
           const SizedBox(height: espacementPetit),
           CheckboxListTile(
