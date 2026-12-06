@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -67,10 +68,44 @@ class _EtatImageCouverture extends State<ImageCouverture> {
   /// changement de titre ou de couverture est ignorée.
   int _demande = 0;
 
+  /// `true` une fois la première demande décidée (faite ou différée).
+  bool _premiereDemandeDecidee = false;
+
+  // Dans didChangeDependencies et non initState : la vitesse du défilement
+  // se lit à travers des widgets hérités (vue, zone de défilement).
   @override
-  void initState() {
-    super.initState();
-    _demanderOctets();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_premiereDemandeDecidee) return;
+    _premiereDemandeDecidee = true;
+    // Pendant un défilement rapide de la grille (lancer du doigt), les
+    // cartes ne font que passer : leur couverture n'est demandée qu'une fois
+    // le défilement ralenti, si la carte est encore là (même principe que
+    // `ScrollAwareImageProvider` de Flutter). Sinon, avec des centaines de
+    // titres (ticket #21), des centaines de demandes partaient en file et
+    // retardaient les couvertures réellement visibles.
+    if (Scrollable.recommendDeferredLoadingForContext(context)) {
+      _attendreFinDefilementRapide();
+    } else {
+      _demanderOctets();
+    }
+  }
+
+  /// Recontrôle la vitesse du défilement à l'image suivante ; demande la
+  /// couverture dès qu'il a ralenti (espace réservé en attendant).
+  void _attendreFinDefilementRapide() {
+    SchedulerBinding.instance.scheduleFrameCallback((_) {
+      scheduleMicrotask(() {
+        // Carte sortie de l'écran, ou image déjà demandée (changement de
+        // titre entre-temps) : plus rien à faire.
+        if (!mounted || _demande != 0) return;
+        if (Scrollable.recommendDeferredLoadingForContext(context)) {
+          _attendreFinDefilementRapide();
+        } else {
+          setState(_demanderOctets);
+        }
+      });
+    });
   }
 
   @override

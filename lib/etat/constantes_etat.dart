@@ -20,6 +20,17 @@ const Duration intervalleControleEcheance = Duration(minutes: 15);
 /// prévues (affiché à la minute près).
 const Duration intervalleCompteARebours = Duration(minutes: 1);
 
+/// Pendant un téléchargement, le service prévient à chaque page : la file
+/// (onglet Téléchargements, fiche d'un titre) n'est alors relue qu'une fois
+/// par intervalle (ticket #21 : avec des milliers de chapitres sur
+/// l'appareil, chaque relecture lit toute la file en base).
+const Duration intervalleRelectureFile = Duration(seconds: 1);
+
+/// Onglet Téléchargements : nombre de chapitres dont le nom et le titre sont
+/// lus en base avant chaque notification. La file s'affiche tout de suite ;
+/// les noms des lignes suivantes arrivent par lots (ticket #21).
+const int tailleLotDetailsFile = 100;
+
 /// Paramètres, section « Journal » : nombre de jours du bouton « Exporter
 /// les 7 derniers jours » (le bouton « du jour » en copie 1).
 const int joursExportJournalSemaine = 7;

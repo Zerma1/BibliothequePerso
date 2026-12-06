@@ -23,6 +23,7 @@ import '../services/service_telechargement.dart';
 import 'constantes_etat.dart';
 import 'description_erreur.dart';
 import 'etat_lecteur.dart';
+import 'limiteur_relectures.dart';
 import 'outils_chapitres.dart';
 
 // L'interface affiche les sites du titre sans importer les services.
@@ -77,14 +78,25 @@ class EtatTitre extends EtatNotifiant {
     ServiceTelechargement? serviceTelechargement,
     this._serviceCategories,
     DateTime Function()? maintenant,
+    Duration intervalleRelecture = intervalleRelectureFile,
   }) : _serviceTelechargement = serviceTelechargement,
        _maintenant = maintenant ?? (() => DateTime.now().toUtc()) {
     // La file change à chaque page téléchargée : la fiche suit la
-    // progression de ses chapitres sans que le client ne recharge.
+    // progression de ses chapitres sans que le client ne recharge. Pendant
+    // un téléchargement, au plus une relecture par intervalle : chaque
+    // relecture lit toute la file, qui compte des milliers de lignes sur
+    // une grosse bibliothèque (ticket #21).
+    _limiteur = LimiteurRelectures(
+      relire: () => unawaited(_relireTelechargements()),
+      estActif: () => serviceTelechargement?.estEnCours ?? false,
+      intervalle: intervalleRelecture,
+    );
     _abonnement = serviceTelechargement?.changements.listen(
-      (_) => unawaited(_relireTelechargements()),
+      (_) => _limiteur.demander(),
     );
   }
+
+  late final LimiteurRelectures _limiteur;
 
   final ServiceBibliotheque _service;
   final ServiceTelechargement? _serviceTelechargement;
@@ -1394,6 +1406,7 @@ class EtatTitre extends EtatNotifiant {
     }
     _minuterieCompteARebours?.cancel();
     _minuterieCompteARebours = null;
+    _limiteur.annuler();
     unawaited(_abonnement?.cancel());
     super.dispose();
   }

@@ -12,6 +12,7 @@ import '../services/service_bibliotheque.dart';
 import '../services/service_telechargement.dart';
 import 'constantes_etat.dart';
 import 'description_erreur.dart';
+import 'limiteur_relectures.dart';
 
 /// Une ligne de la file, avec le chapitre et le titre à afficher.
 class ElementTelechargement {
@@ -20,13 +21,20 @@ class ElementTelechargement {
     required this.telechargement,
     this.chapitre,
     this.titre,
+    this.detailsCharges = true,
   });
 
   /// Ligne de la file (statut, progression, erreur).
   final Telechargement telechargement;
 
-  /// Chapitre concerné, `null` s'il n'a pas pu être retrouvé.
+  /// Chapitre concerné, `null` s'il n'a pas pu être retrouvé (ou pas encore
+  /// lu : voir [detailsCharges]).
   final Chapitre? chapitre;
+
+  /// `false` tant que le chapitre et le titre n'ont pas encore été lus en
+  /// base : avec des milliers de lignes, ils arrivent par lots après
+  /// l'affichage de la file (ticket #21).
+  final bool detailsCharges;
 
   /// Titre du chapitre, `null` s'il n'a pas pu être retrouvé.
   final Titre? titre;
@@ -73,13 +81,25 @@ class EtatTelechargements extends EtatNotifiant {
   /// [controlerSuppressionsEchues] au retour au premier plan.
   ///
   /// [maintenant] permet aux tests de fixer l'heure du compte à rebours.
+  ///
+  /// Pendant un téléchargement, la file n'est relue qu'une fois par
+  /// [intervalleRelecture] (ticket #21) ; [tailleLotDetails] chapitres sont
+  /// retrouvés en base entre deux notifications.
   EtatTelechargements(
     this._service,
     this._serviceBibliotheque, {
     bool controlerEcheances = true,
     DateTime Function()? maintenant,
-  }) : _maintenant = maintenant ?? (() => DateTime.now().toUtc()) {
-    _abonnement = _service.changements.listen((_) => _demanderRechargement());
+    Duration intervalleRelecture = intervalleRelectureFile,
+    int tailleLotDetails = tailleLotDetailsFile,
+  }) : _maintenant = maintenant ?? (() => DateTime.now().toUtc()),
+       _tailleLotDetails = tailleLotDetails < 1 ? 1 : tailleLotDetails {
+    _limiteur = LimiteurRelectures(
+      relire: () => unawaited(_demanderRechargement()),
+      estActif: () => _service.estEnCours,
+      intervalle: intervalleRelecture,
+    );
+    _abonnement = _service.changements.listen((_) => _limiteur.demander());
     if (controlerEcheances) {
       // Le service ne fait ces suppressions qu'au démarrage, à l'application
       // des règles et en fin de file : une application laissée ouverte
@@ -130,8 +150,27 @@ class EtatTelechargements extends EtatNotifiant {
 
   final ServiceBibliotheque _serviceBibliotheque;
   late final StreamSubscription<void> _abonnement;
+  late final LimiteurRelectures _limiteur;
+  final int _tailleLotDetails;
 
   List<ElementTelechargement> _elements = const <ElementTelechargement>[];
+
+  /// Position de chaque chapitre dans [_elements] : une ligne dont les
+  /// détails arrivent est remplacée sur place, sans reconstruire la liste.
+  Map<int, int> _indexParChapitre = const <int, int>{};
+
+  /// Chapitres dont le nom et le titre restent à lire, les plus utiles
+  /// d'abord (en cours, en attente, en échec, puis terminés).
+  List<int> _detailsAttendus = const <int>[];
+
+  /// Lecture des détails en arrière-plan, ou `null`.
+  Future<void>? _lectureDetails;
+
+  /// Compteurs calculés à chaque relecture : le badge de l'onglet est relu à
+  /// chaque notification, sans parcourir des milliers de lignes.
+  int _nombreActifs = 0;
+  int _nombreTermines = 0;
+  int _nombreEchecs = 0;
   bool _estEnChargement = false;
   bool _estCharge = false;
   DescriptionErreur? _erreur;
@@ -169,30 +208,18 @@ class EtatTelechargements extends EtatNotifiant {
       _suppressions.isEmpty;
 
   /// Nombre de téléchargements en attente ou en cours (badge de l'onglet).
-  int get nombreActifs => _elements
-      .where(
-        (element) =>
-            element.statut == StatutTelechargement.enAttente ||
-            element.statut == StatutTelechargement.enCours,
-      )
-      .length;
+  int get nombreActifs => _nombreActifs;
 
   /// Nombre de téléchargements terminés (bouton « Vider les terminés »).
-  int get nombreTermines => _elements
-      .where((element) => element.statut == StatutTelechargement.termine)
-      .length;
+  int get nombreTermines => _nombreTermines;
 
   /// Nombre de téléchargements en échec.
-  int get nombreEchecs => _elements
-      .where((element) => element.statut == StatutTelechargement.echec)
-      .length;
+  int get nombreEchecs => _nombreEchecs;
 
   /// Ligne de file d'un chapitre, ou `null` s'il n'y est pas.
   Telechargement? telechargementDuChapitre(int idChapitre) {
-    for (final element in _elements) {
-      if (element.idChapitre == idChapitre) return element.telechargement;
-    }
-    return null;
+    final index = _indexParChapitre[idChapitre];
+    return index == null ? null : _elements[index].telechargement;
   }
 
   /// Lit la file (demandé par le client : indicateur et erreur visibles).
@@ -226,7 +253,13 @@ class EtatTelechargements extends EtatNotifiant {
       if (estLibere) return;
       try {
         final file = await _service.chargerFile();
-        await _retrouverChapitres(file.map((t) => t.idChapitre));
+        // Seul un premier lot de chapitres est lu avant l'affichage : avec
+        // des milliers de lignes (ticket #21), tout lire d'abord bloquait
+        // l'onglet et la base pendant de longues secondes. Les autres
+        // arrivent ensuite par lots ([_lireDetailsParLots]).
+        await _retrouverChapitres(
+          _ordonnerDetailsAttendus(file).take(_tailleLotDetails),
+        );
         // Pendant un téléchargement, le service prévient à chaque page : les
         // suppressions prévues ne sont relues que hors traitement ou quand
         // la file a changé de composition (moins de lectures en base).
@@ -238,14 +271,7 @@ class EtatTelechargements extends EtatNotifiant {
           await _relireSuppressionsEtGardes();
         }
         _compositionFile = composition;
-        _elements = <ElementTelechargement>[
-          for (final telechargement in file)
-            ElementTelechargement(
-              telechargement: telechargement,
-              chapitre: _chapitres[telechargement.idChapitre],
-              titre: _titres[_chapitres[telechargement.idChapitre]?.idTitre],
-            ),
-        ];
+        _appliquerFile(file);
         _estCharge = true;
         _erreur = null;
       } catch (erreur, pile) {
@@ -253,6 +279,115 @@ class EtatTelechargements extends EtatNotifiant {
       }
       notifier();
     } while (_rechargementRedemande);
+    _lancerLectureDetails();
+  }
+
+  /// Chapitres de [file] dont le nom et le titre restent à lire : ceux en
+  /// cours d'abord (le client suit leur progression), puis dans l'ordre de
+  /// la file.
+  List<int> _ordonnerDetailsAttendus(List<Telechargement> file) {
+    bool attendu(int id) =>
+        !_chapitres.containsKey(id) && !_idsIntrouvables.contains(id);
+    return <int>[
+      for (final t in file)
+        if (t.statut == StatutTelechargement.enCours && attendu(t.idChapitre))
+          t.idChapitre,
+      for (final t in file)
+        if (t.statut != StatutTelechargement.enCours && attendu(t.idChapitre))
+          t.idChapitre,
+    ];
+  }
+
+  /// Remplace les lignes, leurs positions, les compteurs et la liste des
+  /// détails à lire par ceux de [file].
+  void _appliquerFile(List<Telechargement> file) {
+    var actifs = 0;
+    var termines = 0;
+    var echecs = 0;
+    final index = <int, int>{};
+    final elements = <ElementTelechargement>[];
+    for (final telechargement in file) {
+      switch (telechargement.statut) {
+        case StatutTelechargement.enAttente:
+        case StatutTelechargement.enCours:
+          actifs++;
+        case StatutTelechargement.termine:
+          termines++;
+        case StatutTelechargement.echec:
+          echecs++;
+      }
+      index[telechargement.idChapitre] = elements.length;
+      elements.add(_element(telechargement));
+    }
+    _elements = elements;
+    _indexParChapitre = index;
+    _nombreActifs = actifs;
+    _nombreTermines = termines;
+    _nombreEchecs = echecs;
+    _detailsAttendus = _ordonnerDetailsAttendus(file);
+    _curseurDetails = 0;
+  }
+
+  /// Ligne de [telechargement] avec le chapitre et le titre déjà connus.
+  ElementTelechargement _element(Telechargement telechargement) {
+    final id = telechargement.idChapitre;
+    final chapitre = _chapitres[id];
+    return ElementTelechargement(
+      telechargement: telechargement,
+      chapitre: chapitre,
+      titre: _titres[chapitre?.idTitre],
+      detailsCharges: chapitre != null || _idsIntrouvables.contains(id),
+    );
+  }
+
+  /// Position de lecture dans [_detailsAttendus].
+  int _curseurDetails = 0;
+
+  /// Lance la lecture des détails restants, si elle n'est pas déjà en cours.
+  void _lancerLectureDetails() {
+    if (_lectureDetails != null || estLibere) return;
+    if (_curseurDetails >= _detailsAttendus.length) return;
+    _lectureDetails = _lireDetailsParLots().whenComplete(
+      () => _lectureDetails = null,
+    );
+  }
+
+  /// Lit les chapitres et titres manquants par lots de [_tailleLotDetails],
+  /// et met à jour les lignes concernées après chaque lot.
+  Future<void> _lireDetailsParLots() async {
+    while (!estLibere) {
+      final lot = <int>[];
+      while (lot.length < _tailleLotDetails &&
+          _curseurDetails < _detailsAttendus.length) {
+        final id = _detailsAttendus[_curseurDetails++];
+        if (!_chapitres.containsKey(id) && !_idsIntrouvables.contains(id)) {
+          lot.add(id);
+        }
+      }
+      if (lot.isEmpty) return;
+      try {
+        await _retrouverChapitres(lot);
+      } catch (erreur, pile) {
+        // Les lignes gardent « Chargement… » ; la prochaine relecture de la
+        // file reprendra la lecture.
+        Journal.actuel.avertissement(
+          CategorieJournal.telechargement,
+          'Noms des chapitres de la file illisibles',
+          erreur: erreur,
+          pile: pile,
+        );
+        return;
+      }
+      if (estLibere) return;
+      var aChange = false;
+      for (final id in lot) {
+        final index = _indexParChapitre[id];
+        if (index == null) continue;
+        _elements[index] = _element(_elements[index].telechargement);
+        aChange = true;
+      }
+      if (aChange) notifier();
+    }
   }
 
   // ------------------------------------------- Suppressions prévues (IN5)
@@ -415,6 +550,7 @@ class EtatTelechargements extends EtatNotifiant {
   void dispose() {
     _controleRegulier?.cancel();
     _controleRegulier = null;
+    _limiteur.annuler();
     _minuterieCompteARebours?.cancel();
     _minuterieCompteARebours = null;
     unawaited(_abonnement.cancel());

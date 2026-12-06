@@ -913,6 +913,13 @@ abstract final class Textes {
   /// Titre inconnu.
   static const String titreInconnu = 'Titre inconnu';
 
+  /// Ligne de la file dont le nom du titre n'est pas encore lu (longue file,
+  /// noms lus par lots).
+  static const String titreEnLecture = 'Chargement…';
+
+  /// Chapitre de la file dont le nom n'est pas encore lu.
+  static String chapitreEnLecture(int idChapitre) => 'Chapitre n°$idChapitre';
+
   // ------------------------------------------------------------- Paramètres
 
   /// Section des réglages de téléchargement.
