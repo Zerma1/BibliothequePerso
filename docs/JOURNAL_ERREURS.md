@@ -635,3 +635,28 @@ l'exécution de l'étiquette (ou lancer le workflow à la main) après tout ajou
 - **Prévention** : pour remplacer des appels par une nouvelle aide, exclure sa définition (ou
   utiliser l'outil Edit occurrence par occurrence) et relire le diff.
 - **Statut** : résolu.
+
+### E38 — PowerShell : `ParserError` sur une apostrophe dans une chaîne
+- **Date(s)** : 2026-12-08
+- **Symptôme** : commande PowerShell interrompue avant exécution par `ParserError` ; la chaîne
+  entre apostrophes simples contenait `l'index`. Le texte complet de la commande et du message
+  n'a pas été fourni.
+- **Cause racine** : en PowerShell, une apostrophe simple termine une chaîne délimitée par des
+  apostrophes simples ; l'apostrophe de `l'index` ferme donc la chaîne prématurément et rend la
+  suite de la commande syntaxiquement invalide.
+- **Solution appliquée** : doubler l'apostrophe littérale (`'l''index'`) ou employer une chaîne
+  à guillemets doubles si l'interpolation convient.
+- **Prévention** : dans une chaîne PowerShell à apostrophes simples, doubler chaque apostrophe
+  interne ; relire la commande complète pour vérifier les délimiteurs avant exécution.
+- **Statut** : résolu.
+
+### E39 — `git rm --cached` : fichier absent de la branche
+- **Date(s)** : 2026-12-08
+- **Symptôme** : `git rm --cached -- .idea/workspace.xml` dans un worktree de `main` :
+  `fatal: pathspec ... did not match any files`.
+- **Cause racine** : `.idea/workspace.xml` n'est pas suivi sur `main`, donc le chemin ne correspond
+  à aucun fichier indexé dans cette branche.
+- **Solution appliquée** : vérifier si le fichier est suivi sur la branche concernée avant de le
+  retirer de l'index.
+- **Prévention** : vérifier l'état du fichier branche par branche avant tout `git rm --cached`.
+- **Statut** : résolu.
