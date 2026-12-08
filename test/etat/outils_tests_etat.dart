@@ -1460,6 +1460,20 @@ class FauxServiceTelechargement implements ServiceTelechargement {
     nombreLancementsTraitement++;
   }
 
+  /// Valeur renvoyée par [enAttenteWifi] (ticket #15).
+  bool attenteWifi = false;
+
+  @override
+  bool get enAttenteWifi => attenteWifi;
+
+  /// Appels à [reprendreSiReseauPermis].
+  int nombreReprisesReseau = 0;
+
+  @override
+  Future<void> reprendreSiReseauPermis() async {
+    nombreReprisesReseau++;
+  }
+
   /// Protections posées par le lecteur, par chapitre (compteur).
   final Map<int, int> protections = <int, int>{};
 
@@ -1844,6 +1858,19 @@ class FauxServiceParametres implements ServiceParametres {
             ServiceParametres.tailleMaximaleChapitresMinimumMo,
             ServiceParametres.tailleMaximaleChapitresMaximumMo,
           );
+  }
+
+  /// Réglage « Télécharger seulement en Wi-Fi » enregistré (faux stockage).
+  bool telechargementWifiSeulement =
+      ServiceParametres.telechargementWifiSeulementParDefaut;
+
+  @override
+  Future<bool> chargerTelechargementWifiSeulement() async =>
+      telechargementWifiSeulement;
+
+  @override
+  Future<void> enregistrerTelechargementWifiSeulement(bool actif) async {
+    telechargementWifiSeulement = actif;
   }
 
   /// Nombre de téléchargements simultanés « enregistré ».
@@ -2829,6 +2856,8 @@ Widget envelopper(
   DateTime Function()? maintenant,
   bool estWindows = false,
   InscriptionDemarrage? surChangementModeDemarrage,
+  Future<void> Function(PlanificationMisesAJour planification)?
+  surChangementPlanification,
 }) {
   final serviceTelechargement =
       telechargement ?? FauxServiceTelechargement(bibliotheque);
@@ -2840,6 +2869,7 @@ Widget envelopper(
           misesAJour ?? FauxServiceMisesAJour(),
           planifier: verifierMisesAJourAuDemarrage,
           serviceTelechargement: serviceTelechargement,
+          surChangementPlanification: surChangementPlanification,
         )..demarrer(),
       ),
       Provider<EtatCouvertures>(create: (_) => EtatCouvertures(bibliotheque)),

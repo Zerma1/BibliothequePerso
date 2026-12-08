@@ -1,4 +1,5 @@
-# IntelliJ : tout le dossier .idea est suivi dans Git (demande du client)
+# IntelliJ : réglages locaux, ne pas versionner
+/.idea/
 out/
 
 # Claude Code : réglages locaux personnels
@@ -33,7 +34,7 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 
-# Fichiers divers ignorés par le modèle Flutter (.idea/ et *.iml restent suivis exprès)
+# Fichiers divers ignorés par le modèle Flutter
 *.class
 *.log
 *.pyc
@@ -45,7 +46,6 @@ app.*.map.json
 .history
 .svn/
 .swiftpm/
-
 # Système
 Thumbs.db
 desktop.ini

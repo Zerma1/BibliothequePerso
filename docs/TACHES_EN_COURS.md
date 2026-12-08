@@ -27,17 +27,30 @@ au fur et à mesure ; ne pas commiter ; `flutter analyze` à 0 sur son périmèt
 - [ ] Plus tard (relecture C6) : textes des emplacements Android à déplacer dans `textes.dart`.
 
 ### 0.7.0 — historique et Wi-Fi
-- [ ] #19 : historique du dernier chapitre **ouvert** (pas seulement terminé) : date
+- [ ] #19 (0.7.x ; bouton « Lus récemment » posé en 0.7.0) : historique du dernier chapitre **ouvert** (pas seulement terminé) : date
   d'ouverture enregistrée (migration), liste « Lus récemment ».
+- [ ] Permettre d'ajouter et d'utiliser des sites dont les données sont accessibles par API,
+  comme MangaDex, au-delà des sites analysés à partir de leurs pages web. Lors de l'ajout,
+  permettre à l'utilisateur de fournir les informations d'accès requises par le site pour les
+  applications ou scripts (clé API, jeton ou autre), puis les utiliser pour les requêtes.
+  Inclure ces informations avec la source lors de l'export et les restaurer à l'import ; prévoir
+  une protection adaptée et avertir que l'export contient des identifiants sensibles. Préserver
+  la compatibilité des sources prises en charge pour que l'utilisateur puisse les ajouter lui-même
+  et retrouver leur configuration via l'import.
 
 #15 : téléchargement en Wi-Fi seulement (Android)
 Choix du client : **sans nouveau paquet**.
-- [ ] Canal natif Kotlin (modèle `InstallationApk.kt`) : réseau non facturé à l'usage
+- [x] Canal natif Kotlin (modèle `InstallationApk.kt`) : réseau non facturé à l'usage
   (`NetworkCapabilities.NET_CAPABILITY_NOT_METERED`).
-- [ ] Réglage Android « Télécharger seulement en Wi-Fi » ; file en pause « En attente du
+- [x] Réglage Android « Télécharger seulement en Wi-Fi » ; file en pause « En attente du
   Wi-Fi », vérification avant chaque chapitre et à la reprise de l'application.
-- [ ] Tâche de fond : `NetworkType.unmetered` (paquet `workmanager` déjà présent) quand le
+- [x] Tâche de fond : `NetworkType.unmetered` (paquet `workmanager` déjà présent) quand le
   réglage est actif, sinon `NetworkType.connected` (`lib/main.dart`).
+
+### Version 1.y.z
+- [ ] Supprimer les sources préinscrites à l'installation sans supprimer leur prise en charge :
+  l'utilisateur doit pouvoir ajouter lui-même les sites compatibles, dont ceux nécessitant une
+  API, et retrouver leurs configurations à l'import.
 
 ### Tickets GitHub
 - [ ] Statuts du projet GitHub (In review #9 #10, Todo #14 #15 #16 #18 #19, fermer #17) :

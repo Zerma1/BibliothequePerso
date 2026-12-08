@@ -2,6 +2,7 @@
 /// journal et « À propos ».
 library;
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -413,6 +414,35 @@ class _SectionTelechargements extends StatelessWidget {
     }
   }
 
+  /// `true` sous Android : `defaultTargetPlatform` plutôt que la plateforme
+  /// du thème, figée d'un test à l'autre (E33/E34 du journal des erreurs).
+  static bool get _estAndroid =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  /// Interrupteur « Télécharger seulement en Wi-Fi » : enregistré, puis la
+  /// tâche de fond Android reprend la contrainte réseau, puis la file est
+  /// relancée ou mise en attente selon le réseau actuel.
+  Future<void> _basculerWifi(
+    BuildContext context,
+    EtatParametres etat,
+    bool actif,
+  ) async {
+    // Lu avant l'attente : le contexte peut ne plus être monté ensuite.
+    final misesAJour = context.read<EtatMisesAJour>();
+    final resultat = await etat.modifierTelechargementWifiSeulement(actif);
+    if (resultat.estReussi) {
+      await misesAJour.replanifier();
+      await etat.reprendreTelechargementsSiReseauPermis();
+    }
+    if (context.mounted) {
+      afficherResultat(
+        context,
+        resultat,
+        succes: Textes.wifiSeulementModifie(resultat.donnee ?? actif),
+      );
+    }
+  }
+
   /// Enregistre la jauge au lâcher ; seule une erreur est signalée (un
   /// message à chaque réglage serait du bruit).
   Future<void> _modifierSimultanes(
@@ -458,6 +488,23 @@ class _SectionTelechargements extends StatelessWidget {
               : (active) => _basculerArchive(context, etat, active),
         ),
         const Divider(),
+        // « Wi-Fi seulement » (ticket #15) juste sous « Archive complète » :
+        // les deux décident quand et combien on télécharge. Android
+        // seulement : seul ce système distingue les données mobiles.
+        if (_estAndroid) ...<Widget>[
+          SwitchListTile(
+            key: const ValueKey<String>('interrupteur.wifiSeulement'),
+            contentPadding: EdgeInsets.zero,
+            secondary: const Icon(Icons.wifi),
+            title: const Text(Textes.telechargerWifiSeulement),
+            subtitle: const Text(Textes.explicationWifiSeulement),
+            value: etat.telechargementWifiSeulement,
+            onChanged: etat.estEnEnregistrementWifi
+                ? null
+                : (actif) => _basculerWifi(context, etat, actif),
+          ),
+          const Divider(),
+        ],
         // Juste sous « Archive complète » : les deux réglages décident de ce
         // qui reste sur le disque (et l'archive complète rend la limite
         // inactive).
