@@ -660,3 +660,14 @@ l'exécution de l'étiquette (ou lancer le workflow à la main) après tout ajou
   retirer de l'index.
 - **Prévention** : vérifier l'état du fichier branche par branche avant tout `git rm --cached`.
 - **Statut** : résolu.
+
+### E40 — PowerShell : référence de variable ambiguë avant `:`
+- **Date(s)** : 2026-12-08
+- **Symptôme** : commande de vérification finale interrompue en analyse : « La référence de
+  variable n'est pas valide » sur `$branche:.gitignore`.
+- **Cause racine** : le `:` immédiatement après le nom de variable est interprété comme faisant
+  partie d'une référence de variable qualifiée.
+- **Solution appliquée** : concaténer (`'origin/' + $branche + ':.gitignore'`) ou délimiter la
+  variable (`${branche}:.gitignore`).
+- **Prévention** : délimiter les variables PowerShell interpolées suivies d'un deux-points.
+- **Statut** : résolu (aucun effet de bord).
