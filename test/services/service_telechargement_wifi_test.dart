@@ -49,9 +49,15 @@ class _FauxCanal implements CanalReseau {
   /// Nombre de lectures.
   int lectures = 0;
 
+  /// Si défini, chaque lecture attend son achèvement avant de répondre
+  /// (relecture « en cours » pendant le test).
+  Completer<void>? blocage;
+
   @override
   Future<TypeReseau> lireTypeReseau() async {
     lectures++;
+    final attente = blocage;
+    if (attente != null) await attente.future;
     return type;
   }
 }
@@ -111,6 +117,10 @@ void main() {
   // Porte fermée : la première image de chaque chapitre attend son ouverture.
   Completer<void>? porte;
   late int premieresImagesBloquees;
+  // Portes propres à un chapitre (par numéro dans l'URL) : sa première
+  // image attend leur ouverture.
+  late Map<String, Completer<void>> portesParChapitre;
+  late Set<String> chapitresBloques;
 
   setUp(() async {
     base = await ouvrirBaseDeTest();
@@ -118,6 +128,8 @@ void main() {
     requetes = 0;
     porte = null;
     premieresImagesBloquees = 0;
+    portesParChapitre = <String, Completer<void>>{};
+    chapitresBloques = <String>{};
     service = null;
     client = ClientHttpPoli(
       client: MockClient((http.Request requete) async {
@@ -128,6 +140,11 @@ void main() {
           if (attente != null && segments.last == '1.jpg') {
             premieresImagesBloquees++;
             await attente.future;
+          }
+          final porteChapitre = portesParChapitre[segments[1]];
+          if (porteChapitre != null && segments.last == '1.jpg') {
+            chapitresBloques.add(segments[1]);
+            await porteChapitre.future;
           }
           return http.Response.bytes(
             <int>[0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3],
@@ -472,6 +489,112 @@ void main() {
       expect((await ligne(ids[0])).statut, StatutTelechargement.termine);
       await verifierEnAttenteSansEchec(ids.skip(1));
       expect(telechargement.enAttenteWifi, isTrue);
+    });
+
+    /// Deux chapitres en même temps : le 1 et le 2 commencent en Wi-Fi ; le
+    /// 2 se termine sur données mobiles (le 3 attend le Wi-Fi) ; [reprendre]
+    /// lève l'attente pendant que le 1 tourne encore. Le 3 doit être
+    /// téléchargé une fois le 1 terminé, dans le même traitement.
+    Future<void> verifierRepriseAvantFinDUnChapitre(
+      Future<void> Function(_FauxCanal canal, ServiceTelechargement service)
+      reprendre,
+    ) async {
+      await parametres.enregistrerTelechargementWifiSeulement(true);
+      await parametres.enregistrerTelechargementsSimultanes(2);
+      final ids = await mettreEnFile(3);
+      final canal = _FauxCanal(TypeReseau.nonFacture);
+      // Tâche de fond : pas de relecture périodique qui masquerait le
+      // problème en relançant la file d'elle-même.
+      final telechargement = creerService(canal, estTacheDeFond: true);
+      final porte1 = portesParChapitre['1'] = Completer<void>();
+      final porte2 = portesParChapitre['2'] = Completer<void>();
+
+      final traitement = telechargement.lancerTraitement();
+      await attendreQue(() => chapitresBloques.length == 2);
+      canal.type = TypeReseau.facture;
+      porte2.complete();
+      await attendreQue(() => telechargement.enAttenteWifi);
+      expect((await ligne(ids[1])).statut, StatutTelechargement.termine);
+      await verifierEnAttenteSansEchec(<int>[ids[2]]);
+
+      await reprendre(canal, telechargement);
+      expect(telechargement.enAttenteWifi, isFalse);
+      porte1.complete();
+      await traitement;
+
+      expect(await tousTermines(ids), isTrue);
+      expect(telechargement.enAttenteWifi, isFalse);
+    }
+
+    test('le Wi-Fi revenu pendant un chapitre encore en cours fait télécharger '
+        'les chapitres restants une fois celui-ci fini', () async {
+      await verifierRepriseAvantFinDUnChapitre((canal, service) {
+        canal.type = TypeReseau.nonFacture;
+        return service.reprendreSiReseauPermis();
+      });
+    });
+
+    test('le réglage désactivé pendant un chapitre encore en cours fait '
+        'télécharger les chapitres restants une fois celui-ci fini', () async {
+      await verifierRepriseAvantFinDUnChapitre((canal, service) async {
+        await parametres.enregistrerTelechargementWifiSeulement(false);
+        await service.reprendreSiReseauPermis();
+      });
+    });
+
+    test('une reprise demandée pendant une relecture déjà en cours est '
+        'refaite avec le réglage du moment', () async {
+      await parametres.enregistrerTelechargementWifiSeulement(true);
+      final ids = await mettreEnFile(2);
+      final canal = _FauxCanal(TypeReseau.facture);
+      final telechargement = creerService(canal, estTacheDeFond: true);
+      await telechargement.lancerTraitement();
+      expect(telechargement.enAttenteWifi, isTrue);
+
+      // Relecture en cours (réglage encore actif, réseau facturé)…
+      final lecturesAvant = canal.lectures;
+      final blocage = canal.blocage = Completer<void>();
+      final premiere = telechargement.reprendreSiReseauPermis();
+      await attendreQue(() => canal.lectures > lecturesAvant);
+      // … pendant laquelle le client désactive le réglage.
+      await parametres.enregistrerTelechargementWifiSeulement(false);
+      final seconde = telechargement.reprendreSiReseauPermis();
+      canal.blocage = null;
+      blocage.complete();
+      await Future.wait<void>(<Future<void>>[premiere, seconde]);
+
+      expect(telechargement.enAttenteWifi, isFalse);
+      await telechargement.lancerTraitement();
+      expect(await tousTermines(ids), isTrue);
+    });
+
+    test('une attente du Wi-Fi qui dure ne relance pas la file en boucle, '
+        'même redemandée pendant la fin des chapitres en cours', () async {
+      await parametres.enregistrerTelechargementWifiSeulement(true);
+      await parametres.enregistrerTelechargementsSimultanes(2);
+      final ids = await mettreEnFile(3);
+      final canal = _FauxCanal(TypeReseau.nonFacture);
+      final telechargement = creerService(canal, estTacheDeFond: true);
+      final porte1 = portesParChapitre['1'] = Completer<void>();
+      final porte2 = portesParChapitre['2'] = Completer<void>();
+
+      final traitement = telechargement.lancerTraitement();
+      await attendreQue(() => chapitresBloques.length == 2);
+      canal.type = TypeReseau.facture;
+      porte2.complete();
+      await attendreQue(() => telechargement.enAttenteWifi);
+      // Demandes ordinaires (lecture, règles) pendant l'attente.
+      unawaited(telechargement.lancerTraitement());
+      unawaited(telechargement.lancerTraitement());
+      porte1.complete();
+      await traitement;
+      final lectures = canal.lectures;
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+
+      expect(telechargement.estEnCours, isFalse);
+      expect(canal.lectures, lectures);
+      expect(telechargement.enAttenteWifi, isTrue);
+      await verifierEnAttenteSansEchec(<int>[ids[2]]);
     });
   });
 }

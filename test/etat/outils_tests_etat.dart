@@ -2856,6 +2856,8 @@ Widget envelopper(
   DateTime Function()? maintenant,
   bool estWindows = false,
   InscriptionDemarrage? surChangementModeDemarrage,
+  Future<void> Function(PlanificationMisesAJour planification)?
+  surChangementPlanification,
 }) {
   final serviceTelechargement =
       telechargement ?? FauxServiceTelechargement(bibliotheque);
@@ -2867,6 +2869,7 @@ Widget envelopper(
           misesAJour ?? FauxServiceMisesAJour(),
           planifier: verifierMisesAJourAuDemarrage,
           serviceTelechargement: serviceTelechargement,
+          surChangementPlanification: surChangementPlanification,
         )..demarrer(),
       ),
       Provider<EtatCouvertures>(create: (_) => EtatCouvertures(bibliotheque)),

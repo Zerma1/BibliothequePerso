@@ -27,7 +27,7 @@ au fur et à mesure ; ne pas commiter ; `flutter analyze` à 0 sur son périmèt
 - [ ] Plus tard (relecture C6) : textes des emplacements Android à déplacer dans `textes.dart`.
 
 ### 0.7.0 — historique et Wi-Fi
-- [ ] #19 : historique du dernier chapitre **ouvert** (pas seulement terminé) : date
+- [ ] #19 (0.7.x ; bouton « Lus récemment » posé en 0.7.0) : historique du dernier chapitre **ouvert** (pas seulement terminé) : date
   d'ouverture enregistrée (migration), liste « Lus récemment ».
 - [ ] Permettre d'ajouter et d'utiliser des sites dont les données sont accessibles par API,
   comme MangaDex, au-delà des sites analysés à partir de leurs pages web. Lors de l'ajout,
@@ -40,11 +40,11 @@ au fur et à mesure ; ne pas commiter ; `flutter analyze` à 0 sur son périmèt
 
 #15 : téléchargement en Wi-Fi seulement (Android)
 Choix du client : **sans nouveau paquet**.
-- [ ] Canal natif Kotlin (modèle `InstallationApk.kt`) : réseau non facturé à l'usage
+- [x] Canal natif Kotlin (modèle `InstallationApk.kt`) : réseau non facturé à l'usage
   (`NetworkCapabilities.NET_CAPABILITY_NOT_METERED`).
-- [ ] Réglage Android « Télécharger seulement en Wi-Fi » ; file en pause « En attente du
+- [x] Réglage Android « Télécharger seulement en Wi-Fi » ; file en pause « En attente du
   Wi-Fi », vérification avant chaque chapitre et à la reprise de l'application.
-- [ ] Tâche de fond : `NetworkType.unmetered` (paquet `workmanager` déjà présent) quand le
+- [x] Tâche de fond : `NetworkType.unmetered` (paquet `workmanager` déjà présent) quand le
   réglage est actif, sinon `NetworkType.connected` (`lib/main.dart`).
 
 ### Version 1.y.z

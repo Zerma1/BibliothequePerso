@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../etat/description_erreur.dart';
 import '../etat/etat_sources.dart';
 import '../modeles/source.dart';
+import '../widgets/bientot_disponible.dart';
 import '../widgets/bouton_rapport_erreur.dart';
 import '../widgets/champs_reglages_generiques.dart';
 import '../widgets/constantes_interface.dart';
@@ -284,6 +285,17 @@ class _EtatEcranAjoutSite extends State<EcranAjoutSite> {
                     onPressed: enCours ? null : _ajouter,
                     icon: const Icon(Icons.add_link),
                     label: const Text(Textes.ajouter),
+                  ),
+                  // Sous le bouton principal et en contour : l'ajout par
+                  // adresse reste le chemin habituel. Fonction prévue en
+                  // 0.7.z ; pour l'instant, un message seulement.
+                  const SizedBox(height: espacementPetit),
+                  OutlinedButton.icon(
+                    onPressed: enCours
+                        ? null
+                        : () => annoncerBientotDisponible(context),
+                    icon: const Icon(Icons.key_outlined),
+                    label: const Text(Textes.ajouterSiteParApi),
                   ),
                 ],
               ),

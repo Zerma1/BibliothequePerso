@@ -6,6 +6,18 @@
 > restent telles quelles ; la prochaine version de test est la **0.2.0-test** (règle du client :
 > chaque version de test a son propre numéro `X.Y.Z-test`, Z+1 à chaque nouvelle itération).
 
+## 0.7.0 — publiée directement sur main, Windows, Android et Linux (2026-12-08)
+
+Décision du client (2026-12-08) : fonction urgente, **pas de pré-version d'essai** ; la 0.7.0
+publie aussi les 0.6.0 à 0.6.2 non validées. Plan de vérification :
+`testUtilisateur/plan_de_tests_v0.7.0.md`.
+- #15 : canal natif `bibliotheque_perso/reseau` (`EtatReseau.kt`, `NET_CAPABILITY_NOT_METERED`,
+  permission `ACCESS_NETWORK_STATE`), `CanalReseau`, réglage
+  `telechargement.wifi_seulement`, file en attente du Wi-Fi (`enAttenteWifi`,
+  `reprendreSiReseauPermis`, revérification 30 s au premier plan), tâche de fond
+  `NetworkType.unmetered` quand le réglage est actif.
+- Boutons préparatoires « Bientôt disponible » : « Lus récemment » (#19), ajout de site par API.
+- `docs/CGU.md` : brouillon des conditions d'utilisation (à compléter par le client).
 ## 0.6.2 — version de test (pré-version), Windows, Android et Linux (2026-12-06)
 
 Tickets #20, #21, #22 et décisions du client du 2026-12-06. Plan de tests :

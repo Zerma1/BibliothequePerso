@@ -382,6 +382,11 @@ class ServiceTelechargement {
   /// on la redemande (minuteur et retour au premier plan en même temps).
   Future<void>? _repriseReseau;
 
+  /// `true` si [reprendreSiReseauPermis] a été redemandé pendant une
+  /// relecture en cours : elle est refaite juste après, avec le réglage et
+  /// le réseau du moment.
+  bool _repriseReseauRedemandee = false;
+
   /// Dernier type de réseau noté dans le journal : seuls les changements
   /// sont notés (le réseau est relu avant chaque chapitre).
   TypeReseau? _dernierTypeReseauJournalise;
@@ -883,12 +888,33 @@ class ServiceTelechargement {
   ///
   /// À appeler par l'interface au retour de l'application au premier plan
   /// et après chaque changement du réglage (une désactivation fait repartir
-  /// la file tout de suite). Partagé si on le redemande ; ne lève jamais.
+  /// la file tout de suite). Partagé si on le redemande ; une demande
+  /// arrivée pendant une relecture déjà en cours en fait refaire une juste
+  /// après (le réglage a pu changer entre-temps), et le `Future` renvoyé
+  /// couvre les deux. Ne lève jamais.
   Future<void> reprendreSiReseauPermis() {
     if (_changements.isClosed) return Future<void>.value();
-    return _repriseReseau ??= _reprendreSiReseauPermis().whenComplete(() {
+    final enCours = _repriseReseau;
+    if (enCours != null) {
+      _repriseReseauRedemandee = true;
+      return enCours;
+    }
+    final nouvelle = _reprendreTantQueDemande().whenComplete(() {
       _repriseReseau = null;
     });
+    _repriseReseau = nouvelle;
+    return nouvelle;
+  }
+
+  /// Relit le réseau, puis recommence tant qu'une demande est arrivée
+  /// pendant la relecture. Borné : une relecture de plus par demande reçue,
+  /// jamais de boucle seule.
+  Future<void> _reprendreTantQueDemande() async {
+    do {
+      _repriseReseauRedemandee = false;
+      await _reprendreSiReseauPermis();
+    } while (_repriseReseauRedemandee && !_changements.isClosed);
+    _repriseReseauRedemandee = false;
   }
 
   Future<void> _reprendreSiReseauPermis() async {
@@ -929,11 +955,13 @@ class ServiceTelechargement {
   /// ou [TypeReseau.aucun], réglage activé), `null` s'il le permet. Ne lève
   /// jamais.
   ///
-  /// Sans canal (hors Android) ou réglage désactivé, le réseau n'est pas lu.
-  /// [TypeReseau.inconnu] permet de télécharger : c'est la réponse de la
-  /// tâche de fond Android, qui n'a pas le canal natif ; elle ne tourne de
-  /// toute façon que sur un réseau non facturé quand le réglage est actif
-  /// (contrainte `NetworkType.unmetered` posée par `lib/main.dart`).
+  /// Sans canal ou réglage désactivé, le réseau n'est pas lu. Pas de canal
+  /// hors Android, ni dans la tâche de fond Android (`lib/main.dart` passe
+  /// `null`) : celle-ci ne tourne de toute façon que sur un réseau non
+  /// facturé quand le réglage est actif (contrainte
+  /// `NetworkType.unmetered`). [TypeReseau.inconnu] (canal présent mais
+  /// réponse absente ou inattendue) permet aussi de télécharger : un canal
+  /// défaillant ne doit pas bloquer la file pour toujours.
   // LIMITE : si la tâche de fond était planifiée avant l'activation du
   // réglage sans cette contrainte, un passage déjà prévu peut télécharger sur
   // données mobiles ; la planification relève de lib/main.dart.
@@ -2739,8 +2767,15 @@ class ServiceTelechargement {
       while (!_changements.isClosed) {
         // Les demandes arrivées jusqu'ici sont servies par le remplissage
         // qui suit (il relit la file) : seules les suivantes demandent un
-        // nouveau passage.
-        _relanceDemandee = false;
+        // nouveau passage. Après un arrêt, plus rien n'est rempli dans ce
+        // passage : une demande arrivée pendant que les chapitres en cours
+        // se terminent (Wi-Fi revenu, réglage désactivé, NAS revenu) doit
+        // donc être gardée pour le passage suivant
+        // ([_traiterFileTantQueDemande]), sinon les chapitres restants
+        // attendraient sans surveillance ni nouvel essai. Toujours borné :
+        // un passage de plus par demande reçue, qui refait tous les
+        // contrôles et s'arrête de même si la cause de l'arrêt dure.
+        if (!arret) _relanceDemandee = false;
         // Remplissage des emplacements libres.
         while (!arret && enCours.length < limite) {
           // Pause demandée pendant le traitement (changement du dossier) :
@@ -2777,6 +2812,10 @@ class ServiceTelechargement {
           // chaque chapitre, avant toute requête vers le site. Refusé, aucun
           // chapitre n'est plus commencé (ceux en cours se terminent) et rien
           // n'est marqué en échec : la file attend le Wi-Fi.
+          // LIMITE : le réseau n'est lu qu'avant de commencer un chapitre ;
+          // un chapitre commencé en Wi-Fi se termine sur données mobiles si
+          // le téléphone change de réseau entre-temps (choix du contrat :
+          // pas d'interruption au milieu d'une archive).
           final reseau = await _verifierReseauPourLaFile();
           if (reseau == _DecisionReseau.attendreWifi) {
             arret = true;

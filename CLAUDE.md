@@ -82,9 +82,9 @@ limité à son scope :
 
 ## État actuel (2026-12-02)
 
-- `main` : **0.5.6** publiée le 2026-12-03 (validée par le client ; fusion de `0613ec1`, 2e parent
+- `main` : **0.7.0** publiée directement le 2026-12-08 (décision du client : #15 urgent, sans pré-version d'essai ; inclut les 0.6.0 à 0.6.2 non validées). Avant : **0.5.6** publiée le 2026-12-03 (validée par le client ; fusion de `0613ec1`, 2e parent
   de l'étiquette v0.5.6, commit `7f84bf9`, sans étiquette). Précédente : 0.5.4.
-- `test` : **0.6.1** (2026-12-04 ; tickets #14, #16, #18, lecture plein écran ; plan
+- `test` : **0.6.2** (2026-12-06 ; #20, #21, #22) ; avant : **0.6.1** (2026-12-04 ; tickets #14, #16, #18, lecture plein écran ; plan
   `testUtilisateur/plan_de_tests_v0.6.1.md`) ; avant : 0.6.0 (#9, #10), 0.5.6 (ticket #17, export Android), 0.5.5 (réglage « versions de test » et installation directe de l'APK sous Android), 0.5.4, première version sans « -test » ; la 0.5.3-test n'a pas eu de release, E24 ; APK signé avec la clé de publication fixe, E23 ; clé
   dans `D:\dev\cles_android`, secrets GitHub `ANDROID_KEYSTORE_BASE64` et
   `ANDROID_KEYSTORE_PASSWORD`).
