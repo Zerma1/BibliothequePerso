@@ -7,6 +7,11 @@
          GitHub (InstallationApk.kt). L'utilisateur confirme toujours lui-même l'installation ;
          sans cette permission, Android 8+ refuse d'ouvrir l'installateur pour l'application. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <!-- ACCESS_NETWORK_STATE : réglage « Télécharger seulement en Wi-Fi ». Permet de savoir si
+         le réseau actif est facturé (données mobiles) ou non (Wi-Fi), voir EtatReseau.kt.
+         Permission normale, accordée à l'installation. Déjà apportée par WorkManager, déclarée
+         ici aussi car le code de l'application l'utilise directement. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <application
         android:label="Bibliothèque perso"
         android:name="${applicationName}"

@@ -39,6 +39,7 @@ import '../sources/fabrique_sources.dart';
 import '../sources/signalement_mangadex.dart';
 import '../sources/source_mangadex.dart';
 import '../sources/source_site.dart';
+import 'canal_reseau.dart';
 import 'constantes_services.dart';
 import 'dossier_chapitres.dart';
 import 'erreur_service.dart';
@@ -118,6 +119,18 @@ enum _MotifRefus {
   tacheDeFond,
 }
 
+/// Décision de « Télécharger seulement en Wi-Fi » avant un chapitre.
+enum _DecisionReseau {
+  /// Réseau permis (ou réglage sans effet) : le chapitre peut commencer.
+  permis,
+
+  /// Réseau refusé et chapitres en attente : la file attend le Wi-Fi.
+  attendreWifi,
+
+  /// Réseau refusé, mais aucun chapitre en attente : rien à faire.
+  fileVide,
+}
+
 /// Signal interne : le téléchargement a été annulé (ligne de file
 /// supprimée) pendant son exécution.
 class _Annulation implements Exception {
@@ -152,6 +165,11 @@ class ServiceTelechargement {
   /// (autre isolat, qui ne voit pas les chapitres ouverts dans le lecteur) ;
   /// `null` : déduit du journal de l'isolat, comme [_plafondEffectif]. Dans
   /// la tâche de fond, la limite de taille ne supprime jamais rien.
+  ///
+  /// [canalReseau] : type du réseau actif, pour « Télécharger seulement en
+  /// Wi-Fi » (ticket #15). `null` hors Android : le réglage est alors sans
+  /// effet. [intervalleSurveillanceReseau] : écart entre deux relectures du
+  /// réseau pendant l'attente du Wi-Fi (réduit dans les tests).
   ServiceTelechargement({
     required DepotTelechargements depotTelechargements,
     required DepotChapitres depotChapitres,
@@ -170,8 +188,12 @@ class ServiceTelechargement {
     DepotParametres? depotParametres,
     int? plafondTelechargementsSimultanes,
     bool? estTacheDeFond,
+    CanalReseau? canalReseau,
+    Duration intervalleSurveillanceReseau = intervalleVerificationReseau,
   }) : _plafondSimultanes = plafondTelechargementsSimultanes,
        _estTacheDeFondImpose = estTacheDeFond,
+       _canalReseau = canalReseau,
+       _intervalleSurveillanceReseau = intervalleSurveillanceReseau,
        _depotTitresSources = depotTitresSources,
        _depotParametres = depotParametres,
        _accesDossier = AccesDossierChapitres.accessible(
@@ -340,6 +362,30 @@ class ServiceTelechargement {
   /// Voir le paramètre `estTacheDeFond` du constructeur.
   final bool? _estTacheDeFondImpose;
 
+  /// Type du réseau actif (Android), ou `null` : « Télécharger seulement en
+  /// Wi-Fi » est alors sans effet.
+  final CanalReseau? _canalReseau;
+
+  /// Écart entre deux relectures du réseau pendant l'attente du Wi-Fi.
+  final Duration _intervalleSurveillanceReseau;
+
+  /// `true` quand la file attend un réseau non facturé (voir
+  /// [enAttenteWifi]).
+  bool _enAttenteWifi = false;
+
+  /// Relecture périodique du réseau pendant l'attente du Wi-Fi, application
+  /// au premier plan seulement. Annulée dès que la file repart ou à la
+  /// fermeture du service.
+  Timer? _surveillanceReseau;
+
+  /// Relecture du réseau en cours ([reprendreSiReseauPermis]), partagée si
+  /// on la redemande (minuteur et retour au premier plan en même temps).
+  Future<void>? _repriseReseau;
+
+  /// Dernier type de réseau noté dans le journal : seuls les changements
+  /// sont notés (le réseau est relu avant chaque chapitre).
+  TypeReseau? _dernierTypeReseauJournalise;
+
   /// Oublie la dernière mesure de la place occupée (archive écrite ou
   /// supprimée, nouvelle demande de traitement) : la prochaine décision de
   /// la limite remesure, et les chapitres non prioritaires peuvent de
@@ -376,6 +422,11 @@ class ServiceTelechargement {
 
   /// `true` pendant que la file est traitée.
   bool get estEnCours => _traitement != null;
+
+  /// `true` quand des chapitres attendent un réseau non facturé
+  /// (« Télécharger seulement en Wi-Fi » activé, données mobiles ou pas de
+  /// réseau). Chaque changement est annoncé par [changements].
+  bool get enAttenteWifi => _enAttenteWifi;
 
   /// Identifiant de ce service dans le verrou partagé de la file.
   String get identifiantVerrou => _identifiantVerrou;
@@ -821,6 +872,191 @@ class ServiceTelechargement {
     return false;
   }
 
+  // ------------------------------------- Téléchargement en Wi-Fi seulement
+
+  /// Relit le réseau et, s'il permet de télécharger (réglage « Télécharger
+  /// seulement en Wi-Fi » désactivé, réseau non facturé ou inconnu, pas de
+  /// canal), quitte l'attente du Wi-Fi et relance la file **sans attendre
+  /// son traitement** (attendre [lancerTraitement] pour cela). Sinon, la
+  /// file reste (ou passe) en attente du Wi-Fi s'il reste des chapitres à
+  /// télécharger.
+  ///
+  /// À appeler par l'interface au retour de l'application au premier plan
+  /// et après chaque changement du réglage (une désactivation fait repartir
+  /// la file tout de suite). Partagé si on le redemande ; ne lève jamais.
+  Future<void> reprendreSiReseauPermis() {
+    if (_changements.isClosed) return Future<void>.value();
+    return _repriseReseau ??= _reprendreSiReseauPermis().whenComplete(() {
+      _repriseReseau = null;
+    });
+  }
+
+  Future<void> _reprendreSiReseauPermis() async {
+    try {
+      final refuse = await _typeReseauRefuse();
+      if (refuse != null) {
+        await _noterReseauRefuse(refuse);
+        return;
+      }
+      _quitterAttenteWifi();
+      if (!_changements.isClosed) unawaited(lancerTraitement());
+    } catch (erreur, pile) {
+      // Appelé par un minuteur ou au retour au premier plan : rien ne doit
+      // remonter jusqu'à l'interface.
+      Journal.actuel.avertissement(
+        CategorieJournal.telechargement,
+        'Reprise des téléchargements après changement de réseau impossible',
+        erreur: erreur,
+        pile: pile,
+      );
+    }
+  }
+
+  /// Avant de commencer un chapitre : décision de « Télécharger seulement en
+  /// Wi-Fi » (voir [_DecisionReseau]). Met à jour [enAttenteWifi].
+  Future<_DecisionReseau> _verifierReseauPourLaFile() async {
+    final refuse = await _typeReseauRefuse();
+    if (refuse == null) {
+      _quitterAttenteWifi();
+      return _DecisionReseau.permis;
+    }
+    return await _noterReseauRefuse(refuse)
+        ? _DecisionReseau.attendreWifi
+        : _DecisionReseau.fileVide;
+  }
+
+  /// Type du réseau actif s'il interdit de télécharger ([TypeReseau.facture]
+  /// ou [TypeReseau.aucun], réglage activé), `null` s'il le permet. Ne lève
+  /// jamais.
+  ///
+  /// Sans canal (hors Android) ou réglage désactivé, le réseau n'est pas lu.
+  /// [TypeReseau.inconnu] permet de télécharger : c'est la réponse de la
+  /// tâche de fond Android, qui n'a pas le canal natif ; elle ne tourne de
+  /// toute façon que sur un réseau non facturé quand le réglage est actif
+  /// (contrainte `NetworkType.unmetered` posée par `lib/main.dart`).
+  // LIMITE : si la tâche de fond était planifiée avant l'activation du
+  // réglage sans cette contrainte, un passage déjà prévu peut télécharger sur
+  // données mobiles ; la planification relève de lib/main.dart.
+  Future<TypeReseau?> _typeReseauRefuse() async {
+    final canal = _canalReseau;
+    if (canal == null) return null;
+    bool wifiSeulement;
+    try {
+      wifiSeulement = await _serviceParametres
+          .chargerTelechargementWifiSeulement();
+    } catch (erreur) {
+      // Réglage illisible : valeur par défaut (désactivé), comme les autres
+      // réglages ; la file ne reste pas bloquée sur une base abîmée.
+      Journal.actuel.avertissement(
+        CategorieJournal.parametres,
+        '« Télécharger seulement en Wi-Fi » illisible',
+        erreur: erreur,
+      );
+      wifiSeulement = ServiceParametres.telechargementWifiSeulementParDefaut;
+    }
+    if (!wifiSeulement) {
+      _dernierTypeReseauJournalise = null;
+      return null;
+    }
+    TypeReseau type;
+    try {
+      type = await canal.lireTypeReseau();
+    } catch (erreur) {
+      // Le contrat du canal interdit de lever ; un faux canal (ou une future
+      // implémentation) ne doit pas arrêter la file pour autant.
+      Journal.actuel.avertissement(
+        CategorieJournal.telechargement,
+        'Type de réseau illisible',
+        erreur: erreur,
+      );
+      type = TypeReseau.inconnu;
+    }
+    _journaliserTypeReseau(type);
+    return type == TypeReseau.facture || type == TypeReseau.aucun ? type : null;
+  }
+
+  /// Réseau refusé : passe en attente du Wi-Fi s'il reste des chapitres en
+  /// attente (`true`), sinon quitte l'attente (`false`, rien à télécharger).
+  /// Rien n'est marqué en échec ni compté comme tentative.
+  Future<bool> _noterReseauRefuse(TypeReseau type) async {
+    bool resteAFaire;
+    try {
+      final parStatut = await _depotTelechargements.compterParStatut();
+      resteAFaire = (parStatut[StatutTelechargement.enAttente] ?? 0) > 0;
+    } catch (erreur) {
+      // Dans le doute, on attend : aucune requête sur données mobiles.
+      Journal.actuel.avertissement(
+        CategorieJournal.telechargement,
+        'Comptage de la file impossible',
+        erreur: erreur,
+      );
+      resteAFaire = true;
+    }
+    if (!resteAFaire) {
+      _quitterAttenteWifi();
+      return false;
+    }
+    _entrerAttenteWifi(type);
+    return true;
+  }
+
+  /// Passe la file en attente du Wi-Fi (prévient l'interface au premier
+  /// passage) et, au premier plan, relit le réseau toutes les
+  /// [_intervalleSurveillanceReseau].
+  void _entrerAttenteWifi(TypeReseau type) {
+    if (!_enAttenteWifi) {
+      _enAttenteWifi = true;
+      Journal.actuel.info(
+        CategorieJournal.telechargement,
+        'Téléchargements en attente du Wi-Fi (réseau : ${type.name})',
+      );
+      _signaler();
+    }
+    // Tâche de fond Android : pas de minuteur (elle doit se terminer vite) ;
+    // workmanager la relance sur un réseau non facturé.
+    if (_estTacheDeFond()) return;
+    if (_surveillanceReseau != null || _changements.isClosed) return;
+    // Une seule surveillance à la fois, un appel au système par écart :
+    // aucune requête vers les sites tant que le Wi-Fi n'est pas revenu.
+    _surveillanceReseau = Timer.periodic(_intervalleSurveillanceReseau, (
+      minuteur,
+    ) {
+      if (_changements.isClosed) {
+        minuteur.cancel();
+        return;
+      }
+      unawaited(reprendreSiReseauPermis());
+    });
+  }
+
+  /// Quitte l'attente du Wi-Fi (prévient l'interface si elle était en
+  /// cours) et arrête la surveillance du réseau.
+  void _quitterAttenteWifi() {
+    _surveillanceReseau?.cancel();
+    _surveillanceReseau = null;
+    if (!_enAttenteWifi) return;
+    _enAttenteWifi = false;
+    Journal.actuel.info(
+      CategorieJournal.telechargement,
+      "Fin de l'attente du Wi-Fi : reprise des téléchargements",
+    );
+    _signaler();
+  }
+
+  /// Note le type de réseau dans le journal quand il change (relu avant
+  /// chaque chapitre : une ligne à chaque fois noierait le journal).
+  void _journaliserTypeReseau(TypeReseau type) {
+    if (type == _dernierTypeReseauJournalise) return;
+    _dernierTypeReseauJournalise = type;
+    Journal.actuel.info(
+      CategorieJournal.telechargement,
+      type == TypeReseau.inconnu
+          ? 'Réseau inconnu (canal absent) : téléchargement permis, la '
+                'tâche de fond Android ne tourne que sur un réseau non facturé'
+          : 'Réseau pour les téléchargements : ${type.name}',
+    );
+  }
+
   /// Refuse la lecture et la suppression d'archives quand elles ont été
   /// déplacées vers un autre dossier pendant cette session : les services
   /// pointent encore sur l'ancien dossier jusqu'au redémarrage.
@@ -861,6 +1097,8 @@ class ServiceTelechargement {
   Future<void> fermer() {
     _relance?.cancel();
     _relance = null;
+    _surveillanceReseau?.cancel();
+    _surveillanceReseau = null;
     return _changements.close();
   }
 
@@ -2535,6 +2773,18 @@ class ServiceTelechargement {
             arret = true;
             break;
           }
+          // « Télécharger seulement en Wi-Fi » (ticket #15) : relu avant
+          // chaque chapitre, avant toute requête vers le site. Refusé, aucun
+          // chapitre n'est plus commencé (ceux en cours se terminent) et rien
+          // n'est marqué en échec : la file attend le Wi-Fi.
+          final reseau = await _verifierReseauPourLaFile();
+          if (reseau == _DecisionReseau.attendreWifi) {
+            arret = true;
+            break;
+          }
+          // Réseau refusé mais rien en attente : fin normale du passage
+          // (comme une file vide), sans réservation sur données mobiles.
+          if (reseau == _DecisionReseau.fileVide) break;
           // Réservation atomique (en attente → en cours) : ni deux chapitres
           // en cours de ce traitement, ni les deux isolats (même s'ils se
           // croient tous deux propriétaires du verrou, voir la LIMITE plus
