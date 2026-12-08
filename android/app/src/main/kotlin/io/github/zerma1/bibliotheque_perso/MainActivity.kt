@@ -9,5 +9,8 @@ class MainActivity : FlutterActivity() {
         // Mise à jour Android : ouverture de l'installateur sur l'APK téléchargé
         // (canal bibliotheque_perso/installation_apk, voir InstallationApk.kt).
         InstallationApk.enregistrer(flutterEngine.dartExecutor.binaryMessenger, this)
+        // Réglage « Télécharger seulement en Wi-Fi » : type du réseau actif
+        // (canal bibliotheque_perso/reseau, voir EtatReseau.kt).
+        EtatReseau.enregistrer(flutterEngine.dartExecutor.binaryMessenger, this)
     }
 }

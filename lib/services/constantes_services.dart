@@ -146,6 +146,13 @@ const Duration attenteMinimaleNouvelEssai = Duration(seconds: 5);
 /// qui met plusieurs secondes à répondre.
 const Duration attenteNouvelEssaiDossierInaccessible = Duration(minutes: 2);
 
+/// « Télécharger seulement en Wi-Fi » (ticket #15) : écart entre deux
+/// relectures du type de réseau pendant que la file attend le Wi-Fi,
+/// application au premier plan seulement. Une relecture ne coûte qu'un appel
+/// au système (aucune requête vers les sites) ; 30 s font repartir la file
+/// peu après le retour du Wi-Fi sans réveiller le téléphone sans cesse.
+const Duration intervalleVerificationReseau = Duration(seconds: 30);
+
 /// Contrôle des archives manquantes sur un dossier choisi par le client
 /// (lecteur réseau, NAS) : au-delà de ce nombre d'archives manquantes
 /// d'affilée, le contrôle s'arrête sans rien remettre à « non téléchargé ».

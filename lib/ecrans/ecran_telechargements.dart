@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import '../etat/etat_telechargements.dart';
 import '../etat/outils_chapitres.dart';
 import '../modeles/telechargement.dart';
+import '../widgets/bandeaux_dossier_chapitres.dart' show BandeauGlobal;
 import '../widgets/constantes_interface.dart';
 import '../widgets/indicateur_hors_ligne.dart';
 import '../widgets/messages.dart';
@@ -65,7 +66,28 @@ class EcranTelechargements extends StatelessWidget {
           ),
         ],
       ),
-      body: _contenu(etat),
+      // Bandeau au-dessus de la file, hors de la liste : il reste visible
+      // quel que soit le défilement. Le contenu est toujours le dernier
+      // enfant de la colonne : il garde son état (défilement) quand le
+      // bandeau apparaît ou disparaît.
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          if (etat.enAttenteWifi)
+            BandeauGlobal(
+              key: const ValueKey<String>('bandeau.attenteWifi'),
+              icone: Icons.wifi_off,
+              texte: Textes.bandeauAttenteWifi,
+              estAlerte: false,
+              action: TextButton.icon(
+                onPressed: etat.reprendreSiReseauPermis,
+                icon: const Icon(Icons.refresh),
+                label: const Text(Textes.reessayer),
+              ),
+            ),
+          Expanded(child: _contenu(etat)),
+        ],
+      ),
     );
   }
 

@@ -3174,6 +3174,39 @@ abstract final class Textes {
       'Page GitHub ouverte : validez-y le ticket pour le publier. Son texte '
       'est aussi copié : collez-le si la description est vide.';
 
+  // ------------------------------ Télécharger seulement en Wi-Fi (#15)
+
+  /// Interrupteur des Paramètres (Android seulement).
+  static const String telechargerWifiSeulement =
+      'Télécharger seulement en Wi-Fi';
+
+  /// Sous-titre de l'interrupteur.
+  static const String explicationWifiSeulement =
+      'Sur données mobiles, les téléchargements attendent le Wi-Fi.';
+
+  /// Message après le changement du réglage.
+  static String wifiSeulementModifie(bool actif) => actif
+      ? 'Les téléchargements attendront le Wi-Fi sur données mobiles.'
+      : 'Les téléchargements se font aussi sur données mobiles.';
+
+  /// Bandeau de l'onglet Téléchargements pendant l'attente du Wi-Fi.
+  static const String bandeauAttenteWifi =
+      'En attente du Wi-Fi : les téléchargements reprendront sur un réseau '
+      'Wi-Fi.';
+
+  // ---------------------- Fonctions annoncées des versions 0.7.z (boutons)
+
+  /// Message des boutons dont la fonction arrive dans une prochaine
+  /// version 0.7.z.
+  static const String bientotDisponible = 'Bientôt disponible (version 0.7.x)';
+
+  /// Bouton de la bibliothèque : titres lus récemment (ticket #19).
+  static const String lusRecemment = 'Lus récemment';
+
+  /// Bouton de l'écran d'ajout de site : site lu par une API.
+  static const String ajouterSiteParApi =
+      'Ajouter un site par API (clé ou jeton)';
+
   // ------------------------------------------------------------- Formatage
 
   /// Date au format français `jj/mm/aaaa`, en heure locale.

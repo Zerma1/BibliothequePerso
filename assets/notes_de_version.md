@@ -1,3 +1,7 @@
+## 0.7.0 (2026-12-08)
+
+- **Télécharger seulement en Wi-Fi** (Android, Paramètres, Téléchargements) : sur données mobiles, les téléchargements attendent le Wi-Fi (bandeau « En attente du Wi-Fi » dans l'onglet Téléchargements) et reprennent seuls dès que le Wi-Fi revient. Les recherches de nouveaux chapitres en arrière-plan attendent aussi un réseau Wi-Fi. Un chapitre déjà commencé se termine même si le Wi-Fi se coupe.
+- **Bientôt** : boutons « Lus récemment » et « Ajouter un site par API » préparés pour les prochaines versions 0.7.x.
 ## 0.6.2 (2026-12-06)
 
 - **Liste « Terminés »** : un titre rangé dans « Terminés » ne télécharge plus rien, et ses chapitres téléchargés sont supprimés après le délai de suppression réglé (sauf ceux marqués « Garder »).

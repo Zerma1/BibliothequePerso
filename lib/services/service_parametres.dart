@@ -300,6 +300,50 @@ class ServiceParametres {
     _journaliser('téléchargement : $borne chapitre(s) en même temps');
   }
 
+  // ------------------------------------- Téléchargement en Wi-Fi seulement
+
+  /// Clé : « Télécharger seulement en Wi-Fi » (ticket #15, Android), entier
+  /// 1 (activé) ou 0 (désactivé). Activé, la file de téléchargement attend
+  /// un réseau non facturé avant de commencer chaque chapitre
+  /// (`ServiceTelechargement`, `CanalReseau`). Sans effet hors Android.
+  static const String cleTelechargementWifiSeulement =
+      'telechargement.wifi_seulement';
+
+  /// « Télécharger seulement en Wi-Fi » tant que le client n'a rien choisi :
+  /// désactivé (comportement des versions précédentes).
+  static const bool telechargementWifiSeulementParDefaut = false;
+
+  /// `true` si le client a activé « Télécharger seulement en Wi-Fi »
+  /// ([cleTelechargementWifiSeulement]). Une valeur illisible vaut
+  /// [telechargementWifiSeulementParDefaut].
+  ///
+  /// Relu avant chaque chapitre de la file (pas de cache) : la tâche de fond
+  /// Android voit aussi le choix du client.
+  Future<bool> chargerTelechargementWifiSeulement() async {
+    final valeur = await _depot.chargerEntier(cleTelechargementWifiSeulement);
+    // Même lecture stricte que [chargerArchiveComplete] : seule une valeur
+    // écrite par l'application compte.
+    if (valeur == 1) return true;
+    if (valeur == 0) return false;
+    return telechargementWifiSeulementParDefaut;
+  }
+
+  /// Active ou désactive « Télécharger seulement en Wi-Fi »
+  /// ([cleTelechargementWifiSeulement]).
+  ///
+  /// N'agit pas sur la file : l'appelant lance ensuite
+  /// `ServiceTelechargement.reprendreSiReseauPermis` (une désactivation fait
+  /// repartir tout de suite une file qui attendait le Wi-Fi).
+  Future<void> enregistrerTelechargementWifiSeulement(bool actif) async {
+    await _depot.enregistrerEntier(
+      cleTelechargementWifiSeulement,
+      actif ? 1 : 0,
+    );
+    _journaliser(
+      '« Télécharger seulement en Wi-Fi » ${actif ? 'activé' : 'désactivé'}',
+    );
+  }
+
   // ------------------------------------- Taille maximale du dossier des chapitres
 
   /// Clé : taille maximale du dossier des chapitres, en mégaoctets (ticket

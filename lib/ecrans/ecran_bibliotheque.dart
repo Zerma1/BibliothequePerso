@@ -8,6 +8,7 @@ import '../etat/etat_bibliotheque.dart';
 import '../etat/etat_mises_a_jour.dart';
 import '../modeles/liste_lecture.dart';
 import '../modeles/titre.dart';
+import '../widgets/bientot_disponible.dart';
 import '../widgets/bouton_recherche_mises_a_jour.dart';
 import '../widgets/carte_titre.dart';
 import '../widgets/confirmation_ajout.dart';
@@ -120,6 +121,14 @@ class _EtatEcranBibliotheque extends State<EcranBibliotheque> {
       appBar: AppBar(
         title: const Text(Textes.ongletBibliotheque),
         actions: <Widget>[
+          // « Lus récemment » (ticket #19, prévu en 0.7.z) : simple icône
+          // dans la barre, à côté des autres accès globaux, pour ne pas
+          // charger la ligne des listes. Pour l'instant, un message seulement.
+          IconButton(
+            tooltip: Textes.lusRecemment,
+            icon: const Icon(Icons.history),
+            onPressed: () => annoncerBientotDisponible(context),
+          ),
           const BoutonRechercheMisesAJour(),
           IconButton(
             tooltip: Textes.actualiser,

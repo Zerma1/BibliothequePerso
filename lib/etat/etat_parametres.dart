@@ -663,6 +663,49 @@ class EtatParametres extends EtatNotifiant {
     }
   }
 
+  // ------------------------------- Télécharger seulement en Wi-Fi (#15)
+
+  bool _telechargementWifiSeulement =
+      ServiceParametres.telechargementWifiSeulementParDefaut;
+  bool _estEnEnregistrementWifi = false;
+
+  /// `true` si les téléchargements attendent le Wi-Fi sur données mobiles
+  /// (réglage proposé sous Android seulement).
+  bool get telechargementWifiSeulement => _telechargementWifiSeulement;
+
+  /// `true` pendant l'enregistrement du réglage « Wi-Fi seulement ».
+  bool get estEnEnregistrementWifi => _estEnEnregistrementWifi;
+
+  /// Enregistre « Télécharger seulement en Wi-Fi ». L'écran fait ensuite
+  /// `EtatMisesAJour.replanifier` (contrainte réseau de la tâche de fond)
+  /// puis [reprendreTelechargementsSiReseauPermis].
+  Future<ResultatAction<bool>> modifierTelechargementWifiSeulement(
+    bool actif,
+  ) async {
+    final ancien = _telechargementWifiSeulement;
+    _estEnEnregistrementWifi = true;
+    // L'interrupteur bascule aussitôt (pas d'attente visible).
+    _telechargementWifiSeulement = actif;
+    notifier();
+    try {
+      await _serviceParametres.enregistrerTelechargementWifiSeulement(actif);
+      _telechargementWifiSeulement = await _serviceParametres
+          .chargerTelechargementWifiSeulement();
+      return ResultatAction<bool>.reussite(_telechargementWifiSeulement);
+    } catch (erreur, pile) {
+      _telechargementWifiSeulement = ancien;
+      return ResultatAction<bool>.echec(DescriptionErreur.depuis(erreur, pile));
+    } finally {
+      _estEnEnregistrementWifi = false;
+      notifier();
+    }
+  }
+
+  /// Relit le réseau : la file repart si le réglage et le réseau le
+  /// permettent, sinon elle attend le Wi-Fi. Ne lève jamais.
+  Future<void> reprendreTelechargementsSiReseauPermis() =>
+      _serviceTelechargement.reprendreSiReseauPermis();
+
   // ------------------------------------------------- Démarrer avec Windows
 
   ModeDemarrage _modeDemarrage = ServiceParametres.modeDemarrageParDefaut;
@@ -756,6 +799,8 @@ class EtatParametres extends EtatNotifiant {
           .chargerTelechargementsSimultanes();
       _delaiSuppression = await _serviceParametres.chargerDelaiSuppression();
       _modeDemarrage = await _serviceParametres.chargerModeDemarrage();
+      _telechargementWifiSeulement = await _serviceParametres
+          .chargerTelechargementWifiSeulement();
       _enregistres = reglages;
       _brouillon = reglages;
       _estCharge = true;

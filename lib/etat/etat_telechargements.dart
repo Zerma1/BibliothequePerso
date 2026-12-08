@@ -102,7 +102,17 @@ class EtatTelechargements extends EtatNotifiant {
       estActif: () => _service.estEnCours,
       intervalle: intervalleRelecture,
     );
-    _abonnement = _service.changements.listen((_) => _limiteur.demander());
+    _enAttenteWifi = _service.enAttenteWifi;
+    _abonnement = _service.changements.listen((_) {
+      // Le bandeau « En attente du Wi-Fi » suit le service tout de suite,
+      // sans attendre la relecture (limitée) de la file.
+      final attente = _service.enAttenteWifi;
+      if (attente != _enAttenteWifi) {
+        _enAttenteWifi = attente;
+        notifier();
+      }
+      _limiteur.demander();
+    });
     if (controlerEcheances) {
       // Le service ne fait ces suppressions qu'au démarrage, à l'application
       // des règles et en fin de file : une application laissée ouverte
@@ -117,6 +127,23 @@ class EtatTelechargements extends EtatNotifiant {
 
   final ServiceTelechargement _service;
   final DateTime Function() _maintenant;
+  bool _enAttenteWifi = false;
+
+  /// `true` si la file attend le Wi-Fi (réglage « Télécharger seulement en
+  /// Wi-Fi » actif sur données mobiles, ticket #15).
+  bool get enAttenteWifi => _enAttenteWifi;
+
+  /// Bouton « Réessayer » du bandeau d'attente du Wi-Fi : relit le réseau
+  /// et relance la file s'il le permet. Ne lève jamais.
+  Future<void> reprendreSiReseauPermis() async {
+    await _service.reprendreSiReseauPermis();
+    if (estLibere) return;
+    if (_service.enAttenteWifi != _enAttenteWifi) {
+      _enAttenteWifi = _service.enAttenteWifi;
+      notifier();
+    }
+  }
+
   Timer? _controleRegulier;
 
   /// Contrôle en cours : deux déclenchements rapprochés (minuteur et retour

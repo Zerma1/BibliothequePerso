@@ -62,6 +62,7 @@ import 'services/constantes_services.dart'
     show nomDossierRapports, codeSortieDesinstallationEchec;
 import 'services/service_ajout_site.dart';
 import 'services/service_bibliotheque.dart';
+import 'services/canal_reseau.dart' show CanalReseauAndroid;
 import 'donnees/constantes_donnees.dart' show nomFichierInstallationWindows;
 import 'services/service_categories.dart';
 import 'services/service_desinstallation.dart';
@@ -335,6 +336,13 @@ ServicesApplication assemblerServices(
     // Tâche de fond Android : jamais de suppression pour faire de la place
     // (le chapitre ouvert dans le lecteur n'est connu que de l'application).
     estTacheDeFond: estTacheDeFond,
+    // Réglage « Télécharger seulement en Wi-Fi » (ticket #15) : type du réseau
+    // lu par le canal de MainActivity (EtatReseau.kt). Ce canal n'existe pas
+    // dans la tâche de fond (pas d'activité) : la contrainte workmanager
+    // `NetworkType.unmetered` y prend le relais (planifierMisesAJourAndroid).
+    canalReseau: Platform.isAndroid && !estTacheDeFond
+        ? const CanalReseauAndroid()
+        : null,
   );
   final serviceDossierChapitres = ServiceDossierChapitres(
     serviceTelechargement: serviceTelechargement,
@@ -720,12 +728,17 @@ bool _workmanagerInitialise = false;
 /// (étape 6, à chaque heure pleine par défaut) ; la tâche passe alors au
 /// rythme le plus rapide des deux, et `verifierSiEcheancePassee` choisit à
 /// chaque passage la vérification due (complète ou « En attente »).
+///
+/// [wifiSeulement] : réglage « Télécharger seulement en Wi-Fi » (ticket #15).
+/// La tâche n'est alors lancée que sur un réseau non facturé
+/// (`NetworkType.unmetered`) ; sinon, sur tout réseau connecté.
 // LIMITE : la tâche garde ce rythme même quand la liste « En attente » est
 // vide ; chaque passage sans échéance due ne lit que la base (aucun réseau).
 Future<void> planifierMisesAJourAndroid(
   PlanificationMisesAJour planification, {
   PlanificationMisesAJour? enAttente,
   DateTime? maintenant,
+  bool wifiSeulement = false,
 }) async {
   try {
     if (!_workmanagerInitialise) {
@@ -749,8 +762,13 @@ Future<void> planifierMisesAJourAndroid(
       frequency: frequence,
       initialDelay: prochaine.difference(instant),
       // Inutile de réveiller l'appareil sans réseau : toutes les
-      // vérifications échoueraient.
-      constraints: Constraints(networkType: NetworkType.connected),
+      // vérifications échoueraient. Avec « Wi-Fi seulement », la tâche (qui
+      // lance aussi les téléchargements) attend un réseau non facturé.
+      constraints: Constraints(
+        networkType: wifiSeulement
+            ? NetworkType.unmetered
+            : NetworkType.connected,
+      ),
       existingWorkPolicy: ExistingPeriodicWorkPolicy.update,
     );
   } catch (erreur, pile) {
@@ -764,13 +782,19 @@ Future<void> planifierMisesAJourAndroid(
 }
 
 /// Lit les deux planifications enregistrées (vérification complète et titres
-/// « En attente ») puis (ré)enregistre la tâche de fond Android.
+/// « En attente ») et le réglage « Télécharger seulement en Wi-Fi », puis
+/// (ré)enregistre la tâche de fond Android.
+///
+/// Appelée au démarrage et par `EtatMisesAJour.replanifier()`
+/// (`surChangementPlanification`) : après un changement du réglage Wi-Fi,
+/// l'interface appelle `replanifier()` comme pour les horaires.
 Future<void> planifierAndroidDepuisReglages(
   ServiceParametres serviceParametres,
 ) async {
   await planifierMisesAJourAndroid(
     await serviceParametres.chargerPlanification(),
     enAttente: await serviceParametres.chargerPlanificationEnAttente(),
+    wifiSeulement: await serviceParametres.chargerTelechargementWifiSeulement(),
   );
 }
 
@@ -786,6 +810,32 @@ bool _gestionnairesErreursInstalles = false;
 /// Écoute du cycle de vie : vide le journal quand l'application passe en
 /// arrière-plan ou s'arrête. Gardée ici pour ne pas être libérée.
 AppLifecycleListener? _ecouteCycleDeVie;
+
+/// Android : écoute du retour au premier plan, qui relance les
+/// téléchargements mis en attente par le réglage « Télécharger seulement en
+/// Wi-Fi » si le réseau le permet maintenant (ticket #15). Remplacée à chaque
+/// [demarrer] réussi (bouton « Réessayer »), pour viser les services actuels.
+AppLifecycleListener? _ecouteRetourPremierPlan;
+
+/// Installe [_ecouteRetourPremierPlan] pour [serviceTelechargement].
+void _ecouterRetourPremierPlan(ServiceTelechargement serviceTelechargement) {
+  _ecouteRetourPremierPlan?.dispose();
+  _ecouteRetourPremierPlan = AppLifecycleListener(
+    onResume: () => unawaited(
+      serviceTelechargement.reprendreSiReseauPermis().catchError((
+        Object erreur,
+        StackTrace pile,
+      ) {
+        Journal.actuel.erreur(
+          CategorieJournal.telechargement,
+          'Reprise des téléchargements au retour impossible',
+          erreur: erreur,
+          pile: pile,
+        );
+      }),
+    ),
+  );
+}
 
 /// Délai maximal d'attente de l'écriture du journal à la fermeture de la
 /// fenêtre (Windows, Linux) : au-delà, l'application se ferme quand même.
@@ -1233,6 +1283,9 @@ Future<void> demarrer() async {
       }),
     );
     if (Platform.isAndroid) {
+      // Ticket #15 : au retour au premier plan, le réseau a pu passer en
+      // Wi-Fi ; les téléchargements en attente reprennent alors.
+      _ecouterRetourPremierPlan(services.serviceTelechargement);
       // Sans attendre : l'affichage ne dépend pas de la tâche de fond.
       unawaited(
         planifierAndroidDepuisReglages(services.serviceParametres)
