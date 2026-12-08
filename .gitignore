@@ -45,6 +45,7 @@ app.*.map.json
 .history
 .svn/
 .swiftpm/
+.idea/workspace.xml
 
 # Système
 Thumbs.db
