@@ -8,10 +8,12 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import '../modeles/identifiants_api.dart';
 import '../modeles/journal.dart';
 import 'constantes_sources.dart';
 import 'detection_image.dart';
 import 'erreur_source.dart';
+import 'portee_identifiants.dart';
 import 'protection_anti_robot.dart';
 import 'rapport_erreur_source.dart';
 
@@ -123,11 +125,51 @@ class ClientHttpPoli {
     FonctionAttente? attendre,
   }) : _client = client ?? http.Client(),
        _maintenant = maintenant ?? DateTime.now,
-       _attendre = attendre ?? _attendreReellement;
+       _attendre = attendre ?? _attendreReellement,
+       _creneauxLibres = <String, DateTime>{},
+       _identifiants = null,
+       _portee = null,
+       _estVue = false;
+
+  /// Vue de [parent] qui ajoute l'en-tête de [_identifiants] aux requêtes
+  /// couvertes par [_portee] (voir [avecIdentifiants]).
+  ClientHttpPoli._vue(
+    ClientHttpPoli parent,
+    IdentifiantsApi this._identifiants,
+    PorteeIdentifiants this._portee,
+  ) : _client = parent._client,
+      _maintenant = parent._maintenant,
+      _attendre = parent._attendre,
+      // Table partagée : la vue et son parent respectent ensemble la règle
+      // « 1 s par domaine » (une seule file de politesse par site).
+      _creneauxLibres = parent._creneauxLibres,
+      userAgentParDefaut = parent.userAgentParDefaut,
+      delaiParDomaine = parent.delaiParDomaine,
+      delaiExpiration = parent.delaiExpiration,
+      nombreNouvellesTentatives = parent.nombreNouvellesTentatives,
+      _estVue = true;
 
   final http.Client _client;
   final FonctionHorloge _maintenant;
   final FonctionAttente _attendre;
+
+  /// Identifiants d'API ajoutés aux requêtes couvertes par [_portee]
+  /// (`null` hors d'une vue créée par [avecIdentifiants]). Secret : jamais
+  /// journalisé ni cité dans une erreur.
+  final IdentifiantsApi? _identifiants;
+
+  /// Adresses qui reçoivent [_identifiants].
+  final PorteeIdentifiants? _portee;
+
+  /// `true` pour une vue : [fermer] ne ferme pas le client partagé.
+  final bool _estVue;
+
+  /// Nombre maximal de redirections suivies à la main quand une requête porte
+  /// des identifiants (même plafond que `package:http`).
+  static const int _maxRedirections = 5;
+
+  /// Codes HTTP de redirection suivis à la main (RFC 9110, section 15.4).
+  static const Set<int> _codesRedirection = <int>{301, 302, 303, 307, 308};
 
   /// User-Agent envoyé quand la requête n'en précise pas d'autre.
   final String userAgentParDefaut;
@@ -143,7 +185,33 @@ class ClientHttpPoli {
 
   /// Premier instant où une nouvelle requête peut partir, par domaine ou par
   /// clé de [LimiteRequetes].
-  final Map<String, DateTime> _creneauxLibres = <String, DateTime>{};
+  final Map<String, DateTime> _creneauxLibres;
+
+  /// Renvoie une vue de ce client qui ajoute l'en-tête
+  /// `identifiants.nomEnTete: identifiants.valeur` à **toutes** les requêtes
+  /// dont l'adresse est couverte par [portee], et à aucune autre.
+  ///
+  /// La vue partage le client HTTP et les créneaux de politesse de ce client
+  /// (règle « 1 s par domaine » commune). Règles de la vue :
+  /// - l'en-tête remplace un en-tête de même nom (sans tenir compte de la
+  ///   casse) passé par l'appelant, mais jamais le User-Agent ni les autres
+  ///   [enTetesReservesIdentifiants] (refusés ici) ;
+  /// - une requête qui porte le secret ne suit pas les redirections à
+  ///   l'aveugle : elles sont suivies à la main (5 au plus) et le secret
+  ///   n'est renvoyé que si la nouvelle adresse est couverte par [portee]
+  ///   (sinon il serait transmis au domaine d'arrivée) ;
+  /// - la valeur n'apparaît ni dans le journal, ni dans une [ErreurSource]
+  ///   (un extrait de réponse qui la citerait est masqué par `***`).
+  ///
+  /// Lève une [ErreurSource] (url : `'identifiants'`) si les identifiants
+  /// sont invalides ([verifierIdentifiantsApi]).
+  ClientHttpPoli avecIdentifiants(
+    IdentifiantsApi identifiants,
+    PorteeIdentifiants portee,
+  ) {
+    verifierIdentifiantsApi(identifiants, 'identifiants');
+    return ClientHttpPoli._vue(this, identifiants, portee);
+  }
 
   static Future<void> _attendreReellement(Duration duree) =>
       Future<void>.delayed(duree);
@@ -487,7 +555,23 @@ class ClientHttpPoli {
   }
 
   /// Ferme le client HTTP sous-jacent (à appeler à la fermeture de l'app).
-  void fermer() => _client.close();
+  ///
+  /// Sans effet sur une vue créée par [avecIdentifiants] : le client est
+  /// partagé, c'est au client d'origine de le fermer.
+  void fermer() {
+    if (_estVue) return;
+    _client.close();
+  }
+
+  @override
+  String toString() {
+    // Jamais la valeur des identifiants : seulement leur présence.
+    final identifiants = _identifiants == null
+        ? ''
+        : ', identifiants : ${_identifiants.nomEnTete} (valeur masquée), '
+              'portée : $_portee';
+    return 'ClientHttpPoli(userAgent : $userAgentParDefaut$identifiants)';
+  }
 
   /// Ramène [demande] entre 0 et [nombreNouvellesTentatives] (`null` =
   /// valeur du client) : un appelant ne peut pas dépasser la règle du
@@ -572,14 +656,27 @@ class ClientHttpPoli {
       try {
         final http.Response reponse;
         http.StreamedResponse? flux;
-        if (enFlux) {
-          // `http.Request` suit les redirections (`followRedirects` vaut
-          // `true` par défaut, 5 au plus) : un fichier de release GitHub
-          // répond 302 vers `release-assets.githubusercontent.com`.
-          final requete = http.Request('GET', uri)
-            ..headers.addAll(entetesRequete);
-          final recue = await _client.send(requete).timeout(delaiExpiration);
-          if (recue.statusCode >= 200 && recue.statusCode < 300) {
+        final avecSecret = _doitPorterSecret(uri);
+        if (enFlux || avecSecret) {
+          final http.StreamedResponse recue;
+          if (avecSecret) {
+            // Requête qui porte les identifiants : redirections suivies à la
+            // main, pour ne jamais transmettre le secret à un autre domaine.
+            recue = await _envoyerAvecSecret(
+              uri,
+              methode,
+              entetesRequete,
+              corpsPost,
+            ).timeout(delaiExpiration);
+          } else {
+            // `http.Request` suit les redirections (`followRedirects` vaut
+            // `true` par défaut, 5 au plus) : un fichier de release GitHub
+            // répond 302 vers `release-assets.githubusercontent.com`.
+            final requete = http.Request('GET', uri)
+              ..headers.addAll(entetesRequete);
+            recue = await _client.send(requete).timeout(delaiExpiration);
+          }
+          if (enFlux && recue.statusCode >= 200 && recue.statusCode < 300) {
             // Corps laissé dans le flux : l'appelant le lit morceau par
             // morceau, sans tout garder en mémoire.
             flux = recue;
@@ -589,7 +686,8 @@ class ClientHttpPoli {
               headers: recue.headers,
             );
           } else {
-            // Réponse d'erreur (petite) : lue en entier pour le diagnostic.
+            // Réponse d'erreur d'un flux (petite, lue en entier pour le
+            // diagnostic) ou réponse complète d'une requête avec secret.
             reponse = await http.Response.fromStream(recue)
                 .timeout(delaiExpiration);
           }
@@ -752,6 +850,128 @@ class ClientHttpPoli {
       erreur: echec.cause,
     );
     throw echec;
+  }
+
+  /// Indique si [uri] doit recevoir les identifiants de cette vue.
+  bool _doitPorterSecret(Uri uri) {
+    final portee = _portee;
+    return _identifiants != null && portee != null && portee.couvre(uri);
+  }
+
+  /// Copie de [enTetes] avec l'en-tête des identifiants (un en-tête de même
+  /// nom, quelle que soit sa casse, est retiré : sinon les deux seraient
+  /// envoyés). Les noms réservés (User-Agent...) ont été refusés par
+  /// [avecIdentifiants] : ils ne peuvent pas être remplacés ici.
+  Map<String, String> _ajouterSecret(Map<String, String> enTetes) {
+    final identifiants = _identifiants!;
+    final nom = identifiants.nomEnTete.toLowerCase();
+    return <String, String>{
+      for (final entree in enTetes.entries)
+        if (entree.key.toLowerCase() != nom) entree.key: entree.value,
+      identifiants.nomEnTete: identifiants.valeur,
+    };
+  }
+
+  /// Envoie une requête qui porte les identifiants, en suivant à la main les
+  /// redirections : le secret n'est joint à chaque étape que si son adresse
+  /// est couverte par la portée. Dès qu'une étape sort de la portée, la
+  /// requête part sans le secret et `package:http` suit la suite seul.
+  ///
+  /// 303, ou 301/302 après un `POST` : la suite se fait en `GET` sans corps
+  /// (comportement des navigateurs, RFC 9110 section 15.4). Chaque nouvel
+  /// hôte respecte son créneau de politesse.
+  ///
+  /// LIMITE : l'attente de politesse d'une redirection est comptée dans le
+  /// délai d'expiration de la requête (20 s), ce qui reste large.
+  Future<http.StreamedResponse> _envoyerAvecSecret(
+    Uri uri,
+    String methode,
+    Map<String, String> enTetes,
+    List<int>? corps,
+  ) async {
+    var adresse = uri;
+    var methodeCourante = methode;
+    var corpsCourant = corps;
+    var entetesCourants = enTetes;
+    for (var redirections = 0; ; redirections++) {
+      final secret = _doitPorterSecret(adresse);
+      final requete = http.Request(methodeCourante, adresse)
+        ..followRedirects = !secret
+        ..headers.addAll(
+          secret ? _ajouterSecret(entetesCourants) : entetesCourants,
+        );
+      if (corpsCourant != null) {
+        requete.bodyBytes = corpsCourant;
+      }
+      final recue = await _client.send(requete);
+      String? destination;
+      for (final entree in recue.headers.entries) {
+        if (entree.key.toLowerCase() == 'location') {
+          destination = entree.value;
+        }
+      }
+      if (!secret ||
+          !_codesRedirection.contains(recue.statusCode) ||
+          destination == null) {
+        return recue;
+      }
+      // Corps de la redirection ignoré, mais lu pour libérer la connexion.
+      await recue.stream.drain<void>();
+      final suivante = adresse.resolve(destination);
+      if (redirections >= _maxRedirections) {
+        throw ErreurSource(
+          uri.toString(),
+          'Trop de redirections (plus de $_maxRedirections)',
+          codeStatut: recue.statusCode,
+        );
+      }
+      if ((suivante.scheme != 'http' && suivante.scheme != 'https') ||
+          suivante.host.isEmpty) {
+        throw ErreurSource(
+          uri.toString(),
+          'Redirection vers une adresse invalide',
+          codeStatut: recue.statusCode,
+        );
+      }
+      if (recue.statusCode == 303 ||
+          (methodeCourante == 'POST' &&
+              (recue.statusCode == 301 || recue.statusCode == 302))) {
+        methodeCourante = 'GET';
+        corpsCourant = null;
+        entetesCourants = <String, String>{
+          for (final entree in entetesCourants.entries)
+            if (entree.key.toLowerCase() != 'content-type')
+              entree.key: entree.value,
+        };
+      }
+      Journal.actuel.debogage(
+        CategorieJournal.reseau,
+        '${masquerDonneesSensibles(adresse.toString())} : redirection '
+        'HTTP ${recue.statusCode} vers '
+        '${masquerDonneesSensibles(suivante.toString())} (identifiants '
+        "d'API ${_doitPorterSecret(suivante) ? 'conservés' : 'retirés'})",
+      );
+      adresse = suivante;
+      await _reserverCreneau(adresse.host.toLowerCase(), null);
+    }
+  }
+
+  /// Remplace par `***` la valeur des identifiants (et le jeton seul, sans
+  /// son préfixe « Bearer ») si [texte] la cite : une page d'erreur peut
+  /// renvoyer la clé reçue (« clé invalide : abc... »).
+  String? _masquerSecret(String? texte) {
+    final identifiants = _identifiants;
+    if (texte == null || identifiants == null) {
+      return texte;
+    }
+    var resultat = texte.replaceAll(identifiants.valeur, '***');
+    final morceaux = identifiants.valeur.trim().split(RegExp(r'\s+'));
+    final jeton = morceaux.last;
+    // Un fragment trop court remplacerait des mots ordinaires du message.
+    if (morceaux.length > 1 && jeton.length >= 4) {
+      resultat = resultat.replaceAll(jeton, '***');
+    }
+    return resultat;
   }
 
   /// Résumé d'une requête pour le journal : code, taille reçue, durée et
@@ -925,7 +1145,10 @@ class ClientHttpPoli {
         !estContenuHtml(octets)) {
       return;
     }
-    final extraitCourt = extraitTexteImprimable(octets);
+    // LIMITE : l'extrait court est tronqué avant le masquage ; un secret
+    // coupé par la troncature laisserait voir son début (réponse « image »
+    // d'un site avec identifiants qui citerait la clé : cas très improbable).
+    final extraitCourt = _masquerSecret(extraitTexteImprimable(octets));
     // Seulement le type détecté (« page HTML », « JSON »…) : pas d'extrait.
     Journal.actuel.erreur(
       CategorieJournal.reseau,
@@ -953,8 +1176,12 @@ class ClientHttpPoli {
     if (!estContenuTexte(reponse.bodyBytes)) {
       return null;
     }
-    return extraireDebutReponse(
+    // Secret masqué sur le texte complet d'abord (une troncature au milieu
+    // de la valeur en laisserait passer le début), puis encore après le
+    // nettoyage, qui regroupe les espaces.
+    final complet = _masquerSecret(
       utf8.decode(reponse.bodyBytes, allowMalformed: true),
-    );
+    )!;
+    return _masquerSecret(extraireDebutReponse(complet));
   }
 }

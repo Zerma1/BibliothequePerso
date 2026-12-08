@@ -30,6 +30,7 @@ import '../donnees/gestionnaire_transactions.dart';
 import '../modeles/categorie.dart';
 import '../modeles/constantes.dart' show urlBaseFichiersLocaux;
 import '../modeles/erreur_base_de_donnees.dart';
+import '../modeles/identifiants_api.dart';
 import '../modeles/journal.dart';
 import '../modeles/lien_titre_source.dart';
 import '../modeles/liste_lecture.dart';
@@ -56,7 +57,14 @@ class SourceImportee {
     this.langues = const <String>[],
     this.estActive = true,
     this.configurationSelecteurs,
+    this.identifiantsApi,
   });
+
+  /// Identifiants d'API du site (`sources[].identifiantsApi`, présents
+  /// seulement si le client les a exportés), tels que lus : ils sont
+  /// vérifiés à l'écriture (`ServiceAjoutSite.validerIdentifiantsApi`).
+  /// `null` si absents ou illisibles (anciens fichiers : rien à restaurer).
+  final IdentifiantsApi? identifiantsApi;
 
   /// Position du site dans le fichier (1 pour le premier).
   final int numero;
@@ -368,7 +376,13 @@ class ResultatImport {
     this.progressionsEnAttente = 0,
     this.chapitresMarquesLus = 0,
     this.progressionReprise = false,
+    this.identifiantsApiRestaures = 0,
   });
+
+  /// Sites dont les identifiants d'API du fichier ont été enregistrés (sites
+  /// ajoutés, ou sites déjà présents qui n'en avaient pas : ceux de
+  /// l'appareil ne sont jamais remplacés).
+  final int identifiantsApiRestaures;
 
   /// Titres dont la progression de lecture du fichier (ticket #2) a été
   /// appliquée tout de suite : au moins un chapitre est passé « lu ».
@@ -451,6 +465,12 @@ class ResultatImport {
     final tampon = StringBuffer('${parties.join(', ')}.');
     if (reglagesGenerauxAppliques) {
       tampon.write(' Langues et niveaux de contenu repris du fichier.');
+    }
+    if (identifiantsApiRestaures > 0) {
+      tampon.write(
+        " Identifiants d'API restaurés pour "
+        '${pluriel(identifiantsApiRestaures, 'site', 'sites')}.',
+      );
     }
     if (archiveCompleteActivee) {
       tampon.write(
@@ -692,7 +712,9 @@ class ServiceImport {
       '${resultat.titresAjoutes} titre(s) ajouté(s), '
       '${resultat.titresCompletes} complété(s), ${resultat.titresIgnores} '
       'déjà présent(s), ${resultat.sitesAjoutes} site(s), '
-      '${resultat.listesAjoutees} liste(s), ${resultat.regroupementsAjoutes} '
+      '${resultat.listesAjoutees} liste(s), '
+      "${resultat.identifiantsApiRestaures} site(s) avec identifiants d'API "
+      'restaurés, ${resultat.regroupementsAjoutes} '
       'regroupement(s), progression reprise pour '
       '${resultat.progressionsAppliquees} titre(s) '
       '(${resultat.chapitresMarquesLus} chapitre(s) lu(s)), '
@@ -961,7 +983,19 @@ class ServiceImport {
       langues: ServiceParametres.nettoyerLangues(_textes(brut, 'langues')),
       estActive: _booleen(brut, 'active', defaut: true),
       configurationSelecteurs: _texte(brut, 'configurationSelecteurs'),
+      identifiantsApi: _identifiantsApi(brut['identifiantsApi']),
     );
+  }
+
+  /// Identifiants d'API d'un site du fichier (`{nomEnTete, valeur}`), ou
+  /// `null` si le champ est absent (fichiers d'avant la 0.7.1, ou export
+  /// sans l'option) ou n'a pas cette forme. Fonction pure.
+  static IdentifiantsApi? _identifiantsApi(Object? brut) {
+    if (brut is! Map<String, Object?>) return null;
+    final nom = _texte(brut, 'nomEnTete');
+    final valeur = _texte(brut, 'valeur');
+    if (nom == null || valeur == null) return null;
+    return IdentifiantsApi(nomEnTete: nom, valeur: valeur);
   }
 
   /// Titre lu dans [brut], ou l'erreur qui l'écarte. [progressionIncluse] à
@@ -1276,6 +1310,7 @@ class ServiceImport {
       progressionsEnAttente: ecriture.progressionsEnAttente,
       chapitresMarquesLus: ecriture.chapitresMarquesLus,
       progressionReprise: ecriture.progressions != null,
+      identifiantsApiRestaures: ecriture.identifiantsApiRestaures,
       erreurs: <ErreurLigneImport>[
         ...contenu.erreursLecture,
         ...ecriture.erreurs,
@@ -1329,6 +1364,11 @@ class _Ecriture {
   int sitesAjoutes = 0;
   int listesAjoutees = 0;
   int regroupementsAjoutes = 0;
+  int identifiantsApiRestaures = 0;
+
+  /// Sites de la base qui ont déjà des identifiants d'API (lus avant toute
+  /// écriture) : ceux du fichier ne les remplacent jamais.
+  final Set<int> _sourcesAvecIdentifiants = <int>{};
 
   /// `true` si l'import a activé « Archive complète » (elle ne l'était pas).
   bool archiveCompleteActivee = false;
@@ -1339,6 +1379,15 @@ class _Ecriture {
       executeur: _executeur,
     )) {
       _retenirSource(source);
+    }
+    // Lecture groupée (une requête) seulement si le fichier contient des
+    // identifiants : un ancien fichier n'en a jamais.
+    if (_contenu.sources.any((source) => source.identifiantsApi != null)) {
+      _sourcesAvecIdentifiants.addAll(
+        (await _service._depotSources.chargerTousIdentifiantsApi(
+          executeur: _executeur,
+        )).keys,
+      );
     }
     for (final liste in await _service._depotListes.chargerListes(
       executeur: _executeur,
@@ -1391,7 +1440,13 @@ class _Ecriture {
   /// adresse ou même hôte) est gardé tel quel, réglages du client compris.
   Future<void> importerSources() async {
     for (final importee in _contenu.sources) {
-      if (_trouverSource(importee.urlBase, importee.urlBase) != null) continue;
+      final existante = _trouverSource(importee.urlBase, importee.urlBase);
+      if (existante != null) {
+        // Site déjà configuré : gardé tel quel, mais ses identifiants
+        // d'API manquants sont restaurés (exigence du client).
+        await _restaurerIdentifiants(importee, existante);
+        continue;
+      }
       final type = importee.type;
       if (type == null) {
         erreurs.add(
@@ -1431,7 +1486,64 @@ class _Ecriture {
             message: erreur.message,
           ),
         );
+        continue;
       }
+      await _restaurerIdentifiants(
+        importee,
+        _trouverSource(importee.urlBase, importee.urlBase),
+      );
+    }
+  }
+
+  /// Enregistre les identifiants d'API de [importee] (s'il en a) pour le
+  /// site [source] de la base, sauf s'il en a déjà : ceux de l'appareil ne
+  /// sont jamais remplacés (règle de l'import : rien n'est remplacé).
+  ///
+  /// Des identifiants refusés (`ServiceAjoutSite.validerIdentifiantsApi` :
+  /// en-tête invalide ou réservé, fichier modifié à la main) ne bloquent
+  /// pas le site : le refus est noté sur sa ligne, décidé avant l'écriture
+  /// (il n'annule rien). Aucun message ne contient la valeur.
+  Future<void> _restaurerIdentifiants(
+    SourceImportee importee,
+    Source? source,
+  ) async {
+    final brut = importee.identifiantsApi;
+    final id = source?.id;
+    if (brut == null || id == null || _sourcesAvecIdentifiants.contains(id)) {
+      return;
+    }
+    final IdentifiantsApi identifiants;
+    try {
+      identifiants = ServiceAjoutSite.validerIdentifiantsApi(brut);
+    } on ErreurService catch (erreur) {
+      erreurs.add(
+        ErreurLigneImport(
+          partie: PartieImport.site,
+          numero: importee.numero,
+          nom: importee.nom,
+          message: "importé sans ses identifiants d'API : ${erreur.message}",
+        ),
+      );
+      return;
+    }
+    try {
+      await _service._depotSources.enregistrerIdentifiantsApi(
+        id,
+        identifiants,
+        executeur: _executeur,
+      );
+      _sourcesAvecIdentifiants.add(id);
+      identifiantsApiRestaures++;
+    } on ErreurBaseDeDonnees catch (erreur) {
+      if (_toutOuRien) rethrow;
+      erreurs.add(
+        ErreurLigneImport(
+          partie: PartieImport.site,
+          numero: importee.numero,
+          nom: importee.nom,
+          message: erreur.message,
+        ),
+      );
     }
   }
 

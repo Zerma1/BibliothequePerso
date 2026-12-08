@@ -20,8 +20,8 @@ void main() {
     await base.close();
   });
 
-  test('la version du schéma est 16 et correspond à la base ouverte', () async {
-    expect(versionSchema, 16);
+  test('la version du schéma est 17 et correspond à la base ouverte', () async {
+    expect(versionSchema, 17);
     expect(await base.getVersion(), versionSchema);
   });
 
@@ -1965,7 +1965,10 @@ void main() {
       try {
         expect(await version12.getVersion(), versionSchema);
         for (final table in tables) {
-          final apres = await version12.query(table, orderBy: 'rowid');
+          final apres = sansMigration17(
+            table,
+            await version12.query(table, orderBy: 'rowid'),
+          );
           expect(
             switch (table) {
               'titres' => sansColonnes(apres, const <String>{
@@ -2075,7 +2078,10 @@ void main() {
       try {
         expect(await version13.getVersion(), versionSchema);
         for (final table in tables) {
-          final apres = await version13.query(table, orderBy: 'rowid');
+          final apres = sansMigration17(
+            table,
+            await version13.query(table, orderBy: 'rowid'),
+          );
           expect(
             table == 'chapitres'
                 ? sansColonnes(apres, const <String>{'origine'})
@@ -2183,7 +2189,10 @@ void main() {
           expect(await version14.getVersion(), versionSchema);
           for (final table in tables) {
             expect(
-              await version14.query(table, orderBy: 'rowid'),
+              sansMigration17(
+                table,
+                await version14.query(table, orderBy: 'rowid'),
+              ),
               avant[table],
               reason: 'table $table',
             );
@@ -2274,7 +2283,10 @@ void main() {
         expect(await version16.getVersion(), versionSchema);
         for (final table in tables) {
           expect(
-            await version16.query(table, orderBy: 'rowid'),
+            sansMigration17(
+              table,
+              await version16.query(table, orderBy: 'rowid'),
+            ),
             avant[table],
             reason: 'table $table',
           );
@@ -2349,6 +2361,138 @@ void main() {
       await dossier.delete(recursive: true);
     }
   });
+
+  test('la migration 16 → 17 ne perd rien, ajoute date_ouverture, son index '
+      'partiel et les identifiants d\'API des sources', () async {
+    final dossier = await Directory.systemTemp.createTemp('migration17_test_');
+    final chemin = p.join(dossier.path, 'version16.db');
+    try {
+      final version16 = await databaseFactoryFfi.openDatabase(
+        chemin,
+        options: OpenDatabaseOptions(
+          version: 16,
+          onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
+          onCreate: (db, version) => appliquerMigrations(db, 0, 16),
+        ),
+      );
+      final idSource = await version16.insert('sources', <String, Object?>{
+        'nom': 'MangaDex',
+        'url_base': 'https://mangadex.org',
+        'type_source': 'mangaDex',
+        'configuration_selecteurs': '{"a":1}',
+      });
+      final idTitre = await version16.insert('titres', <String, Object?>{
+        'id_source': idSource,
+        'url_titre': 'https://mangadex.org/title/abc',
+        'nom': 'Titre',
+        'type_titre': 'manga',
+        'description_perso': 'Ma note',
+      });
+      await version16.insert('chapitres', <String, Object?>{
+        'id_titre': idTitre,
+        'url_chapitre': 'https://mangadex.org/chapter/1',
+        'nom': 'Chapitre 1',
+        'numero': 1.5,
+        'est_lu': 1,
+        'est_garde': 1,
+        'nom_archive': 'manga/Titre/ch1.5.zip',
+      });
+      await version16.insert('progressions_importees', <String, Object?>{
+        'id_titre': idTitre,
+        'numero': 3.0,
+        'date_import': 7,
+      });
+      const tables = <String>[
+        'sources',
+        'titres',
+        'titres_sources',
+        'chapitres',
+        'listes',
+        'progressions_importees',
+      ];
+      final avant = <String, List<Map<String, Object?>>>{
+        for (final table in tables)
+          table: await version16.query(table, orderBy: 'rowid'),
+      };
+      expect(await version16.getVersion(), 16);
+      await version16.close();
+
+      final version17 = await ouvrirBaseDeDonnees(
+        chemin: chemin,
+        fabrique: databaseFactoryFfi,
+      );
+      try {
+        expect(await version17.getVersion(), versionSchema);
+        for (final table in tables) {
+          final apres = await version17.query(table, orderBy: 'rowid');
+          expect(
+            sansMigration17(table, apres),
+            avant[table],
+            reason: 'table $table',
+          );
+        }
+        // Les nouvelles colonnes existent et valent NULL partout.
+        final chapitre = (await version17.query('chapitres')).single;
+        expect(chapitre.containsKey('date_ouverture'), isTrue);
+        expect(chapitre['date_ouverture'], isNull);
+        final source = (await version17.query('sources')).single;
+        expect(source['api_nom_en_tete'], isNull);
+        expect(source['api_valeur'], isNull);
+
+        // Index partiel sur (id_titre, date_ouverture).
+        final index = await version17.query(
+          'sqlite_master',
+          columns: <String>['sql'],
+          where: 'type = ? AND name = ?',
+          whereArgs: <Object?>['index', 'index_chapitres_ouverture'],
+        );
+        expect(index.single['sql'], contains('WHERE date_ouverture IS NOT'));
+
+        // CHECK : jamais de texte vide, les deux colonnes ensemble.
+        Future<void> ecrire(Map<String, Object?> valeurs) => version17.update(
+          'sources',
+          valeurs,
+          where: 'id = ?',
+          whereArgs: <Object?>[idSource],
+        );
+        await expectLater(
+          ecrire(<String, Object?>{
+            'api_nom_en_tete': 'X-API-Key',
+            'api_valeur': null,
+          }),
+          throwsA(isA<DatabaseException>()),
+        );
+        await expectLater(
+          ecrire(<String, Object?>{
+            'api_nom_en_tete': null,
+            'api_valeur': 'cle',
+          }),
+          throwsA(isA<DatabaseException>()),
+        );
+        await expectLater(
+          ecrire(<String, Object?>{'api_nom_en_tete': '', 'api_valeur': 'x'}),
+          throwsA(isA<DatabaseException>()),
+        );
+        await expectLater(
+          ecrire(<String, Object?>{
+            'api_nom_en_tete': 'X-API-Key',
+            'api_valeur': '',
+          }),
+          throwsA(isA<DatabaseException>()),
+        );
+        await ecrire(<String, Object?>{
+          'api_nom_en_tete': 'X-API-Key',
+          'api_valeur': 'cle',
+        });
+        expect((await version17.query('sources')).single['api_valeur'], 'cle');
+        expect(await version17.rawQuery('PRAGMA foreign_key_check'), isEmpty);
+      } finally {
+        await version17.close();
+      }
+    } finally {
+      await dossier.delete(recursive: true);
+    }
+  });
 }
 
 /// Annule, dans les [lignes] de [table] lues après toutes les migrations,
@@ -2359,6 +2503,7 @@ void main() {
 ///   lignes suivantes décalées d'un cran.
 /// - Migration 12 sur `titres` : colonne `description_perso` retirée.
 /// - Migration 13 sur `chapitres` : colonne `origine` retirée.
+/// - Migration 17 : voir [sansMigration17].
 ///
 /// Les autres tables sont renvoyées telles quelles.
 List<Map<String, Object?>> sansMigrationsRecentes(
@@ -2369,7 +2514,10 @@ List<Map<String, Object?>> sansMigrationsRecentes(
     return sansColonnes(lignes, const <String>{'description_perso'});
   }
   if (table == 'chapitres') {
-    return sansColonnes(lignes, const <String>{'origine'});
+    return sansColonnes(lignes, const <String>{'origine', 'date_ouverture'});
+  }
+  if (table == 'sources') {
+    return sansMigration17(table, lignes);
   }
   if (table != 'listes') {
     return lignes;
@@ -2384,6 +2532,20 @@ List<Map<String, Object?>> sansMigrationsRecentes(
         },
   ];
 }
+
+/// Colonnes ajoutées par la migration 17, par table.
+const Map<String, Set<String>> colonnesMigration17 = <String, Set<String>>{
+  'chapitres': <String>{'date_ouverture'},
+  'sources': <String>{'api_nom_en_tete', 'api_valeur'},
+};
+
+/// Annule, dans les [lignes] de [table], l'effet de la migration 17 (ses
+/// colonnes retirées) : sert à comparer une table avant et après une
+/// migration plus ancienne.
+List<Map<String, Object?>> sansMigration17(
+  String table,
+  List<Map<String, Object?>> lignes,
+) => sansColonnes(lignes, colonnesMigration17[table] ?? const <String>{});
 
 /// Copie de [lignes] sans les [colonnes] données : sert à comparer une
 /// table avant et après une migration qui lui a ajouté des colonnes.

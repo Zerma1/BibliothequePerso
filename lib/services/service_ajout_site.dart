@@ -4,14 +4,17 @@ library;
 import 'dart:convert';
 
 import '../donnees/depot_sources.dart';
+import '../modeles/identifiants_api.dart';
 import '../modeles/journal.dart';
 import '../modeles/source.dart';
 import '../sources/client_http_poli.dart';
 import '../sources/detecteur_type_site.dart';
 import '../sources/erreur_source.dart';
 import '../sources/lisibilite_site.dart';
+import '../sources/portee_identifiants.dart' show verifierIdentifiantsApi;
 import '../sources/rapport_erreur_source.dart' show extraireDebutReponse;
 import '../sources/source_generique.dart' show ConfigurationGenerique;
+import 'constantes_services.dart' show dureeCacheIdentifiantsApi;
 import 'erreur_service.dart';
 import 'service_bibliotheque.dart' show ServiceBibliotheque;
 
@@ -24,18 +27,29 @@ class ServiceAjoutSite {
   /// le client est lisible (voir [ajouterSite]). Il doit être le client
   /// unique de l'application (délai par domaine partagé). Sans lui, cette
   /// vérification n'est pas faite.
-  const ServiceAjoutSite(
+  ///
+  /// [horloge] (tests) : heure courante, pour la durée de validité du cache
+  /// des identifiants d'API ([chargerTousIdentifiantsApi]).
+  ServiceAjoutSite(
     this._depotSources,
     this._detecteur, {
     ClientHttpPoli? client,
+    DateTime Function()? horloge,
     // Un paramètre nommé ne peut pas être privé en Dart : champ privé
     // initialisé dans la liste d'initialisation.
     // ignore: prefer_initializing_formals
-  }) : _client = client;
+  }) : _client = client,
+       _horloge = horloge ?? DateTime.now;
 
   final DepotSources _depotSources;
   final DetecteurTypeSite _detecteur;
   final ClientHttpPoli? _client;
+  final DateTime Function() _horloge;
+
+  /// Lecture groupée des identifiants d'API en cache (voir
+  /// [chargerTousIdentifiantsApi]), avec l'heure de sa demande.
+  Future<Map<int, IdentifiantsApi>>? _cacheIdentifiants;
+  DateTime? _dateCacheIdentifiants;
 
   /// Ramène une URL quelconque du site à son URL de base (`schéma://hôte`).
   ///
@@ -83,15 +97,23 @@ class ServiceAjoutSite {
   /// lisible ? »). Vérification faite seulement si le service a reçu le
   /// client HTTP.
   ///
+  /// **Site lu par une API** : [identifiantsApi] (facultatifs) sont
+  /// vérifiés avant toute requête ([validerIdentifiantsApi], [ErreurService]
+  /// sinon), envoyés pendant la détection du type, puis enregistrés avec la
+  /// source. Pour un site déjà configuré, ils remplacent ses identifiants
+  /// (le client vient de les saisir pour ce site).
+  ///
   /// Lève une `ErreurSource` (URL invalide, site injoignable, page
   /// illisible), une [ErreurService] ([typeForce] incohérent avec le site,
-  /// voir [erreurTypeSite]) ou une `ErreurBaseDeDonnees`.
+  /// voir [erreurTypeSite] ; identifiants refusés) ou une
+  /// `ErreurBaseDeDonnees`.
   Future<Source> ajouterSite(
     String url, {
     String? nom,
     String langueParDefaut = '',
     TypeSource? typeForce,
     String? configurationSelecteurs,
+    IdentifiantsApi? identifiantsApi,
   }) async {
     // Seule la racine du site est journalisée : l'adresse collée peut
     // contenir des paramètres personnels.
@@ -103,11 +125,13 @@ class ServiceAjoutSite {
         langueParDefaut: langueParDefaut,
         typeForce: typeForce,
         configurationSelecteurs: configurationSelecteurs,
+        identifiantsApi: identifiantsApi,
       );
       Journal.actuel.info(
         CategorieJournal.bibliotheque,
         'Site ajouté ou déjà configuré : ${source.urlBase} (n°${source.id}, '
-        'type ${source.typeSource.name})',
+        'type ${source.typeSource.name}'
+        "${identifiantsApi == null ? '' : ", identifiants d'API enregistrés"})",
       );
       return source;
     } catch (erreur) {
@@ -129,15 +153,25 @@ class ServiceAjoutSite {
     String langueParDefaut = '',
     TypeSource? typeForce,
     String? configurationSelecteurs,
+    IdentifiantsApi? identifiantsApi,
   }) async {
     final uri = DetecteurTypeSite.validerUrl(url);
     final urlBase = calculerUrlBase(uri);
+    // Vérifiés avant toute requête : des identifiants mal formés ne doivent
+    // ni partir vers le site, ni laisser un site enregistré sans eux.
+    final identifiants = identifiantsApi == null
+        ? null
+        : validerIdentifiantsApi(identifiantsApi);
 
     // Recherche par hôte normalisé (www. et m. retirés) plutôt que par URL de
     // base exacte : sinon coller une adresse mobile (m.webtoons.com) d'un site
     // déjà configuré en www. créerait un doublon.
     final existante = await trouverSourcePourUrl(url);
     if (existante != null) {
+      final id = existante.id;
+      if (identifiants != null && id != null) {
+        await enregistrerIdentifiantsApi(id, identifiants);
+      }
       return existante;
     }
 
@@ -149,7 +183,11 @@ class ServiceAjoutSite {
     }
     // Une ErreurSource du détecteur remonte telle quelle : le type n'est pas
     // encore connu à ce stade (le rapport d'erreur indiquera « inconnu »).
-    final type = typeForce ?? await _detecteur.detecter(urlBase);
+    // Les identifiants accompagnent la détection : un site lu par une API
+    // peut refuser une page demandée sans eux.
+    final type =
+        typeForce ??
+        await _detecteur.detecter(urlBase, identifiantsApi: identifiants);
     if (typeForce == null && type == TypeSource.generique) {
       // Réseau d'abord : un refus ici n'a encore rien écrit.
       await _verifierPageCollee(uri, configurationSelecteurs);
@@ -158,7 +196,7 @@ class ServiceAjoutSite {
         ? proposerNom(uri)
         : nom.trim();
 
-    return _depotSources.enregistrerSource(
+    final source = await _depotSources.enregistrerSource(
       Source(
         nom: nomFinal,
         urlBase: urlBase,
@@ -166,6 +204,163 @@ class ServiceAjoutSite {
         langueParDefaut: langueParDefaut.trim().toLowerCase(),
       ),
     );
+    final id = source.id;
+    if (identifiants != null && id != null) {
+      // LIMITE : deux écritures sans transaction commune (le dépôt ouvre la
+      // sienne pour chacune). Si les identifiants ne peuvent pas être
+      // écrits, le site créé à l'instant est retiré : le client recommence
+      // l'ajout plutôt que de garder un site qui ne pourrait pas être lu.
+      try {
+        await enregistrerIdentifiantsApi(id, identifiants);
+      } catch (_) {
+        try {
+          await _depotSources.supprimerSource(id);
+        } catch (erreur) {
+          Journal.actuel.avertissement(
+            CategorieJournal.bibliotheque,
+            "Site n°$id non retiré après l'échec de l'enregistrement de ses "
+            "identifiants d'API",
+            erreur: erreur,
+          );
+        }
+        rethrow;
+      }
+    }
+    return source;
+  }
+
+  // ------------------------------------------------- Identifiants d'API
+
+  /// Identifiants vérifiés et nettoyés : nom d'en-tête et valeur sans
+  /// espaces autour (un copier-coller en ajoute souvent). Fonction pure.
+  ///
+  /// Lève une [ErreurService] au message clair (sans jamais la valeur) si
+  /// le nom d'en-tête est vide ou invalide, si la valeur est vide ou
+  /// contient un retour à la ligne, ou si l'en-tête est géré par
+  /// l'application (User-Agent, Referer…), mêmes règles que l'envoi
+  /// (`verifierIdentifiantsApi` de lib/sources).
+  static IdentifiantsApi validerIdentifiantsApi(IdentifiantsApi identifiants) {
+    final propres = IdentifiantsApi(
+      nomEnTete: identifiants.nomEnTete.trim(),
+      valeur: identifiants.valeur.trim(),
+    );
+    if (propres.nomEnTete.isEmpty) {
+      throw const ErreurService(
+        "Identifiants d'API refusés : le nom de l'en-tête est vide "
+        '(par exemple « Authorization » ou « X-API-Key »).',
+      );
+    }
+    try {
+      propres.verifier();
+    } on ArgumentError catch (erreur) {
+      // Messages du modèle : jamais la valeur ; le nom de l'en-tête, lui,
+      // n'est pas secret et aide le client à corriger sa saisie.
+      throw ErreurService(
+        erreur.name == 'nomEnTete'
+            ? "Identifiants d'API refusés : « ${propres.nomEnTete} » n'est "
+                  "pas un nom d'en-tête HTTP valide (lettres, chiffres et "
+                  'tirets, sans espace ni deux-points).'
+            : "Identifiants d'API refusés : ${erreur.message}",
+        cause: erreur,
+      );
+    }
+    try {
+      // Mêmes règles que l'envoi : en-têtes réservés (User-Agent…).
+      verifierIdentifiantsApi(propres, '');
+    } on ErreurSource catch (erreur) {
+      // Le message de lib/sources ne cite jamais la valeur secrète.
+      throw ErreurService('${erreur.message}.', cause: erreur);
+    }
+    return propres;
+  }
+
+  /// Identifiants d'API du site [idSource], ou `null` s'il n'en a pas (pour
+  /// préremplir le formulaire du site ; l'affichage passe par
+  /// `IdentifiantsApi.masquee`). Lecture directe en base, jamais en cache.
+  Future<IdentifiantsApi?> chargerIdentifiantsApi(int idSource) =>
+      _depotSources.chargerIdentifiantsApi(idSource);
+
+  /// Identifiants d'API de tous les sites qui en ont, par identifiant de
+  /// source, lus en une seule requête.
+  ///
+  /// Sert à la création des adaptateurs de sites (`ServiceBibliotheque`) :
+  /// une vérification des mises à jour en crée un par titre et par site, la
+  /// lecture est donc gardée [dureeCacheIdentifiantsApi]. Le cache est vidé
+  /// par chaque modification faite ici ([enregistrerIdentifiantsApi],
+  /// [effacerIdentifiantsApi], [ajouterSite], [supprimerSource]).
+  ///
+  /// LIMITE : une écriture faite par un autre service (import) n'est vue
+  /// qu'après [dureeCacheIdentifiantsApi] au plus.
+  Future<Map<int, IdentifiantsApi>> chargerTousIdentifiantsApi() {
+    final cache = _cacheIdentifiants;
+    final date = _dateCacheIdentifiants;
+    final maintenant = _horloge();
+    if (cache != null &&
+        date != null &&
+        !maintenant.isBefore(date) &&
+        maintenant.difference(date) < dureeCacheIdentifiantsApi) {
+      return cache;
+    }
+    final lecture = _depotSources.chargerTousIdentifiantsApi();
+    _cacheIdentifiants = lecture;
+    _dateCacheIdentifiants = maintenant;
+    // Une lecture en échec n'est pas gardée : la suivante réessaie.
+    lecture.then<void>(
+      (_) {},
+      onError: (Object _) {
+        if (identical(_cacheIdentifiants, lecture)) _viderCacheIdentifiants();
+      },
+    );
+    return lecture;
+  }
+
+  /// Enregistre les identifiants d'API du site [idSource] (remplace les
+  /// précédents), après [validerIdentifiantsApi].
+  ///
+  /// Lève une [ErreurService] si les identifiants sont refusés (rien n'est
+  /// écrit), une `ErreurBaseDeDonnees` si le site n'existe pas ou si
+  /// l'écriture échoue. Le journal ne note que le nom de l'en-tête.
+  Future<void> enregistrerIdentifiantsApi(
+    int idSource,
+    IdentifiantsApi identifiants,
+  ) async {
+    final propres = validerIdentifiantsApi(identifiants);
+    try {
+      await _depotSources.enregistrerIdentifiantsApi(idSource, propres);
+    } on ArgumentError catch (erreur) {
+      // Filet de sécurité : le dépôt revérifie la forme ; son message ne
+      // contient jamais la valeur.
+      throw ErreurService(
+        "Identifiants d'API refusés : ${erreur.message}",
+        cause: erreur,
+      );
+    } finally {
+      _viderCacheIdentifiants();
+    }
+    Journal.actuel.info(
+      CategorieJournal.bibliotheque,
+      "Identifiants d'API du site n°$idSource enregistrés (en-tête "
+      '« ${propres.nomEnTete} »)',
+    );
+  }
+
+  /// Efface les identifiants d'API du site [idSource] (le site est ensuite
+  /// lu sans eux). Lève une `ErreurBaseDeDonnees` si le site n'existe pas.
+  Future<void> effacerIdentifiantsApi(int idSource) async {
+    try {
+      await _depotSources.enregistrerIdentifiantsApi(idSource, null);
+    } finally {
+      _viderCacheIdentifiants();
+    }
+    Journal.actuel.info(
+      CategorieJournal.bibliotheque,
+      "Identifiants d'API du site n°$idSource effacés",
+    );
+  }
+
+  void _viderCacheIdentifiants() {
+    _cacheIdentifiants = null;
+    _dateCacheIdentifiants = null;
   }
 
   /// Types à essayer, dans l'ordre, pour lire un site **non configuré** dont
@@ -550,6 +745,8 @@ class ServiceAjoutSite {
   /// titres, pour ne jamais effacer une partie de la bibliothèque.
   Future<void> supprimerSource(int idSource) async {
     await _depotSources.supprimerSource(idSource);
+    // Ses identifiants d'API disparaissent avec la ligne.
+    _viderCacheIdentifiants();
     Journal.actuel.info(
       CategorieJournal.bibliotheque,
       'Site n°$idSource supprimé',

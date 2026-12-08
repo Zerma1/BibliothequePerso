@@ -27,6 +27,7 @@ import '../modeles/chapitre_avec_titre.dart';
 import '../modeles/constantes.dart';
 import '../modeles/erreur_base_de_donnees.dart';
 import '../modeles/fiche_titre.dart';
+import '../modeles/identifiants_api.dart';
 import '../modeles/journal.dart';
 import '../modeles/lien_titre_source.dart';
 import '../modeles/liste_lecture.dart';
@@ -283,7 +284,9 @@ class ServiceBibliotheque {
     StockageTelechargements? stockage,
     DepotTitresSources? depotTitresSources,
     DepotProgressionsImportees? depotProgressionsImportees,
-  }) : _depotTitresSources = depotTitresSources,
+    DateTime Function()? horloge,
+  }) : _horloge = horloge ?? DateTime.now,
+       _depotTitresSources = depotTitresSources,
        _depotProgressionsImportees = depotProgressionsImportees,
        _depotSources = depotSources,
        _depotTitres = depotTitres,
@@ -304,6 +307,10 @@ class ServiceBibliotheque {
   final FabriqueSources _fabriqueSources;
   final ServiceAjoutSite _serviceAjoutSite;
   final ClientHttpPoli _client;
+
+  /// Heure courante (les tests la fixent) : date d'ouverture d'un chapitre
+  /// (« Lus récemment », [enregistrerOuvertureChapitre]).
+  final DateTime Function() _horloge;
 
   /// Adresse d'un titre retrouvée depuis celle d'un de ses chapitres
   /// (ticket #9) ; même client que le reste du service (délais par domaine
@@ -2005,9 +2012,14 @@ class ServiceBibliotheque {
   /// `pornographic`).
   Future<List<Titre>> rechercherSurSource(Source source, String requete) async {
     final niveaux = await _serviceParametres?.chargerNiveauxContenu();
+    final identifiants = await _identifiantsApiDe(source);
     try {
       return await _fabriqueSources
-          .creer(source, niveauxContenuRecherche: niveaux)
+          .creer(
+            source,
+            niveauxContenuRecherche: niveaux,
+            identifiantsApi: identifiants,
+          )
           .rechercher(requete);
     } on ErreurSource catch (erreur) {
       throw erreur.avecContexte(typeDetecte: source.typeSource);
@@ -2036,7 +2048,24 @@ class ServiceBibliotheque {
       ...languesPreferees(source, general: general),
       ...general,
     }.join(',');
-    return _fabriqueSources.creer(source.copierAvec(langueParDefaut: langues));
+    return _fabriqueSources.creer(
+      source.copierAvec(langueParDefaut: langues),
+      identifiantsApi: await _identifiantsApiDe(source),
+    );
+  }
+
+  /// Identifiants d'API du site [source] (fournis par le client), ou `null`
+  /// s'il n'en a pas ou n'est pas encore enregistré (site détecté pendant
+  /// un ajout automatique).
+  ///
+  /// Lecture groupée de tous les sites, gardée un court moment par
+  /// `ServiceAjoutSite.chargerTousIdentifiantsApi` : une vérification des
+  /// mises à jour crée un adaptateur par titre et par site, sans relire la
+  /// table des sources à chaque fois.
+  Future<IdentifiantsApi?> _identifiantsApiDe(Source source) async {
+    final id = source.id;
+    if (id == null) return null;
+    return (await _serviceAjoutSite.chargerTousIdentifiantsApi())[id];
   }
 
   /// Fiche et chapitres de [urlTitre] sur [source] (réseau seulement).
@@ -2405,6 +2434,91 @@ class ServiceBibliotheque {
   /// Marque un chapitre lu ou non lu.
   Future<void> marquerLu(int idChapitre, {bool estLu = true}) =>
       _depotChapitres.marquerLu(idChapitre, estLu: estLu);
+
+  // ------------------------------------------------------ Lus récemment
+
+  /// Note que le client vient d'ouvrir le chapitre [idChapitre] (historique
+  /// « Lus récemment », ticket #19), à l'heure de l'appareil. À appeler à
+  /// **chaque** ouverture, lu jusqu'au bout ou non : lecteur de
+  /// l'application, navigateur intégré (déjà fait par
+  /// `ServiceLectureWeb.noterChapitreAffiche`), ouverture sur le site dans
+  /// le navigateur du système.
+  ///
+  /// Seule la date d'ouverture change (ni l'état lu, ni le téléchargement).
+  /// Renvoie `false` si le chapitre n'existe plus ou si l'écriture a
+  /// échoué. **Ne lève aucune exception** : l'historique est un confort,
+  /// une erreur de base ne doit pas empêcher la lecture ; elle est
+  /// journalisée.
+  Future<bool> enregistrerOuvertureChapitre(int idChapitre) =>
+      enregistrerOuvertureSansErreur(
+        _depotChapitres,
+        idChapitre,
+        _horloge(),
+        origine: 'ouverture',
+      );
+
+  /// Écriture commune à [enregistrerOuvertureChapitre] et au navigateur
+  /// intégré (`ServiceLectureWeb`) : date d'ouverture [date] (en UTC) du
+  /// chapitre [idChapitre] ; `false` si le chapitre n'existe plus ou si
+  /// l'écriture échoue (journalisée avec [origine]). Ne lève aucune
+  /// exception.
+  ///
+  /// Statique (dépôt en paramètre) : partagée sans ajouter de méthode
+  /// d'instance que les faux services des tests de l'interface devraient
+  /// recopier.
+  static Future<bool> enregistrerOuvertureSansErreur(
+    DepotChapitres depot,
+    int idChapitre,
+    DateTime date, {
+    required String origine,
+  }) async {
+    try {
+      return await depot.enregistrerOuvertureChapitre(idChapitre, date.toUtc());
+    } on Exception catch (erreur) {
+      // Seules les exceptions (base illisible, verrou…) sont rattrapées :
+      // un défaut de programmation (`Error`) doit rester visible.
+      Journal.actuel.avertissement(
+        CategorieJournal.bibliotheque,
+        'Lus récemment : $origine du chapitre n°$idChapitre non enregistrée',
+        erreur: erreur,
+      );
+      return false;
+    }
+  }
+
+  /// Historique « Lus récemment » : pour chaque titre, son dernier chapitre
+  /// ouvert (date dans `ChapitreAvecTitre.chapitre.dateOuverture`, en UTC),
+  /// du plus récent au plus ancien, au plus [limite] titres.
+  ///
+  /// [limite] est ramenée entre 0 et [limiteMaxLusRecemment] (une limite
+  /// nulle ou négative donne une liste vide). Base seulement : une seule
+  /// requête, quelle que soit la taille de la bibliothèque.
+  Future<List<ChapitreAvecTitre>> chargerLusRecemment({
+    int limite = limiteLusRecemmentParDefaut,
+  }) {
+    final bornee = limite.clamp(0, limiteMaxLusRecemment);
+    if (bornee == 0) return Future.value(const <ChapitreAvecTitre>[]);
+    return _depotChapitres.chargerLusRecemment(limite: bornee);
+  }
+
+  /// Efface l'historique « Lus récemment » : tout, ou seulement le titre
+  /// [idTitre] (il disparaît alors de [chargerLusRecemment]). Renvoie le
+  /// nombre de chapitres dont la date d'ouverture a été effacée. Rien
+  /// d'autre ne change (état lu, positions de lecture, téléchargements).
+  ///
+  /// Laisse passer l'erreur de la base si l'écriture échoue (l'interface
+  /// l'affiche : le client a demandé l'effacement et doit savoir s'il a
+  /// échoué).
+  Future<int> effacerLusRecemment({int? idTitre}) async {
+    final effaces = await _depotChapitres.effacerOuvertures(idTitre: idTitre);
+    Journal.actuel.info(
+      CategorieJournal.bibliotheque,
+      'Lus récemment : historique effacé '
+      '(${idTitre == null ? 'tous les titres' : 'titre n°$idTitre'}, '
+      '$effaces chapitre(s))',
+    );
+    return effaces;
+  }
 
   /// Marque tous les chapitres d'un titre lus ou non lus.
   Future<void> marquerTousLus(int idTitre, {bool estLu = true}) =>
@@ -2991,7 +3105,10 @@ class ServiceBibliotheque {
     final source = await _exigerSource(titre);
     // Fichier importé : pas de site, donc pas de couverture à proposer.
     if (source.estFichiersLocaux) return const <CouvertureSite>[];
-    final adaptateur = _fabriqueSources.creer(source);
+    final adaptateur = _fabriqueSources.creer(
+      source,
+      identifiantsApi: await _identifiantsApiDe(source),
+    );
     if (adaptateur is! SourceAvecCouvertures) {
       return const <CouvertureSite>[];
     }

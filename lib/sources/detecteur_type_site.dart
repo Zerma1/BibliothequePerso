@@ -5,10 +5,12 @@ library;
 import 'package:html/dom.dart' show Element;
 import 'package:html/parser.dart' show parse;
 
+import '../modeles/identifiants_api.dart';
 import '../modeles/journal.dart';
 import '../modeles/source.dart';
 import 'client_http_poli.dart';
 import 'erreur_source.dart';
+import 'portee_identifiants.dart';
 import 'source_mangadex.dart';
 import 'source_scan_manga.dart';
 import 'source_webtoons.dart';
@@ -67,8 +69,21 @@ class DetecteurTypeSite {
   /// Valide l'URL, regarde le domaine puis, si nécessaire, télécharge la page
   /// d'accueil via `ClientHttpPoli`. Lève une [ErreurSource] si l'URL est
   /// invalide ou si la page ne peut pas être lue.
-  Future<TypeSource> detecter(String url) async {
+  ///
+  /// [identifiantsApi] : en-tête fourni par le client (clé API, jeton...),
+  /// joint à la requête de la page d'accueil seulement si elle reste sur le
+  /// domaine de [url] (hôte sans « www. » et sous-domaines,
+  /// [PorteeIdentifiants.depuisUrlBase]) ; une redirection vers un autre
+  /// domaine part sans lui. Des identifiants invalides lèvent une
+  /// [ErreurSource] (sans la valeur), même pour un domaine connu.
+  Future<TypeSource> detecter(
+    String url, {
+    IdentifiantsApi? identifiantsApi,
+  }) async {
     final uri = validerUrl(url);
+    if (identifiantsApi != null) {
+      verifierIdentifiantsApi(identifiantsApi, url);
+    }
     final parDomaine = verifierDomaine(uri);
     if (parDomaine != null) {
       Journal.actuel.info(
@@ -77,7 +92,13 @@ class DetecteurTypeSite {
       );
       return parDomaine;
     }
-    final html = await _client.recupererTexte(uri);
+    final client = identifiantsApi == null
+        ? _client
+        : _client.avecIdentifiants(
+            identifiantsApi,
+            PorteeIdentifiants.depuisUrlBase(uri.toString()),
+          );
+    final html = await client.recupererTexte(uri);
     final type = detecterDepuisHtml(html);
     Journal.actuel.info(
       CategorieJournal.sources,

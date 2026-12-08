@@ -8,8 +8,7 @@
 
 ## 0.7.0 — publiée directement sur main, Windows, Android et Linux (2026-12-08)
 
-Décision du client (2026-12-08) : fonction urgente, **pas de pré-version d'essai** ; la 0.7.0
-publie aussi les 0.6.0 à 0.6.2 non validées. Plan de vérification :
+Décision du client (2026-12-08) : fonction urgente, **pas de pré-version d'essai** . Plan de vérification :
 `testUtilisateur/plan_de_tests_v0.7.0.md`.
 - #15 : canal natif `bibliotheque_perso/reseau` (`EtatReseau.kt`, `NET_CAPABILITY_NOT_METERED`,
   permission `ACCESS_NETWORK_STATE`), `CanalReseau`, réglage

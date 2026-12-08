@@ -1,9 +1,11 @@
 /// Fabrique des adaptateurs de sites (PLAYBOOK.md section 6).
 library;
 
+import '../modeles/identifiants_api.dart';
 import '../modeles/source.dart';
 import 'client_http_poli.dart';
 import 'erreur_source.dart';
+import 'portee_identifiants.dart';
 import 'source_generique.dart';
 import 'source_madara.dart';
 import 'source_mangadex.dart';
@@ -30,9 +32,23 @@ class FabriqueSources {
   /// garde le défaut du site (MangaDex : tout sauf `pornographic`). Ignoré
   /// par les sites qui n'ont pas cette notion.
   ///
+  /// [identifiantsApi] : en-tête fourni par le client (clé API, jeton...),
+  /// envoyé sur **toutes** les requêtes de l'adaptateur vers le domaine du
+  /// site (hôte de `Source.urlBase` sans « www. », et ses sous-domaines) et
+  /// jamais ailleurs (CDN d'images tiers, sites externes) ; pour MangaDex,
+  /// vers `api.mangadex.org` seulement ([PorteeIdentifiants.mangaDex]).
+  /// `null` : aucune requête n'en porte.
+  ///
   /// Lève une [ErreurSource] si les réglages d'un site générique
-  /// (`Source.configurationSelecteurs`) sont illisibles.
-  SourceSite creer(Source source, {List<String>? niveauxContenuRecherche}) {
+  /// (`Source.configurationSelecteurs`) sont illisibles, ou si
+  /// [identifiantsApi] est invalide (nom d'en-tête réservé comme
+  /// User-Agent, valeur vide...) ; le message ne cite jamais la valeur.
+  SourceSite creer(
+    Source source, {
+    List<String>? niveauxContenuRecherche,
+    IdentifiantsApi? identifiantsApi,
+  }) {
+    final client = _clientPour(source, identifiantsApi);
     switch (source.typeSource) {
       case TypeSource.mangaDex:
         // Les langues de la source (« fr,en », par ordre de préférence)
@@ -45,7 +61,7 @@ class FabriqueSources {
           source.langueParDefaut,
         );
         return SourceMangaDex(
-          _client,
+          client,
           languesChapitres: SourceMangaDex.languesDepuisPreference(
             source.langueParDefaut,
           ),
@@ -59,22 +75,22 @@ class FabriqueSources {
       case TypeSource.scanManga:
         // Site francophone : chapitres en « fr » sauf suffixe contraire dans
         // leur adresse ; pas de filtre de langue ni de niveau de contenu.
-        return SourceScanManga(_client);
+        return SourceScanManga(client);
       case TypeSource.webtoons:
         // Langue des épisodes lue dans l'adresse du titre (/fr/, /en/…) :
         // aucun filtre de langue ni de niveau de contenu.
-        return SourceWebtoons(_client);
+        return SourceWebtoons(client);
       case TypeSource.madara:
         // Langue des chapitres lue dans la page (`<html lang>`) ; les langues
         // de la source ne servent que de repli.
         return SourceMadara(
-          _client,
+          client,
           urlBase: source.urlBase,
           languesPreferees: source.langueParDefaut,
         );
       case TypeSource.mangaThemesia:
         return SourceMangaThemesia(
-          _client,
+          client,
           urlBase: source.urlBase,
           languesPreferees: source.langueParDefaut,
         );
@@ -83,7 +99,7 @@ class FabriqueSources {
         // des sites à liens explicites. Des réglages illisibles lèvent une
         // ErreurSource dès maintenant, avant toute requête.
         return SourceGenerique(
-          _client,
+          client,
           urlBase: source.urlBase,
           configuration: ConfigurationGenerique.depuisJson(
             source.configurationSelecteurs,
@@ -92,5 +108,22 @@ class FabriqueSources {
           languesPreferees: source.langueParDefaut,
         );
     }
+  }
+
+  /// Client à donner à l'adaptateur de [source] : le client partagé, ou une
+  /// vue qui ajoute [identifiantsApi] aux requêtes vers le domaine du site
+  /// (mêmes créneaux de politesse que le client partagé).
+  ClientHttpPoli _clientPour(Source source, IdentifiantsApi? identifiantsApi) {
+    if (identifiantsApi == null) {
+      return _client;
+    }
+    // Erreur rattachée à l'adresse du site plutôt qu'au mot « identifiants ».
+    verifierIdentifiantsApi(identifiantsApi, source.urlBase);
+    final portee = source.typeSource == TypeSource.mangaDex
+        // L'adaptateur MangaDex lit l'API (api.mangadex.org) et non le site
+        // enregistré (mangadex.org) : seule l'API reçoit l'en-tête.
+        ? PorteeIdentifiants.mangaDex()
+        : PorteeIdentifiants.depuisUrlBase(source.urlBase);
+    return _client.avecIdentifiants(identifiantsApi, portee);
   }
 }

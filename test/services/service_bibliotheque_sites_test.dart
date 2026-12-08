@@ -10,6 +10,7 @@ import 'package:bibliotheque_perso/donnees/depot_listes.dart';
 import 'package:bibliotheque_perso/donnees/depot_sources.dart';
 import 'package:bibliotheque_perso/donnees/depot_titres.dart';
 import 'package:bibliotheque_perso/donnees/depot_titres_sources.dart';
+import 'package:bibliotheque_perso/modeles/identifiants_api.dart';
 import 'package:bibliotheque_perso/modeles/chapitre.dart';
 import 'package:bibliotheque_perso/modeles/constantes.dart';
 import 'package:bibliotheque_perso/modeles/contenu_chapitre.dart';
@@ -84,10 +85,18 @@ class _FabriqueSimulee extends FabriqueSources {
   final Map<String, _SiteSimule> sites;
 
   @override
-  SourceSite creer(Source source, {List<String>? niveauxContenuRecherche}) {
+  SourceSite creer(
+    Source source, {
+    List<String>? niveauxContenuRecherche,
+    IdentifiantsApi? identifiantsApi,
+  }) {
     final site = sites[Uri.parse(source.urlBase).host];
     return site ??
-        super.creer(source, niveauxContenuRecherche: niveauxContenuRecherche);
+        super.creer(
+          source,
+          niveauxContenuRecherche: niveauxContenuRecherche,
+          identifiantsApi: identifiantsApi,
+        );
   }
 }
 
