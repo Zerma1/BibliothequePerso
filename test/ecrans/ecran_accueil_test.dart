@@ -6,7 +6,6 @@ import 'package:bibliotheque_perso/main.dart';
 import 'package:bibliotheque_perso/modeles/chapitre.dart';
 import 'package:bibliotheque_perso/modeles/source.dart';
 import 'package:bibliotheque_perso/modeles/telechargement.dart';
-import 'package:bibliotheque_perso/sources/erreur_source.dart';
 import 'package:bibliotheque_perso/widgets/carte_titre.dart';
 import 'package:bibliotheque_perso/widgets/constantes_interface.dart';
 import 'package:bibliotheque_perso/widgets/textes.dart';
@@ -79,19 +78,18 @@ void main() {
   });
 
   testWidgets(
-    'après un ajout de titre, l\'onglet Sources montre MangaDex ajouté '
-    'automatiquement (même en cas d\'échec)',
+    // Ticket #10 : un échec n'enregistre plus aucun site (le service ne le
+    // crée qu'après la lecture réussie du titre) ; c'est le site ajouté
+    // automatiquement lors d'un ajout réussi que Sources doit montrer.
+    'après un ajout de titre, l\'onglet Sources montre le site ajouté '
+    'automatiquement',
     (tester) async {
-      final service = FauxServiceBibliotheque();
-      service
-        ..erreurAjout = const ErreurSource('https://api.mangadex.org', 'Panne')
-        ..avantAjout = () => service.sources.add(
-          const Source(
-            id: 1,
-            nom: 'MangaDex',
-            urlBase: 'https://mangadex.org',
-            typeSource: TypeSource.mangaDex,
-          ),
+      final service = FauxServiceBibliotheque()
+        ..siteAjouteAutomatiquement = const Source(
+          id: 1,
+          nom: 'MangaDex',
+          urlBase: 'https://mangadex.org',
+          typeSource: TypeSource.mangaDex,
         );
       tester.view.physicalSize = const Size(1000, 800);
       tester.view.devicePixelRatio = 1;
@@ -111,7 +109,9 @@ void main() {
       );
       await tester.tap(find.widgetWithText(FilledButton, Textes.ajouter));
       await tester.pumpAndSettle();
-      await tester.tap(find.text(Textes.annuler));
+      // Fenêtre « Ajout terminé » : le site ajouté y est signalé.
+      expect(find.textContaining('ajouté automatiquement'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, Textes.fermer));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text(Textes.ongletSources));

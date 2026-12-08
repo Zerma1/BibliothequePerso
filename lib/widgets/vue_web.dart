@@ -89,11 +89,18 @@ class ParametresVueWeb {
 /// Construit la vue web à partir de ses paramètres.
 typedef ConstructeurVueWeb = Widget Function(ParametresVueWeb parametres);
 
+/// Remplace la vue web réelle par une fausse (tests seulement : navigateur
+/// ouvert depuis un autre écran, par exemple le lecteur).
+@visibleForTesting
+ConstructeurVueWeb? forcerConstructeurVueWeb;
+
 /// Vue web réelle (`InAppWebView`).
 ///
 /// User-Agent : celui du moteur (WebView2 sous Windows), jamais modifié :
 /// c'est le client qui navigue, comme dans son propre navigateur.
 Widget construireVueWeb(ParametresVueWeb parametres) {
+  final fausse = forcerConstructeurVueWeb;
+  if (fausse != null) return fausse(parametres);
   // Garde-fou : l'écran ne s'ouvre pas sur un autre système, mais une vue
   // web ne doit en aucun cas être créée sous Linux.
   if (!estNavigateurIntegrePossible) {

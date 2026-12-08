@@ -30,22 +30,36 @@ class ServiceDossierChapitres {
   /// [cheminFichierEmplacements] : chemin du fichier `emplacements.json`
   /// réécrit après chaque changement réussi ([ecrireEmplacements] ;
   /// `cheminParDefautFichierEmplacements` sinon, remplacé dans les tests).
+  ///
+  /// [estAndroid] (`Platform.isAndroid` par défaut) et
+  /// [chargerEmplacementsAndroid] (`chargerEmplacementsAndroidParDefaut`
+  /// par défaut) : stockage limité d'Android (ticket #22), remplacés dans
+  /// les tests.
   ServiceDossierChapitres({
     required ServiceTelechargement serviceTelechargement,
     required DepotParametres depotParametres,
     Future<String> Function()? cheminDossierParDefaut,
     Future<String?> Function()? cheminFichierEmplacements,
+    bool? estAndroid,
+    Future<List<EmplacementDossierChapitres>> Function()?
+    chargerEmplacementsAndroid,
   }) : _service = serviceTelechargement,
        _depot = depotParametres,
        _cheminDossierParDefaut =
            cheminDossierParDefaut ?? cheminParDefautDossierTelechargements,
        _cheminFichierEmplacements =
-           cheminFichierEmplacements ?? cheminParDefautFichierEmplacements;
+           cheminFichierEmplacements ?? cheminParDefautFichierEmplacements,
+       _estAndroid = estAndroid ?? Platform.isAndroid,
+       _chargerEmplacementsAndroid =
+           chargerEmplacementsAndroid ?? chargerEmplacementsAndroidParDefaut;
 
   final ServiceTelechargement _service;
   final DepotParametres _depot;
   final Future<String> Function() _cheminDossierParDefaut;
   final Future<String?> Function() _cheminFichierEmplacements;
+  final bool _estAndroid;
+  final Future<List<EmplacementDossierChapitres>> Function()
+  _chargerEmplacementsAndroid;
 
   /// Changement de dossier en cours (un seul à la fois).
   Future<ResultatChangementDossier>? _changement;
@@ -514,11 +528,27 @@ class ServiceDossierChapitres {
     }
 
     // Validation avant toute autre action : un dossier refusé ne met même
-    // pas la file en pause.
+    // pas la file en pause. `validerDossier` crée le dossier, y écrit un
+    // petit fichier d'essai, le relit puis le supprime : c'est cet essai qui
+    // décide, y compris sous Android (aucune liste blanche de chemins, un
+    // dossier inscriptible reste accepté).
     final String valide;
     try {
       valide = await StockageTelechargements.validerDossier(cible);
     } on ErreurStockage catch (erreur) {
+      // Ticket #22 : sous Android (stockage limité), l'application n'écrit
+      // pas hors de ses propres dossiers sans autorisation spéciale. Le
+      // simple « accès refusé » ne dit pas au client quoi choisir à la
+      // place : on lui donne les emplacements possibles.
+      if (_estAndroid) {
+        throw ErreurService(
+          messageDossierRefuseAndroid(
+            erreur.message,
+            await _emplacementsAndroidSansErreur(),
+          ),
+          cause: erreur,
+        );
+      }
       throw ErreurService(erreur.message, cause: erreur);
     }
 
@@ -717,6 +747,22 @@ class ServiceDossierChapitres {
     }
   }
 
+  /// Emplacements Android ([_chargerEmplacementsAndroid]) ; liste vide si
+  /// leur lecture échoue, pour que le message de refus reste affiché.
+  Future<List<EmplacementDossierChapitres>>
+  _emplacementsAndroidSansErreur() async {
+    try {
+      return await _chargerEmplacementsAndroid();
+    } catch (erreur) {
+      Journal.actuel.avertissement(
+        CategorieJournal.stockage,
+        'Emplacements Android des chapitres illisibles',
+        erreur: erreur,
+      );
+      return const <EmplacementDossierChapitres>[];
+    }
+  }
+
   /// `true` si [a] et [b] désignent le même chemin (même écriture une fois
   /// normalisée ; sous Windows, sans tenir compte de la casse).
   static bool _memeChemin(String a, String b) =>
@@ -756,6 +802,38 @@ extension AvertissementDossierChapitres on ServiceDossierChapitres {
     // copiées y sont, elles serviront au prochain démarrage.
     if (ServiceDossierChapitres._memeChemin(inacheve, cible)) return null;
     return ServiceDossierChapitres._avertissementAbandon(inacheve);
+  }
+}
+
+/// Emplacements possibles du dossier des chapitres sous Android (ticket
+/// #22).
+///
+/// Extension (comme [AvertissementDossierChapitres]) pour que les faux
+/// services des tests de l'interface (`implements ServiceDossierChapitres`)
+/// restent valables. LIMITE : elle lit les réglages privés du vrai service ;
+/// appelée sur un faux service, elle lève `NoSuchMethodError`.
+extension EmplacementsDossierChapitres on ServiceDossierChapitres {
+  /// `true` sous Android : le choix libre d'un dossier (« Parcourir… »)
+  /// donne en général un dossier où l'application n'a pas le droit
+  /// d'écrire ; l'interface propose plutôt
+  /// [chargerEmplacementsPossibles] (avec
+  /// `avertissementEmplacementsAndroid`).
+  bool get estStockageLimite => _estAndroid;
+
+  /// Emplacements où l'application peut écrire sous Android : mémoire de
+  /// l'application (dossier par défaut), son dossier sur le stockage de
+  /// l'appareil et, si une carte SD est présente, son dossier sur la carte.
+  /// Le chemin choisi se passe tel quel à
+  /// [ServiceDossierChapitres.changerDossierChapitres] (l'emplacement
+  /// [EmplacementDossierChapitres.estParDefaut] revient au dossier par
+  /// défaut).
+  ///
+  /// Liste vide hors d'Android (l'interface y garde « Parcourir… »). Ne
+  /// lève jamais ; aucune permission Android n'est demandée.
+  Future<List<EmplacementDossierChapitres>>
+  chargerEmplacementsPossibles() async {
+    if (!_estAndroid) return const <EmplacementDossierChapitres>[];
+    return _emplacementsAndroidSansErreur();
   }
 }
 

@@ -96,6 +96,14 @@ class EtatSources extends EtatNotifiant {
     notifier();
   }
 
+  /// Recharge la liste des sites si elle a déjà été chargée : appelé quand
+  /// un site a été ajouté automatiquement par l'ajout d'un titre (ticket
+  /// #10). Sinon, rien : le premier chargement le trouvera.
+  Future<void> actualiserSiCharge() async {
+    if (!_estCharge) return;
+    await charger();
+  }
+
   /// `true` si [saisie] est vide ou une liste de codes de langue séparés par
   /// des virgules (« fr », « fr,en », variantes régionales comme « pt-br »),
   /// selon la même règle que le service des réglages.

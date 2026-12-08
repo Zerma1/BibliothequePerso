@@ -156,6 +156,13 @@ class PlanTelechargement {
 /// ou en lien seul ne sont jamais téléchargés ; et **rien** n'est à
 /// supprimer (ni fenêtre glissante, ni « N derniers lus », ni autre langue,
 /// ni site retiré) : seul le client supprime une archive.
+///
+/// **Titre terminé** (liste système « Terminés », ticket #20 du client) :
+/// hors archive complète, un titre que le client a rangé dans « Terminés »
+/// n'a plus **aucun** chapitre voulu, même s'il est aussi favori ou suivi, et
+/// **toutes** ses archives sont à supprimer (suppression différée côté
+/// service, bouton « Garder » respecté). L'archive complète l'emporte
+/// toujours : rien n'y est supprimé automatiquement.
 class PolitiqueTelechargement {
   /// Crée la politique avec les [reglages] et les [languesPreferees] (codes
   /// ISO 639-1, par ordre de préférence).
@@ -378,12 +385,20 @@ class PolitiqueTelechargement {
   }
 
   /// Calcule le plan d'un titre.
+  ///
+  /// [estTermine] : le titre est dans la liste « Terminés » (voir la
+  /// documentation de la classe) ; il l'emporte sur [estFavori] et
+  /// [estSuivi], mais pas sur [archiveComplete].
   PlanTelechargement calculer(
     List<Chapitre> chapitres, {
     required bool estFavori,
     required bool estSuivi,
+    bool estTermine = false,
   }) {
+    // Archive complète d'abord : le dossier d'archive (NAS) ne perd jamais
+    // rien automatiquement, même pour un titre terminé (règle du client).
     if (archiveComplete) return _calculerArchiveComplete(chapitres);
+    if (estTermine) return _calculerTermine(chapitres);
     if (!estFavori && !estSuivi) {
       // Les téléchargements manuels sont conservés, sauf ceux d'un site
       // retiré du titre : le client a décidé de ne plus suivre ce site.
@@ -534,6 +549,28 @@ class PolitiqueTelechargement {
       idsATelecharger: aTelecharger,
       idsASupprimer: const <int>[],
     );
+  }
+
+  /// Plan d'un titre terminé (ticket #20) : rien n'est voulu ni mis en
+  /// file, et chaque chapitre téléchargé est à supprimer.
+  ///
+  /// Le client a fini le titre et veut récupérer la place : toutes les
+  /// archives partent, y compris celles d'un chapitre devenu externe ou d'un
+  /// doublon (exceptions des règles ordinaires). La suppression reste
+  /// différée et le choix « Garder » protège un chapitre (service) ; les
+  /// fichiers importés ne passent jamais par cette politique.
+  static PlanTelechargement _calculerTermine(List<Chapitre> chapitres) {
+    final aSupprimer = <int>[
+      for (final chapitre in chapitres)
+        if (chapitre.id != null && chapitre.estTelecharge) chapitre.id!,
+    ];
+    return aSupprimer.isEmpty
+        ? PlanTelechargement.vide
+        : PlanTelechargement(
+            idsVoulus: const <int>{},
+            idsATelecharger: const <int>[],
+            idsASupprimer: aSupprimer,
+          );
   }
 
   /// Versions d'un numéro parmi lesquelles choisir la version retenue :

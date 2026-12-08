@@ -23,6 +23,7 @@ import '../donnees/erreur_stockage.dart';
 import '../donnees/stockage_telechargements.dart';
 import '../modeles/categorie.dart';
 import '../modeles/chapitre.dart';
+import '../modeles/chapitre_avec_titre.dart';
 import '../modeles/constantes.dart';
 import '../modeles/erreur_base_de_donnees.dart';
 import '../modeles/fiche_titre.dart';
@@ -41,6 +42,7 @@ import '../sources/protection_anti_robot.dart' show messageProtectionAntiRobot;
 import '../sources/source_mangadex.dart';
 import '../sources/source_site.dart';
 import '../sources/source_webtoons.dart';
+import '../sources/titre_depuis_chapitre.dart';
 import 'classement_listes.dart';
 import 'constantes_services.dart';
 import 'erreur_service.dart';
@@ -64,7 +66,42 @@ class ResultatAjoutTitre {
     this.estDejaPresent = false,
     this.erreursParSite = const <int, Object>{},
     this.nombreChapitresPremiereLecture = 0,
+    this.urlTitreRetrouvee,
+    this.siteAjoute,
   });
+
+  /// Adresse de la page du titre retrouvée quand le client avait collé
+  /// l'adresse d'un de ses **chapitres** (ticket #9), ou `null` si
+  /// l'adresse collée était déjà celle du titre. L'interface peut alors
+  /// dire : « Adresse d'un chapitre : le titre a été retrouvé à
+  /// l'adresse … ».
+  final String? urlTitreRetrouvee;
+
+  /// `true` si l'adresse collée était celle d'un chapitre, remplacée par
+  /// celle du titre ([urlTitreRetrouvee]).
+  bool get estDepuisChapitre => urlTitreRetrouvee != null;
+
+  /// Site **ajouté automatiquement** pendant cet ajout (ticket #10 : site
+  /// qui n'était pas encore configuré, enregistré dans « Sources » après la
+  /// lecture réussie du titre), ou `null` si le site était déjà configuré.
+  /// Son type (`Source.typeSource`) est celui qui a permis de lire le titre.
+  final Source? siteAjoute;
+
+  /// Copie avec les informations propres à un ajout ([urlTitreRetrouvee],
+  /// [siteAjoute]) ; les autres champs sont gardés.
+  ResultatAjoutTitre _avecInformationsAjout({
+    String? urlTitreRetrouvee,
+    Source? siteAjoute,
+  }) => ResultatAjoutTitre(
+    titre,
+    nombreNouveauxChapitres,
+    estEnAttente: estEnAttente,
+    estDejaPresent: estDejaPresent,
+    erreursParSite: erreursParSite,
+    nombreChapitresPremiereLecture: nombreChapitresPremiereLecture,
+    urlTitreRetrouvee: urlTitreRetrouvee ?? this.urlTitreRetrouvee,
+    siteAjoute: siteAjoute ?? this.siteAjoute,
+  );
 
   /// Titre tel qu'enregistré en base.
   final Titre titre;
@@ -268,6 +305,20 @@ class ServiceBibliotheque {
   final ServiceAjoutSite _serviceAjoutSite;
   final ClientHttpPoli _client;
 
+  /// Adresse d'un titre retrouvée depuis celle d'un de ses chapitres
+  /// (ticket #9) ; même client que le reste du service (délais par domaine
+  /// partagés).
+  late final TitreDepuisChapitre _titreDepuisChapitre = TitreDepuisChapitre(
+    _client,
+  );
+
+  /// Détection du type d'un site non configuré (ticket #10), sur le même
+  /// client que le reste du service. Un détecteur propre plutôt que celui de
+  /// `ServiceAjoutSite` : celui-ci ne l'expose pas, et lui ajouter une
+  /// méthode d'instance casserait les faux services des tests de
+  /// l'interface.
+  late final DetecteurTypeSite _detecteur = DetecteurTypeSite(_client);
+
   /// Réglages du client (langues de lecture, niveaux de contenu).
   /// Facultatif pour ne pas casser les appelants existants : sans lui, les
   /// valeurs par défaut s'appliquent.
@@ -379,6 +430,17 @@ class ServiceBibliotheque {
   /// supprimé entre-temps, par exemple).
   Future<Chapitre?> chargerChapitre(int idChapitre) =>
       _depotChapitres.chargerChapitre(idChapitre);
+
+  /// Plusieurs chapitres avec le nom de leur titre : idChapitre → chapitre
+  /// et titre, dans l'ordre de [idsChapitres] (doublons ignorés). Les
+  /// chapitres disparus (titre supprimé entre-temps) sont absents.
+  ///
+  /// Ticket #21 : l'onglet Téléchargements lisait chaque chapitre puis son
+  /// titre un par un ([chargerChapitre], [chargerTitre]) ; une lecture
+  /// groupée par lots fait le même travail en quelques requêtes.
+  Future<Map<int, ChapitreAvecTitre>> chargerChapitresAvecTitre(
+    Iterable<int> idsChapitres,
+  ) => _depotChapitres.chargerChapitresAvecTitre(idsChapitres);
 
   /// Langues préférées d'un site (codes ISO 639-1, par ordre de préférence) :
   /// celles réglées pour [source], sinon [general] (le réglage général du
@@ -548,45 +610,51 @@ class ServiceBibliotheque {
   /// Ajoute (ou actualise) le titre situé à [urlTitre] : fiche, catégories,
   /// chapitres et couverture (enregistrée sur l'appareil).
   ///
-  /// Le site doit déjà être configuré, sauf MangaDex, reconnu par son domaine
-  /// et ajouté automatiquement. Le titre est placé dans les listes
-  /// [idsListes] (par exemple Favoris et Suivis), puis dans « En attente »
-  /// s'il n'a aucun chapitre dans les langues du client.
+  /// **Site pas encore configuré** (ticket #10) : il est ajouté
+  /// automatiquement. Son type vient du domaine (MangaDex, Scan-Manga,
+  /// WEBTOON, sans requête) ou de la détection de sa page d'accueil (comme
+  /// l'écran d'ajout de site, une requête), en essayant au besoin les autres
+  /// types plausibles (`ServiceAjoutSite.typesPlausibles`). Le site n'est
+  /// enregistré qu'**après** la lecture réussie du titre : un échec ne
+  /// laisse jamais de site orphelin dans « Sources ». Le site ajouté est
+  /// rendu dans `ResultatAjoutTitre.siteAjoute`.
   ///
-  /// Si [urlTitre] est déjà l'adresse d'un **site secondaire** d'un titre de
-  /// la bibliothèque (étape 8), ce titre est renvoyé sans requête au site
-  /// (`ResultatAjoutTitre.estDejaPresent`), après l'avoir placé dans
-  /// [idsListes] : il n'est jamais créé une seconde fois.
+  /// **Adresse d'un chapitre** (ticket #9) : l'adresse du titre est
+  /// retrouvée (`TitreDepuisChapitre`) avant la lecture de la fiche, et
+  /// rendue dans `ResultatAjoutTitre.urlTitreRetrouvee` ; les contrôles
+  /// « déjà dans la bibliothèque » portent sur cette adresse.
   ///
-  /// Lève une [ErreurService] si aucun site ne correspond, sinon laisse
-  /// passer `ErreurSource` (complétée du type du site, pour le rapport
-  /// d'erreur) et `ErreurBaseDeDonnees`.
+  /// Le titre est placé dans les listes [idsListes] (par exemple Favoris et
+  /// Suivis), puis dans « En attente » s'il n'a aucun chapitre dans les
+  /// langues du client.
+  ///
+  /// Si [urlTitre] (ou l'adresse du titre retrouvée) est déjà l'adresse d'un
+  /// **site secondaire** d'un titre de la bibliothèque (étape 8), ce titre
+  /// est renvoyé sans lire sa fiche (`ResultatAjoutTitre.estDejaPresent`),
+  /// après l'avoir placé dans [idsListes] : il n'est jamais créé une seconde
+  /// fois.
+  ///
+  /// Lève une [ErreurService] (site non configuré dont le type n'a pas pu
+  /// être reconnu, ou titre illisible sur un site détecté : la cause est
+  /// l'`ErreurSource` du site, et `ajoutLienSeulPossible` vaut `true`),
+  /// sinon laisse passer `ErreurSource` (complétée du type du site, pour le
+  /// rapport d'erreur) et `ErreurBaseDeDonnees`.
   Future<ResultatAjoutTitre> ajouterTitreDepuisUrl(
     String urlTitre, {
     List<int> idsListes = const <int>[],
   }) async {
     try {
-      final existant = await _chargerTitreLieEnSecondaire(urlTitre.trim());
-      if (existant != null) {
-        final resultat = await _renvoyerTitreExistant(existant, idsListes);
-        Journal.actuel.info(
-          CategorieJournal.bibliotheque,
-          'Titre déjà présent : n°${resultat.titre.id} '
-          '« ${resultat.titre.nom} »',
-        );
-        return resultat;
-      }
-      final source = await _trouverOuAjouterSource(urlTitre);
-      final resultat = await _enregistrerDepuisSource(
-        source,
-        urlTitre.trim(),
-        idsListes: idsListes,
-      );
+      final resultat = await _ajouterTitre(urlTitre.trim(), idsListes);
+      final retrouvee = resultat.urlTitreRetrouvee;
+      final site = resultat.siteAjoute;
       Journal.actuel.info(
         CategorieJournal.bibliotheque,
-        'Titre ajouté : n°${resultat.titre.id} « ${resultat.titre.nom} » '
-        '(site ${source.urlBase}, ${resultat.nombreNouveauxChapitres} '
-        'chapitre(s))',
+        '${resultat.estDejaPresent ? 'Titre déjà présent' : 'Titre ajouté'} '
+        ': n°${resultat.titre.id} « ${resultat.titre.nom} » '
+        '(${resultat.nombreNouveauxChapitres} chapitre(s))'
+        '${retrouvee == null ? '' : ', adresse du titre retrouvée depuis un chapitre'}'
+        '${site == null ? '' : ', site ${site.urlBase} ajouté automatiquement '
+                  '(type ${site.typeSource.name})'}',
       );
       return resultat;
     } catch (erreur) {
@@ -599,6 +667,68 @@ class ServiceBibliotheque {
       );
       rethrow;
     }
+  }
+
+  /// Corps de [ajouterTitreDepuisUrl] ([url] déjà nettoyée), sans
+  /// journalisation.
+  Future<ResultatAjoutTitre> _ajouterTitre(
+    String url,
+    List<int> idsListes,
+  ) async {
+    final existant = await _chargerTitreLieEnSecondaire(url);
+    if (existant != null) return _renvoyerTitreExistant(existant, idsListes);
+    final uri = DetecteurTypeSite.validerUrl(url);
+    final plan = await _planifierLecture(url, uri);
+    // Réseau d'abord : adresse du titre, fiche et chapitres ; rien n'est
+    // écrit (ni site, ni titre) tant que le site n'a pas tout donné.
+    final lecture = await _lireTitre(
+      plan,
+      url,
+      controlerAdresse: _chargerTitreLieEnSecondaire,
+    );
+    final retrouvee = lecture.depuisChapitre ? lecture.urlTitre : null;
+    final dejaPresent = lecture.titreExistant;
+    if (dejaPresent != null) {
+      return (await _renvoyerTitreExistant(
+        dejaPresent,
+        idsListes,
+      ))._avecInformationsAjout(urlTitreRetrouvee: retrouvee);
+    }
+    // L'adresse canonique donnée par le site peut être celle d'un site
+    // secondaire d'un titre existant (adresse collée sous une autre forme) ;
+    // le recréer échouerait sur l'unicité des adresses.
+    final existantCanonique = await _chargerTitreLieEnSecondaire(
+      lecture.fiche.titre.urlTitre.trim(),
+    );
+    if (existantCanonique != null) {
+      return (await _renvoyerTitreExistant(
+        existantCanonique,
+        idsListes,
+      ))._avecInformationsAjout(urlTitreRetrouvee: retrouvee);
+    }
+    // Base ensuite : le site (s'il est nouveau), puis le titre.
+    final (source, creee) = await _enregistrerSourcePreparee(lecture.source);
+    final ResultatAjoutTitre resultat;
+    try {
+      resultat = await _ecrireDepuisSite(
+        source,
+        lecture.urlTitre,
+        lecture.fiche,
+        lecture.chapitres,
+        idsListes: idsListes,
+      );
+    } catch (_) {
+      // LIMITE : site et titre ne sont pas écrits dans une même transaction
+      // (dépôts distincts). Si le titre n'a pas pu être écrit, le site créé
+      // à l'instant est retiré pour ne pas laisser de site orphelin (le
+      // dépôt refuse de toute façon de supprimer un site qui a des titres).
+      if (creee) await _supprimerSourceCreeeSansErreur(source);
+      rethrow;
+    }
+    return resultat._avecInformationsAjout(
+      urlTitreRetrouvee: retrouvee,
+      siteAjoute: creee ? source : null,
+    );
   }
 
   /// Hôte de [url] pour le journal (`?` si l'adresse est illisible).
@@ -949,13 +1079,19 @@ class ServiceBibliotheque {
   /// Renvoie le titre relu et le nombre de chapitres ajoutés depuis ce site.
   ///
   /// Le site est retrouvé parmi les sites configurés par le domaine de
-  /// l'adresse. S'il n'est pas configuré, il n'est ajouté automatiquement
-  /// que s'il est reconnu par son domaine (MangaDex, Scan-Manga, WEBTOON) ;
-  /// sinon le client doit d'abord l'ajouter dans « Sources ».
+  /// l'adresse. S'il n'est pas configuré, il est **ajouté automatiquement**
+  /// (ticket #10) : type reconnu par le domaine (MangaDex, Scan-Manga,
+  /// WEBTOON) ou détecté sur sa page d'accueil, avec essai des autres types
+  /// plausibles, comme pour [ajouterTitreDepuisUrl]. Il n'est enregistré
+  /// qu'après la lecture réussie du titre (`ResultatAjoutTitre.siteAjoute`).
+  ///
+  /// **Adresse d'un chapitre** (ticket #9) : l'adresse du titre sur ce site
+  /// est d'abord retrouvée (`ResultatAjoutTitre.urlTitreRetrouvee`), et
+  /// refusée si elle est déjà liée à un titre.
   ///
   /// Réseau d'abord : la fiche est demandée au site pour vérifier que
-  /// l'adresse est bien celle d'un titre (une page d'accueil ou de chapitre
-  /// échoue), puis ses chapitres. Rien n'est écrit si le site ne répond pas.
+  /// l'adresse est bien celle d'un titre (une page d'accueil échoue), puis
+  /// ses chapitres. Rien n'est écrit si le site ne répond pas.
   /// L'adresse retenue est celle que le site donne pour ce titre (forme
   /// canonique), comme pour le site principal.
   ///
@@ -1015,44 +1151,30 @@ class ServiceBibliotheque {
     final url = urlTitre.trim();
     final titre = await _exigerTitre(idTitre);
     await _refuserAdresseDejaLiee(depot, url, titre);
-    final source = lienSeul
-        ? await _trouverOuPreparerSourceLienSeul(url, uri)
-        : await _trouverOuPreparerSource(url, uri);
-    final liens = await depot.chargerLiensTitre(idTitre);
-    if (source.id != null && liens.any((l) => l.idSource == source.id)) {
-      throw ErreurService(
-        "Le site « ${source.nom} » est déjà lié à « ${titre.nom} ». Pour "
-        "changer d'adresse, retirez-le d'abord.",
-      );
+    if (lienSeul) {
+      final source = await _trouverOuPreparerSourceLienSeul(url, uri);
+      await _refuserSiteDejaLie(depot, source, titre);
+      return _enregistrerLienSeul(depot, titre, source, url);
     }
-    if (lienSeul) return _enregistrerLienSeul(depot, titre, source, url);
+    final plan = await _planifierLecture(url, uri);
+    final existante = plan.sourceExistante;
+    // Refusé avant toute requête : le site configuré est déjà lié.
+    if (existante != null) await _refuserSiteDejaLie(depot, existante, titre);
 
-    final SourceSite adaptateur;
-    try {
-      adaptateur = await _creerAdaptateur(source, titre: titre);
-    } on ErreurSource catch (erreur) {
-      // Depuis l'adaptateur générique (T2), tous les types ont un
-      // adaptateur : seule une configuration illisible (sélecteurs JSON d'un
-      // site générique) peut encore échouer ici.
-      throw ErreurService(
-        "Les réglages du site « ${source.nom} » sont illisibles : "
-        "corrigez-les dans « Sources ». (${erreur.message})",
-        cause: erreur,
-        ajoutLienSeulPossible: true,
-      );
-    }
-
-    // Réseau d'abord : la fiche prouve que l'adresse est bien un titre.
-    final FicheTitre fiche;
-    final List<Chapitre> chapitres;
-    try {
-      fiche = await adaptateur.recupererFiche(url);
-      chapitres = await adaptateur.recupererChapitres(url);
-    } on ErreurSource catch (erreur) {
-      throw erreur.avecContexte(typeDetecte: source.typeSource);
-    }
-    final urlSite = fiche.titre.urlTitre.trim();
-    final urlRetenue = urlSite.isEmpty ? url : urlSite;
+    // Réseau d'abord : adresse du titre (depuis un chapitre, ticket #9),
+    // puis la fiche, qui prouve que l'adresse est bien un titre, et les
+    // chapitres.
+    final lecture = await _lireTitre(
+      plan,
+      url,
+      titre: titre,
+      controlerAdresse: (urlTitreRetrouvee) async {
+        await _refuserAdresseDejaLiee(depot, urlTitreRetrouvee, titre);
+        return null;
+      },
+    );
+    final urlSite = lecture.fiche.titre.urlTitre.trim();
+    final urlRetenue = urlSite.isEmpty ? lecture.urlTitre : urlSite;
     if (urlRetenue != url) {
       await _refuserAdresseDejaLiee(depot, urlRetenue, titre);
     }
@@ -1060,22 +1182,52 @@ class ServiceBibliotheque {
     // Base ensuite : site (s'il est nouveau), lien, puis chapitres.
     // LIMITE : trois écritures sans transaction commune (chaque dépôt ouvre
     // la sienne) ; si les chapitres échouent, le lien existe sans chapitres
-    // et la prochaine actualisation les ajoute.
+    // et la prochaine actualisation les ajoute. Si le lien échoue, le site
+    // créé à l'instant est retiré (pas de site orphelin).
+    final (source, creee) = await _enregistrerSourcePreparee(lecture.source);
     try {
-      final idSource =
-          source.id ?? (await _depotSources.enregistrerSource(source)).id!;
-      await depot.ajouterSourceSecondaire(idTitre, idSource, urlRetenue);
+      try {
+        await depot.ajouterSourceSecondaire(idTitre, source.id!, urlRetenue);
+      } catch (_) {
+        if (creee) await _supprimerSourceCreeeSansErreur(source);
+        rethrow;
+      }
       final nouveaux = await _depotChapitres.enregistrerChapitres(<Chapitre>[
-        for (final chapitre in chapitres) chapitre.copierAvec(idTitre: idTitre),
-      ], idSource: idSource);
+        for (final chapitre in lecture.chapitres)
+          chapitre.copierAvec(idTitre: idTitre),
+      ], idSource: source.id);
       await _appliquerProgressionImporteeSansErreur(idTitre);
       final estEnAttente = await _classerEnAttenteSansErreur(idTitre);
       final relu = await _depotTitres.chargerTitre(idTitre) ?? titre;
-      return ResultatAjoutTitre(relu, nouveaux, estEnAttente: estEnAttente);
+      return ResultatAjoutTitre(
+        relu,
+        nouveaux,
+        estEnAttente: estEnAttente,
+        urlTitreRetrouvee: lecture.depuisChapitre ? lecture.urlTitre : null,
+        siteAjoute: creee ? source : null,
+      );
     } on ErreurBaseDeDonnees catch (erreur) {
       // Messages du dépôt déjà clairs (adresse ou site déjà lié, ajouté
       // entre-temps par un autre écran).
       throw ErreurService(erreur.message, cause: erreur);
+    }
+  }
+
+  /// Lève une [ErreurService] si le site [source] (déjà configuré) est déjà
+  /// lié au [titre]. Rien à vérifier pour un site pas encore enregistré.
+  Future<void> _refuserSiteDejaLie(
+    DepotTitresSources depot,
+    Source source,
+    Titre titre,
+  ) async {
+    final id = source.id;
+    if (id == null) return;
+    final liens = await depot.chargerLiensTitre(titre.id!);
+    if (liens.any((lien) => lien.idSource == id)) {
+      throw ErreurService(
+        "Le site « ${source.nom} » est déjà lié à « ${titre.nom} ». Pour "
+        "changer d'adresse, retirez-le d'abord.",
+      );
     }
   }
 
@@ -1213,25 +1365,262 @@ class ServiceBibliotheque {
     );
   }
 
-  /// Site configuré pour [url] ; sinon, pour un site reconnu par son domaine
-  /// (MangaDex, Scan-Manga), une source **non enregistrée** (sans `id`),
-  /// écrite seulement après la lecture réussie du titre. Lève une
-  /// [ErreurService] pour un site inconnu.
-  Future<Source> _trouverOuPreparerSource(String url, Uri uri) async {
+  /// Sites à essayer pour lire le titre de [url] (sans rien écrire) :
+  /// - le site configuré qui correspond à [url] ;
+  /// - sinon, pour un site reconnu par son domaine (MangaDex, Scan-Manga,
+  ///   WEBTOON), une source **non enregistrée** (sans `id`), sans requête ;
+  /// - sinon (ticket #10), une source non enregistrée par type plausible,
+  ///   d'après la détection de la page d'accueil (une requête,
+  ///   `ServiceAjoutSite.detecterTypesPlausibles`).
+  ///
+  /// Une source non enregistrée n'est écrite qu'après la lecture réussie du
+  /// titre. Lève une [ErreurService] (cause : l'`ErreurSource`,
+  /// `ajoutLienSeulPossible`) si la page d'accueil d'un site inconnu ne peut
+  /// pas être lue.
+  Future<_PlanLecture> _planifierLecture(String url, Uri uri) async {
     final existante = await _serviceAjoutSite.trouverSourcePourUrl(url);
-    if (existante != null) return existante;
-    final type = DetecteurTypeSite.verifierDomaine(uri);
-    if (type == null) {
-      // La détection d'un autre site demande de télécharger sa page
-      // d'accueil et de laisser le client corriger le type : c'est le rôle
-      // de l'écran d'ajout de site.
-      throw const ErreurService(
-        "Ce site n'est pas encore configuré : ajoutez-le d'abord dans "
-        '« Sources », puis réessayez.',
+    if (existante != null) {
+      return _PlanLecture(<Source>[existante], sourceExistante: existante);
+    }
+    final parDomaine = DetecteurTypeSite.verifierDomaine(uri);
+    if (parDomaine != null) {
+      return _PlanLecture(<Source>[_preparerSourceParDomaine(uri, parDomaine)]);
+    }
+    final List<TypeSource> types;
+    try {
+      types = await ServiceAjoutSite.detecterTypesPlausibles(_detecteur, url);
+    } on ErreurSource catch (erreur) {
+      throw ErreurService(
+        "Ce site n'est pas encore configuré et son type n'a pas pu être "
+        "reconnu automatiquement (${erreur.message}). Ajoutez-le dans "
+        '« Sources » en choisissant son type, puis réessayez.',
+        cause: erreur,
         ajoutLienSeulPossible: true,
       );
     }
-    return _preparerSourceParDomaine(uri, type);
+    Journal.actuel.info(
+      CategorieJournal.bibliotheque,
+      'Site « ${uri.host} » non configuré : ajout automatique, type(s) à '
+      'essayer : ${types.map((type) => type.name).join(', ')}',
+    );
+    return _PlanLecture(<Source>[
+      for (final type in types)
+        Source(
+          nom: ServiceAjoutSite.proposerNom(uri),
+          urlBase: ServiceAjoutSite.calculerUrlBase(uri),
+          typeSource: type,
+        ),
+    ], estDetecte: true);
+  }
+
+  /// Lit sur le site le titre de [url] en suivant le [plan] (réseau
+  /// seulement, rien n'est écrit) : adresse du titre si [url] est celle d'un
+  /// chapitre (ticket #9), puis fiche et chapitres.
+  ///
+  /// [controlerAdresse] est appelée avec l'adresse du titre **retrouvée**
+  /// depuis un chapitre, avant de lire la fiche : elle lève une erreur pour
+  /// refuser l'ajout, ou renvoie un titre déjà présent (la lecture s'arrête
+  /// alors, voir `_LectureTitre.titreExistant`).
+  ///
+  /// Site détecté (ticket #10) : si un type ne lit pas le titre et que
+  /// l'erreur peut venir du type ([peutEssayerTypeSuivant]), le type suivant du
+  /// plan est essayé ; au plus trois types (requêtes bornées), sans refaire
+  /// une remontée du chapitre vers le titre qui a déjà échoué
+  /// ([remonteeDejaEchouee]). Un échec
+  /// final lève une [ErreurService] (cause : l'erreur du type détecté,
+  /// `ajoutLienSeulPossible`) : aucun site n'a été ajouté. Pour un site déjà
+  /// configuré ou reconnu par son domaine, l'`ErreurSource` est levée telle
+  /// quelle (complétée du type du site).
+  Future<_LectureTitre> _lireTitre(
+    _PlanLecture plan,
+    String url, {
+    Titre? titre,
+    required Future<Titre?> Function(String urlTitreRetrouvee) controlerAdresse,
+  }) async {
+    // Adresse du titre retrouvée par un type précédent : gardée pour les
+    // types suivants, sans redemander la page du chapitre.
+    String? urlResolue;
+    var depuisChapitre = false;
+    ErreurSource? premiereErreur;
+    // Type dont la remontée du chapitre vers le titre a échoué : les types
+    // qui font la même remontée (même page, même analyse) échoueraient
+    // pareil et sont sautés, pour ne pas redemander la page du chapitre
+    // (PLAYBOOK.md section 10).
+    TypeSource? typeEchecRemontee;
+    final essayes = <TypeSource>[];
+    for (var i = 0; i < plan.candidats.length; i++) {
+      final source = plan.candidats[i];
+      if (remonteeDejaEchouee(typeEchecRemontee, source.typeSource)) {
+        continue;
+      }
+      final SourceSite adaptateur;
+      try {
+        adaptateur = await _creerAdaptateur(source, titre: titre);
+      } on ErreurSource catch (erreur) {
+        // Depuis l'adaptateur générique (T2), tous les types ont un
+        // adaptateur : seule une configuration illisible (sélecteurs JSON
+        // d'un site générique déjà configuré) peut encore échouer ici.
+        throw ErreurService(
+          "Les réglages du site « ${source.nom} » sont illisibles : "
+          "corrigez-les dans « Sources ». (${erreur.message})",
+          cause: erreur,
+          ajoutLienSeulPossible: true,
+        );
+      }
+      essayes.add(source.typeSource);
+      var pendantRemontee = false;
+      try {
+        if (urlResolue == null) {
+          pendantRemontee = true;
+          final adresse = await _titreDepuisChapitre.recupererUrlTitre(
+            url,
+            type: source.typeSource,
+            urlBase: source.urlBase,
+            configurationSelecteurs: source.configurationSelecteurs,
+            // Seul un site déjà enregistré (configuré par le client) peut
+            // avoir son accueil pour page de titre (site d'un seul titre) :
+            // pour un site détecté ou reconnu par son domaine, pas encore
+            // enregistré, l'accueil d'un agrégateur serait pris à tort.
+            sourceConfiguree: source.id != null,
+          );
+          pendantRemontee = false;
+          urlResolue = adresse.urlTitre;
+          depuisChapitre = adresse.depuisChapitre;
+          if (depuisChapitre) {
+            final existant = await controlerAdresse(adresse.urlTitre);
+            if (existant != null) {
+              return _LectureTitre.existant(source, adresse.urlTitre, existant);
+            }
+          }
+        }
+        final fiche = await adaptateur.recupererFiche(urlResolue);
+        final chapitres = await adaptateur.recupererChapitres(urlResolue);
+        if (essayes.length > 1) {
+          Journal.actuel.info(
+            CategorieJournal.bibliotheque,
+            'Site « ${Uri.tryParse(source.urlBase)?.host ?? '?'} » lu avec '
+            'le type ${source.typeSource.name} (après '
+            '${essayes.take(essayes.length - 1).map((type) => type.name).join(', ')})',
+          );
+        }
+        return _LectureTitre(
+          source,
+          urlResolue,
+          fiche,
+          chapitres,
+          depuisChapitre: depuisChapitre,
+        );
+      } on ErreurSource catch (brute) {
+        // Le type du site sert au rapport d'erreur exportable (étape 6).
+        final erreur = brute.avecContexte(typeDetecte: source.typeSource);
+        if (!plan.estDetecte) throw erreur;
+        premiereErreur ??= erreur;
+        if (pendantRemontee) typeEchecRemontee ??= source.typeSource;
+        if (!peutEssayerTypeSuivant(erreur)) break;
+        final suivant = plan.candidats
+            .skip(i + 1)
+            .map((candidat) => candidat.typeSource)
+            .where((type) => !remonteeDejaEchouee(typeEchecRemontee, type))
+            .firstOrNull;
+        if (suivant == null) break;
+        Journal.actuel.info(
+          CategorieJournal.bibliotheque,
+          'Titre illisible avec le type ${source.typeSource.name}'
+          '${pendantRemontee ? ' (adresse du titre non retrouvée)' : ''} : '
+          'essai du type ${suivant.name}',
+        );
+      }
+    }
+    final erreur = premiereErreur!;
+    final noms = essayes.map(nomTypeSource).join(', ');
+    throw ErreurService(
+      "Ce site n'est pas encore configuré et ce titre n'a pas pu y être lu "
+      '(type${essayes.length > 1 ? 's essayés' : ' reconnu'} : $noms) : '
+      "${erreur.message}. Aucun site n'a été ajouté. Ajoutez-le dans "
+      '« Sources » en choisissant son type, puis réessayez.',
+      cause: erreur,
+      ajoutLienSeulPossible: true,
+    );
+  }
+
+  /// `true` si l'échec [erreur] de la lecture d'un titre peut venir d'un
+  /// type de site mal détecté, et qu'essayer le type suivant a donc un sens
+  /// (ticket #10). Fonction pure.
+  ///
+  /// `false` quand un autre type échouerait pareil, pour ne pas multiplier
+  /// les requêtes inutiles (PLAYBOOK.md section 10) : protection anti-robot,
+  /// site injoignable (aucun octet reçu), trop de requêtes (429) ou panne
+  /// du serveur (5xx). Une page reçue mais incomprise, ou une adresse
+  /// propre à un thème qui n'existe pas (404 d'une liste de chapitres
+  /// Madara), est un signe de type mal détecté.
+  @visibleForTesting
+  static bool peutEssayerTypeSuivant(ErreurSource erreur) {
+    if (erreur.protectionAntiRobot) return false;
+    final code = erreur.codeStatut;
+    if (code == null) return erreur.octetsRecus != 0;
+    return code != 429 && code < 500;
+  }
+
+  /// `true` si le [type] retrouverait l'adresse du titre depuis le chapitre
+  /// exactement comme [typeEchecRemontee], dont la remontée a déjà échoué :
+  /// il échouerait pareil, inutile de redemander la page. Fonction pure.
+  ///
+  /// MangaThemesia lit la page du chapitre avec la même analyse que Madara
+  /// (`TitreDepuisChapitre.recupererUrlTitre`) : après un échec de l'un des
+  /// deux, MangaThemesia échouerait pareil. Madara reste essayé après
+  /// MangaThemesia (il peut déduire l'adresse de sa seule forme, sans
+  /// requête) ; le générique a sa propre remontée (pages candidates) et
+  /// reste toujours essayé.
+  ///
+  /// LIMITE : suppose que `recupererUrlTitre` traite Madara et MangaThemesia
+  /// de la même façon quand une requête est nécessaire (vrai le 2026-12-02) ;
+  /// à revoir si leur remontée diverge.
+  @visibleForTesting
+  static bool remonteeDejaEchouee(
+    TypeSource? typeEchecRemontee,
+    TypeSource type,
+  ) {
+    return type == TypeSource.mangaThemesia &&
+        (typeEchecRemontee == TypeSource.madara ||
+            typeEchecRemontee == TypeSource.mangaThemesia);
+  }
+
+  /// Enregistre la source préparée [source] si elle ne l'est pas encore et
+  /// renvoie la source enregistrée, avec `true` si elle vient d'être créée.
+  ///
+  /// Si le même site a été configuré entre-temps (autre écran, ajout en
+  /// parallèle), celui-ci est réutilisé au lieu de créer un doublon.
+  Future<(Source, bool)> _enregistrerSourcePreparee(Source source) async {
+    if (source.id != null) return (source, false);
+    final existante = await _serviceAjoutSite.trouverSourcePourUrl(
+      source.urlBase,
+    );
+    if (existante != null) return (existante, false);
+    final enregistree = await _depotSources.enregistrerSource(source);
+    Journal.actuel.info(
+      CategorieJournal.bibliotheque,
+      'Site ajouté automatiquement : ${enregistree.urlBase} '
+      '(n°${enregistree.id}, type ${enregistree.typeSource.name})',
+    );
+    return (enregistree, true);
+  }
+
+  /// Retire le site [source] créé pendant un ajout qui a échoué ensuite
+  /// (pas de site orphelin). Ne lève jamais : l'erreur d'origine compte
+  /// plus ; un échec est journalisé (le client peut supprimer le site dans
+  /// « Sources »).
+  Future<void> _supprimerSourceCreeeSansErreur(Source source) async {
+    final id = source.id;
+    if (id == null) return;
+    try {
+      await _depotSources.supprimerSource(id);
+    } catch (erreur) {
+      Journal.actuel.avertissement(
+        CategorieJournal.bibliotheque,
+        'Site n°$id ajouté automatiquement non retiré après un échec',
+        erreur: erreur,
+      );
+    }
   }
 
   /// Source **non enregistrée** pour le domaine de [uri] et le [type] : la
@@ -1273,17 +1662,26 @@ class ServiceBibliotheque {
   ) async {
     final idTitre = titre.id!;
     // LIMITE : deux écritures sans transaction commune (chaque dépôt ouvre
-    // la sienne) ; si le lien échoue, le site créé reste dans « Sources »
-    // sans titre, et le client peut le supprimer.
+    // la sienne) : si le lien ne peut pas être écrit, le site créé à
+    // l'instant est retiré (pas de site orphelin dans « Sources »).
+    Source? creee;
     try {
-      final idSource =
-          source.id ?? (await _depotSources.enregistrerSource(source)).id!;
-      await depot.ajouterSourceSecondaire(
-        idTitre,
-        idSource,
-        url,
-        lienSeul: true,
-      );
+      var idSource = source.id;
+      if (idSource == null) {
+        creee = await _depotSources.enregistrerSource(source);
+        idSource = creee.id!;
+      }
+      try {
+        await depot.ajouterSourceSecondaire(
+          idTitre,
+          idSource,
+          url,
+          lienSeul: true,
+        );
+      } catch (_) {
+        if (creee != null) await _supprimerSourceCreeeSansErreur(creee);
+        rethrow;
+      }
     } on ErreurBaseDeDonnees catch (erreur) {
       throw ErreurService(erreur.message, cause: erreur);
     }
@@ -1614,24 +2012,6 @@ class ServiceBibliotheque {
     } on ErreurSource catch (erreur) {
       throw erreur.avecContexte(typeDetecte: source.typeSource);
     }
-  }
-
-  Future<Source> _trouverOuAjouterSource(String urlTitre) async {
-    final existante = await _serviceAjoutSite.trouverSourcePourUrl(urlTitre);
-    if (existante != null) {
-      return existante;
-    }
-    final uri = Uri.parse(urlTitre.trim());
-    if (SourceMangaDex.estHoteMangaDex(uri.host)) {
-      // MangaDex est reconnu par son domaine sans téléchargement : on peut
-      // l'ajouter sans demander d'étape supplémentaire au client. Sans
-      // langues propres : il suit le réglage général du client, même si
-      // celui-ci change plus tard.
-      return _serviceAjoutSite.ajouterSite(urlTitre, nom: nomSourceMangaDex);
-    }
-    throw const ErreurService(
-      'Ce site n\'est pas encore configuré : ajoutez-le d\'abord dans « Sources ».',
-    );
   }
 
   /// Adaptateur du site [source], réglé sur les langues utiles.
@@ -2166,8 +2546,11 @@ class ServiceBibliotheque {
   /// dernier chapitre paru. Les titres sans parution dans leurs langues
   /// viennent ensuite, par nom.
   ///
-  /// Base seulement (aucun réseau) : une requête de dates par jeu de langues
-  /// distinct, puis une requête par titre pour son dernier chapitre.
+  /// Base seulement (aucun réseau). Ticket #21 (plus de 700 titres chez le
+  /// client) : lectures groupées, dont le nombre ne dépend plus du nombre de
+  /// titres (une par jeu de langues distinct et par lot de titres), au lieu
+  /// de deux ou trois requêtes par titre. Résultat identique à l'ancien
+  /// calcul titre par titre (vérifié par `lectures_groupees_services_test`).
   Future<List<ParutionTitre>> chargerDernieresParutions() async {
     final titres = <int, Titre>{};
     final enAttente = <int>{};
@@ -2195,53 +2578,55 @@ class ServiceBibliotheque {
         if (source.id != null) source.id!: source,
     };
     final general = await chargerLanguesGenerales();
+    final depotSites = _depotTitresSources;
+    // Même test que [_aPlusieursSites] (plus d'un site hors liens seuls),
+    // en une lecture groupée ; sans dépôt des sites : un seul site.
+    final nombresSites = depotSites == null
+        ? const <int, int>{}
+        : await depotSites.compterSitesLisibles(titres.keys);
     final languesParTitre = <int, List<String>>{
       for (final MapEntry(key: id, value: titre) in titres.entries)
         id: languesPreferees(
           sources[titre.idSource],
           general: general,
           titre: titre,
-          // Une requête de base par titre : le dépôt des sites n'a pas de
-          // lecture groupée, et l'onglet ne compte que les titres suivis.
-          plusieursSites: await _aPlusieursSites(id),
+          plusieursSites: (nombresSites[id] ?? 0) > 1,
         ),
     };
-    // Les titres n'ont pas tous les mêmes langues : une requête par jeu.
-    final dates = <int, DateTime>{};
-    final parJeu = <String, List<int>>{};
-    for (final MapEntry(key: id, value: langues) in languesParTitre.entries) {
-      parJeu.putIfAbsent(langues.join(','), () => <int>[]).add(id);
-    }
-    for (final MapEntry(key: jeu, value: ids) in parJeu.entries) {
-      final parutions = await _depotChapitres.chargerDernieresParutions(
-        languesEtVariantes(jeu.split(',')),
-      );
-      for (final id in ids) {
-        final date = parutions[id];
-        if (date != null) dates[id] = date;
-      }
-    }
+    // Dernier chapitre paru de chaque titre dans ses langues (et leurs
+    // variantes régionales), même choix que `chargerDernierChapitreParu`.
+    final derniers = await _depotChapitres.chargerDerniersChapitresParus(
+      <int, List<String>>{
+        for (final MapEntry(key: id, value: langues) in languesParTitre.entries)
+          id: languesEtVariantes(langues),
+      },
+    );
+    // Sites des seuls titres qui ont un dernier chapitre (date d'ajout du
+    // site de ce chapitre, pour le badge « Nouveau »).
+    final liensParTitre = depotSites == null || derniers.isEmpty
+        ? const <int, List<LienTitreSource>>{}
+        : await depotSites.chargerLiensTitres(derniers.keys);
 
     final lignes = <ParutionTitre>[];
     for (final MapEntry(key: id, value: titre) in titres.entries) {
-      final langues = languesParTitre[id]!;
-      final date = dates[id];
-      final dernier = date == null
-          ? null
-          : await _depotChapitres.chargerDernierChapitreParu(
-              id,
-              languesEtVariantes(langues),
-            );
+      final dernier = derniers[id];
       lignes.add(
         ParutionTitre(
           titre: titre,
-          langues: langues,
-          derniereParution: date,
+          langues: languesParTitre[id]!,
+          // Date de parution = celle du dernier chapitre (publication, sinon
+          // détection) : c'est la même valeur que l'ancien
+          // `MAX(COALESCE(date_publication, date_detection))`, puisque ce
+          // chapitre est choisi par ce même ordre.
+          derniereParution: dernier?.datePublication ?? dernier?.dateDetection,
           dernierChapitre: dernier,
           estEnAttente: enAttente.contains(id),
-          dateAjoutSite: dernier == null
+          dateAjoutSite: dernier == null || depotSites == null
               ? null
-              : await _dateAjoutSite(id, dernier.idSource ?? titre.idSource),
+              : _dateAjoutSite(
+                  liensParTitre[id] ?? const <LienTitreSource>[],
+                  dernier.idSource ?? titre.idSource,
+                ),
         ),
       );
     }
@@ -2249,13 +2634,10 @@ class ServiceBibliotheque {
     return lignes;
   }
 
-  /// Date d'ajout du site [idSource] au titre [idTitre] (sinon de son site
-  /// principal, si ce site a été retiré depuis), ou `null` sans dépôt des
-  /// sites. Une requête par titre de l'onglet, comme [_aPlusieursSites].
-  Future<DateTime?> _dateAjoutSite(int idTitre, int? idSource) async {
-    final depot = _depotTitresSources;
-    if (depot == null) return null;
-    final liens = await depot.chargerLiensTitre(idTitre);
+  /// Date d'ajout du site [idSource] parmi les [liens] d'un titre (sinon de
+  /// son site principal, si ce site a été retiré depuis), ou `null`.
+  /// Fonction pure : les liens sont lus par lot par l'appelant.
+  static DateTime? _dateAjoutSite(List<LienTitreSource> liens, int? idSource) {
     for (final lien in liens) {
       if (lien.idSource == idSource) return lien.dateAjout;
     }
@@ -2838,4 +3220,68 @@ class ServiceBibliotheque {
     }
     return source;
   }
+}
+
+/// Sites à essayer, dans l'ordre, pour lire un titre à ajouter (voir
+/// `ServiceBibliotheque._planifierLecture`).
+class _PlanLecture {
+  const _PlanLecture(
+    this.candidats, {
+    this.sourceExistante,
+    this.estDetecte = false,
+  });
+
+  /// Sources à essayer : une seule pour un site configuré ou reconnu par
+  /// son domaine ; une par type plausible pour un site détecté.
+  final List<Source> candidats;
+
+  /// Site déjà configuré pour l'adresse, ou `null`.
+  final Source? sourceExistante;
+
+  /// `true` si le site n'était pas configuré et que son type vient de la
+  /// détection de sa page d'accueil (ticket #10).
+  final bool estDetecte;
+}
+
+/// Ce qui a été lu sur le site pour un titre à ajouter (réseau seulement,
+/// rien n'est encore écrit).
+class _LectureTitre {
+  const _LectureTitre(
+    this.source,
+    this.urlTitre,
+    FicheTitre this._fiche,
+    List<Chapitre> this._chapitres, {
+    required this.depuisChapitre,
+  }) : titreExistant = null;
+
+  /// L'adresse du titre retrouvée depuis un chapitre est celle d'un titre
+  /// déjà présent : rien n'a été lu de plus.
+  const _LectureTitre.existant(
+    this.source,
+    this.urlTitre,
+    Titre this.titreExistant,
+  ) : _fiche = null,
+      _chapitres = null,
+      depuisChapitre = true;
+
+  /// Source qui a lu le titre (non enregistrée si `id` est `null`).
+  final Source source;
+
+  /// Adresse du titre lue (retrouvée si [depuisChapitre]).
+  final String urlTitre;
+
+  /// `true` si l'adresse donnée était celle d'un chapitre.
+  final bool depuisChapitre;
+
+  /// Titre déjà présent dans la bibliothèque à [urlTitre], ou `null`.
+  final Titre? titreExistant;
+
+  final FicheTitre? _fiche;
+  final List<Chapitre>? _chapitres;
+
+  /// Fiche lue (seulement si [titreExistant] est `null`).
+  FicheTitre get fiche => _fiche!;
+
+  /// Chapitres lus (seulement si [titreExistant] est `null`).
+  List<Chapitre> get chapitres => _chapitres!;
 }

@@ -9,18 +9,25 @@ import 'package:provider/provider.dart';
 import '../etat/description_erreur.dart';
 import '../etat/etat_bibliotheque.dart';
 import '../etat/etat_sources.dart';
+import '../etat/precisions_ajout.dart';
 import '../modeles/titre.dart';
 import 'bouton_rapport_erreur.dart';
+import 'confirmation_ajout.dart';
 import 'constantes_interface.dart';
 import 'textes.dart';
 
 /// Issue du dialogue d'ajout d'un titre.
 class IssueAjoutTitre {
   /// Crée l'issue.
-  const IssueAjoutTitre(this.message, {this.idTitreAOuvrir});
+  const IssueAjoutTitre(this.confirmation, {this.idTitreAOuvrir});
 
-  /// Message de confirmation à afficher.
-  final String message;
+  /// Message de confirmation à afficher, avec ses précisions (adresse d'un
+  /// chapitre, site ajouté automatiquement) : voir
+  /// `afficherConfirmationAjout`.
+  final ConfirmationAjout confirmation;
+
+  /// Message de confirmation seul.
+  String get message => confirmation.message;
 
   /// Titre dont la fiche est à ouvrir : titre déjà présent dans la
   /// bibliothèque (adresse d'un de ses sites, étape 8), sinon `null`.
@@ -143,17 +150,20 @@ class _EtatDialogueAjoutTitre extends State<DialogueAjoutTitre> {
     });
     final url = _modeRecherche ? (_urlChoisie ?? '') : _url.text;
     final resultat = await etat.ajouterTitre(url, _idsListes(etat));
-    // MangaDex est ajouté automatiquement à la première adresse collée, même
-    // si la lecture du titre échoue ensuite : l'onglet Sources doit le
-    // montrer.
-    if (resultat.erreur?.nature != NatureErreur.adresseVide) {
-      unawaited(etatSources.charger());
+    final erreur = resultat.erreur;
+    final ajout = resultat.donnee;
+    final precisions = ajout == null
+        ? PrecisionsAjout.aucune
+        : PrecisionsAjout.depuis(ajout);
+    // Site pas encore configuré (ticket #10) : il vient d'être ajouté, la
+    // liste des sources doit le montrer. Un échec n'enregistre plus aucun
+    // site : rien à relire dans ce cas.
+    if (precisions.aSiteAjoute) {
+      unawaited(etatSources.actualiserSiCharge());
     }
     if (!mounted) {
       return;
     }
-    final erreur = resultat.erreur;
-    final ajout = resultat.donnee;
     if (erreur != null || ajout == null) {
       // L'erreur reste dans la boîte : le client peut corriger l'adresse sans
       // tout ressaisir.
@@ -170,7 +180,7 @@ class _EtatDialogueAjoutTitre extends State<DialogueAjoutTitre> {
       // créé, on emmène le client sur la fiche de ce titre.
       Navigator.of(context).pop(
         IssueAjoutTitre(
-          Textes.titreDejaPresent,
+          ConfirmationAjout(Textes.titreDejaPresent, precisions: precisions),
           idTitreAOuvrir: ajout.titre.id,
         ),
       );
@@ -178,12 +188,15 @@ class _EtatDialogueAjoutTitre extends State<DialogueAjoutTitre> {
     }
     Navigator.of(context).pop(
       IssueAjoutTitre(
-        ajout.estEnAttente
-            ? Textes.titreAjouteEnAttente(ajout.titre.nom)
-            : Textes.titreAjoute(
-                ajout.titre.nom,
-                ajout.nombreNouveauxChapitres,
-              ),
+        ConfirmationAjout(
+          ajout.estEnAttente
+              ? Textes.titreAjouteEnAttente(ajout.titre.nom)
+              : Textes.titreAjoute(
+                  ajout.titre.nom,
+                  ajout.nombreNouveauxChapitres,
+                ),
+          precisions: precisions,
+        ),
       ),
     );
   }
@@ -238,9 +251,14 @@ class _EtatDialogueAjoutTitre extends State<DialogueAjoutTitre> {
                   enabled: !enCours,
                   autofocus: true,
                   keyboardType: TextInputType.url,
+                  // La précision reste visible sous le champ (contrairement
+                  // à l'exemple, effacé dès la saisie) : le client sait
+                  // qu'une adresse de chapitre convient aussi.
                   decoration: const InputDecoration(
                     labelText: Textes.champUrlTitre,
                     hintText: Textes.aideUrlTitre,
+                    helperText: Textes.precisionUrlTitre,
+                    helperMaxLines: 3,
                     border: OutlineInputBorder(),
                   ),
                   onSubmitted: enCours ? null : (_) => _ajouter(),

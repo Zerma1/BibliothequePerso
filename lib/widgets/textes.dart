@@ -218,6 +218,24 @@ abstract final class Textes {
   /// Exemple d'adresse de titre.
   static const String aideUrlTitre = 'Exemple : https://mangadex.org/title/…';
 
+  /// Précision sous le champ d'adresse d'un titre (tickets #9 et #10).
+  static const String precisionUrlTitre =
+      "La page du titre ou celle d'un de ses chapitres. Un site pas encore "
+      'configuré dans « Sources » est ajouté automatiquement.';
+
+  /// Titre de la fenêtre de confirmation d'un ajout accompagné de
+  /// précisions (adresse retrouvée, site ajouté automatiquement).
+  static const String ajoutTermine = 'Ajout terminé';
+
+  /// Précision : le client a collé l'adresse d'un chapitre (ticket #9).
+  static String titreRetrouveDepuisChapitre(String urlTitre) =>
+      "Adresse d'un chapitre : le titre a été retrouvé à l'adresse $urlTitre.";
+
+  /// Précision : le site n'était pas configuré et a été ajouté (ticket #10).
+  static String siteAjouteAutomatiquement(String nom, String type) =>
+      'Le site « $nom » a été ajouté automatiquement (type $type). '
+      'Vous pouvez le régler dans « Sources ».';
+
   /// Intitulé des cases à cocher des listes.
   static const String rangerDans = 'Ranger dans :';
 
@@ -245,8 +263,8 @@ abstract final class Textes {
   /// Aucun site configuré.
   static const String sourcesVide =
       'Aucun site configuré.\n'
-      'Ajoutez un site à partir de son adresse. MangaDex est ajouté '
-      'automatiquement quand vous ajoutez l\'un de ses titres.';
+      'Ajoutez un site à partir de son adresse. Un site est aussi ajouté '
+      "automatiquement quand vous ajoutez l'un de ses titres.";
 
   /// Langue par défaut absente.
   static const String langueNonPrecisee = 'langue non précisée';
@@ -580,6 +598,13 @@ abstract final class Textes {
 
   // --------------------------- Titre : suppressions prévues et doublons
 
+  /// Message après le rangement d'un titre dans « Terminés » (ticket #20) ;
+  /// [delai] : durée de conservation réglée dans les Paramètres (« 24
+  /// heures », « 2 jours »…).
+  static String titreTermineSuppression(Duration delai) =>
+      'Titre terminé : ses chapitres téléchargés seront supprimés dans '
+      '${dureeEnToutesLettres(delai)} (sauf ceux marqués « Garder »).';
+
   /// Légende : archive dont la suppression automatique est prévue.
   /// [delai] : durée de conservation réglée dans les Paramètres.
   static String legendeSuppressionPrevue(Duration delai) =>
@@ -895,6 +920,13 @@ abstract final class Textes {
   /// Titre inconnu.
   static const String titreInconnu = 'Titre inconnu';
 
+  /// Ligne de la file dont le nom du titre n'est pas encore lu (longue file,
+  /// noms lus par lots).
+  static const String titreEnLecture = 'Chargement…';
+
+  /// Chapitre de la file dont le nom n'est pas encore lu.
+  static String chapitreEnLecture(int idChapitre) => 'Chapitre n°$idChapitre';
+
   // ------------------------------------------------------------- Paramètres
 
   /// Section des réglages de téléchargement.
@@ -1208,6 +1240,12 @@ abstract final class Textes {
       'Les titres suivis sont vérifiés à heures fixes, réparties dans la '
       'journée à partir de minuit UTC. Moins de recherches ménage la batterie '
       'et les sites.';
+
+  /// Aide sous le réglage des recherches : lesquels des titres sont
+  /// concernés.
+  static const String explicationTitresRecherches =
+      "La recherche automatique ne concerne que les titres Favoris et "
+      "Suivis. Les autres titres s'actualisent avec le bouton de leur fiche.";
 
   /// Heure « HH:MM ».
   static String formaterHeure(DateTime date) =>
@@ -1711,9 +1749,9 @@ abstract final class Textes {
 
   /// Explication du dialogue d'ajout d'un site.
   static String explicationAjoutSite(String nomTitre) =>
-      "Collez l'adresse de « $nomTitre » sur un autre site (la page du "
-      "titre, pas celle d'un chapitre). Le site doit être configuré dans "
-      "« Sources », sauf MangaDex et Scan-Manga, reconnus automatiquement.";
+      "Collez l'adresse de « $nomTitre » sur un autre site : la page du "
+      "titre ou celle d'un de ses chapitres. Un site pas encore configuré "
+      'dans « Sources » est ajouté automatiquement.';
 
   /// Champ de l'adresse du titre sur l'autre site.
   static const String champUrlAutreSite = 'Adresse du titre sur l\'autre site';
@@ -2108,6 +2146,22 @@ abstract final class Textes {
   static const String aideNouveauDossier =
       r'D:\Mangas, Z:\Mangas ou \\nas\partage\Mangas';
 
+  /// Titre de la fenêtre de l'explorateur pour choisir le dossier des
+  /// chapitres (« Parcourir… », ticket #22).
+  static const String titreChoixDossierChapitres =
+      'Choisir le dossier des chapitres';
+
+  /// Intertitre de la liste des emplacements possibles (Android).
+  static const String emplacementsPossibles = 'Emplacements possibles';
+
+  /// Erreur de l'explorateur de dossiers (« Parcourir… »).
+  static const String choixDossierImpossible =
+      "L'explorateur de dossiers n'a pas pu s'ouvrir : saisissez le chemin "
+      'dans le champ.';
+
+  /// Infobulle de l'emplacement déjà choisi (Android).
+  static const String emplacementActuel = 'Emplacement actuel';
+
   /// Explication en tête du dialogue.
   static const String explicationChangementDossier =
       'Collez le chemin complet du dossier. Il est créé s\'il n\'existe pas, '
@@ -2385,6 +2439,63 @@ abstract final class Textes {
   /// Titre de la confirmation d'activation.
   static const String activerArchiveComplete = "Activer l'archive complète ?";
 
+  // ------------------- Taille maximale du dossier des chapitres (#22)
+
+  /// Interrupteur de la limite de taille.
+  static const String limiterTailleChapitres =
+      'Limiter la taille du dossier des chapitres';
+
+  /// Aide de la limite de taille.
+  static const String explicationLimiteTaille =
+      'Les Favoris passent avant les Suivis. Limite atteinte : les chapitres '
+      'les plus anciens des titres seulement suivis sont supprimés pour faire '
+      'place aux nouveaux chapitres des Favoris.';
+
+  /// Libellé du champ de la taille maximale.
+  static const String champTailleMaximale = 'Taille maximale';
+
+  /// Unités proposées.
+  static const String uniteMo = 'Mo';
+
+  /// Unité gigaoctet.
+  static const String uniteGo = 'Go';
+
+  /// Erreur de saisie de la taille maximale.
+  static const String tailleMaximaleInvalide =
+      'Entre 100 Mo et 10 To (par exemple 5 Go ou 1,5 Go).';
+
+  /// Bouton qui enregistre la limite saisie.
+  static const String appliquerLimite = 'Appliquer';
+
+  /// Message après l'enregistrement de la limite.
+  static String limiteTailleEnregistree(int? mo) => mo == null
+      ? 'Plus de limite de taille pour les chapitres.'
+      : 'Limite enregistrée : ${LimiteTailleChapitres.formaterTaille(mo * LimiteTailleChapitres.octetsParMo)}.';
+
+  /// Occupation avec limite : « 3,2 Go sur 5 Go ».
+  static String occupationSurLimite(String occupe, String maximum) =>
+      '$occupe sur $maximum';
+
+  /// Occupation sans limite : « 3,2 Go occupés (120 chapitres) ».
+  static String occupationSansLimite(String occupe, int nombre) =>
+      '$occupe occupés (${nombre <= 1 ? '$nombre chapitre' : '$nombre chapitres'})';
+
+  /// Mesure de la place en cours.
+  static const String calculOccupation = 'Calcul de la place occupée…';
+
+  /// Bouton qui relance la mesure.
+  static const String recalculer = 'Recalculer';
+
+  /// Limite inactive en archive complète.
+  static const String limiteInactiveArchiveComplete =
+      "« Archive complète » est active : la limite ne s'applique pas, aucun "
+      'chapitre n\'est supprimé pour faire de la place.';
+
+  /// Limite dépassée.
+  static const String limiteDepassee =
+      'Limite dépassée : les nouveaux chapitres des titres suivis attendent '
+      'que de la place se libère.';
+
   /// Avertissement avant l'activation de l'archive complète.
   static const String confirmationArchiveComplete =
       'Tous les chapitres de tous les titres de la bibliothèque seront '
@@ -2458,6 +2569,32 @@ abstract final class Textes {
 
   /// Info-bulle : fermer le navigateur intégré.
   static const String fermerNavigateur = 'Fermer le navigateur';
+
+  /// Action du panneau du navigateur ouvert depuis un titre : revenir à sa
+  /// fiche (tickets #14, #16).
+  static const String retourAuTitre = 'Retour au titre';
+
+  /// Info-bulle de la bulle flottante du navigateur : ouvrir le panneau des
+  /// commandes (elle se déplace en la faisant glisser).
+  static const String afficherCommandesNavigateur =
+      'Afficher les commandes (glisser pour déplacer)';
+
+  /// Titre de la confirmation « Retour au titre » pendant un enregistrement.
+  static const String titreQuitterPendantEnregistrement =
+      'Quitter le navigateur ?';
+
+  /// Confirmation « Retour au titre » pendant un enregistrement.
+  static const String confirmationQuitterPendantEnregistrement =
+      "L'enregistrement en cours sera annulé.";
+
+  /// Choix de la confirmation : rester et laisser l'enregistrement finir.
+  static const String continuerEnregistrement = "Continuer l'enregistrement";
+
+  /// Choix de la confirmation : quitter le navigateur.
+  static const String quitterNavigateur = 'Quitter';
+
+  /// Info-bulle : refermer le panneau des commandes du navigateur.
+  static const String masquerCommandesNavigateur = 'Masquer les commandes';
 
   /// Info-bulle : page précédente de l'historique.
   static const String pagePrecedente = 'Page précédente';

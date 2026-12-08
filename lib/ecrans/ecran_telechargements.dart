@@ -87,39 +87,50 @@ class EcranTelechargements extends StatelessWidget {
       );
     }
     final suppressions = etat.suppressionsPrevues;
+    final file = etat.elements;
     // Une seule liste construite à la demande : les suppressions prévues
     // d'abord (elles attendent une décision du client avant l'échéance),
-    // puis la file.
-    final elements = <Widget Function(BuildContext)>[
-      if (suppressions.isNotEmpty) ...<Widget Function(BuildContext)>[
-        (context) => const _IntertitreSuppressions(),
-        for (final suppression in suppressions)
-          (context) => _LigneSuppressionPrevue(
-            key: ValueKey<String>('suppression-${suppression.idChapitre}'),
-            etat: etat,
-            element: suppression,
-          ),
-        (context) => const _Intertitre(texte: Textes.sectionFile),
-        if (etat.elements.isEmpty)
-          (context) => const Padding(
+    // puis la file. Chaque ligne est calculée à partir de son index, sans
+    // liste intermédiaire : avec des milliers de chapitres (ticket #21),
+    // une reconstruction ne parcourt que les lignes visibles.
+    final avecSuppressions = suppressions.isNotEmpty;
+    // En-tête : intertitre rouge, suppressions, intertitre de la file et,
+    // si elle est vide, la ligne « file vide ».
+    final tailleEntete = avecSuppressions
+        ? suppressions.length + 2 + (file.isEmpty ? 1 : 0)
+        : 0;
+    return ListView.builder(
+      padding: const EdgeInsets.only(bottom: espacementGrand),
+      itemCount: tailleEntete + file.length,
+      itemBuilder: (context, index) {
+        if (index < tailleEntete) {
+          if (index == 0) return const _IntertitreSuppressions();
+          if (index <= suppressions.length) {
+            final suppression = suppressions[index - 1];
+            return _LigneSuppressionPrevue(
+              key: ValueKey<String>('suppression-${suppression.idChapitre}'),
+              etat: etat,
+              element: suppression,
+            );
+          }
+          if (index == suppressions.length + 1) {
+            return const _Intertitre(texte: Textes.sectionFile);
+          }
+          return const Padding(
             padding: EdgeInsets.symmetric(horizontal: espacementMoyen),
             child: Text(Textes.fileVide),
-          ),
-      ],
-      for (final element in etat.elements)
-        (context) => Column(
+          );
+        }
+        final element = file[index - tailleEntete];
+        return Column(
           key: ValueKey<int>(element.idChapitre),
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             _LigneTelechargement(etat: etat, element: element),
             const Divider(height: 1),
           ],
-        ),
-    ];
-    return ListView.builder(
-      padding: const EdgeInsets.only(bottom: espacementGrand),
-      itemCount: elements.length,
-      itemBuilder: (context, index) => elements[index](context),
+        );
+      },
     );
   }
 }
@@ -363,9 +374,16 @@ class _LigneTelechargement extends StatelessWidget {
     final telechargement = element.telechargement;
     final chapitre = element.chapitre;
     final statut = _statutHorsLigne;
-    final nomChapitre = chapitre == null
+    // Longue file : le nom peut ne pas être encore lu (il arrive par lots),
+    // ce qui n'est pas un chapitre introuvable.
+    final nomChapitre = chapitre != null
+        ? Textes.nomChapitre(chapitre.nom, chapitre.numero)
+        : element.detailsCharges
         ? Textes.chapitreIntrouvable(element.idChapitre)
-        : Textes.nomChapitre(chapitre.nom, chapitre.numero);
+        : Textes.chapitreEnLecture(element.idChapitre);
+    final nomTitre =
+        element.nomTitre ??
+        (element.detailsCharges ? Textes.titreInconnu : Textes.titreEnLecture);
     final estEnCours = element.statut == StatutTelechargement.enCours;
     return ListTile(
       leading: IndicateurHorsLigne(
@@ -375,11 +393,7 @@ class _LigneTelechargement extends StatelessWidget {
           messageErreur: telechargement.messageErreur,
         ),
       ),
-      title: Text(
-        element.titre?.nom ?? Textes.titreInconnu,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
+      title: Text(nomTitre, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
@@ -447,9 +461,9 @@ class _LigneTelechargement extends StatelessWidget {
               if (element.statut == StatutTelechargement.termine) {
                 final confirme = await confirmerSuppressionTelechargement(
                   context,
-                  element.titre == null
+                  element.nomTitre == null
                       ? nomChapitre
-                      : Textes.chapitreDuTitre(element.titre!.nom, nomChapitre),
+                      : Textes.chapitreDuTitre(element.nomTitre!, nomChapitre),
                 );
                 if (!confirme || !context.mounted) return;
               }

@@ -6,7 +6,45 @@
 > restent telles quelles ; la prochaine version de test est la **0.2.0-test** (règle du client :
 > chaque version de test a son propre numéro `X.Y.Z-test`, Z+1 à chaque nouvelle itération).
 
-## 0.5.6 — version de test (pré-version), Windows, Android et Linux (2026-12-02)
+## 0.6.2 — version de test (pré-version), Windows, Android et Linux (2026-12-06)
+
+Tickets #20, #21, #22 et décisions du client du 2026-12-06. Plan de tests :
+`testUtilisateur/plan_de_tests_v0.6.2.md`.
+- #20 : liste « Terminés » = arrêt des téléchargements (`PolitiqueTelechargement.calculer(estTermine:)`),
+  archives supprimées après `chargerDelaiSuppression()` ; Archive complète prioritaire.
+- Recherche automatique des mises à jour limitée aux Favoris et Suivis (`listesVerifiees`).
+- #21 : file lue par lots et relectures limitées (`LimiteurRelectures`), couvertures différées
+  pendant un défilement rapide, lectures groupées (`compterParStatut`, `chargerFileTitre`,
+  `chargerChapitresAvecTitre`, `chargerDerniersChapitresParus`, `compterSitesLisibles`) ;
+  onglet Mises à jour en nombre de requêtes constant. Aucune migration.
+- #22 : emplacements Android (`chargerEmplacementsPossibles`, carte SD), bouton « Parcourir… »
+  (`SelecteurDossier`), limite de taille du dossier (`limite_taille_chapitres.dart`) avec
+  favoris prioritaires et suppression immédiate des plus anciens chapitres de titres seulement
+  suivis.
+## 0.6.1 — version de test (pré-version), Windows, Android et Linux (2026-12-04)
+
+Tickets #14, #16, #18 (correction, décision du client). Plan de tests :
+`testUtilisateur/plan_de_tests_v0.6.1.md`.
+- Widget `ModePleinEcran` (`lib/widgets/mode_plein_ecran.dart`) : sous Android,
+  `SystemUiMode.immersiveSticky` pendant la lecture ; mode de départ du moteur rendu en
+  quittant (`manual` avec les deux barres, pas `edgeToEdge` : relecture, Android 13).
+- Lecteur hors-ligne : barres masquées par défaut, appui dans la zone centrale (60 %) ou Échap.
+- Lecture web : plus de barres permanentes ; bulle flottante déplaçable ouvrant un panneau
+  (retour au titre, enregistrer, navigation) ; anneau et bandeau de progression pendant un
+  enregistrement ; confirmation avant de quitter pendant un enregistrement.
+## 0.6.0 — version de test (pré-version), Windows, Android et Linux (2026-12-03)
+
+Tickets #9 et #10. Plan de tests : `testUtilisateur/plan_de_tests_v0.6.0.md`.
+- #9 : `TitreDepuisChapitre.recupererUrlTitre` retrouve la page du titre depuis l'adresse d'un
+  chapitre (forme de l'adresse, lien de la page, fil d'Ariane, `<title>`, API MangaDex
+  `GET /chapter/{id}`, remontée générique) ; jamais d'adresse devinée : catalogue (`/manga/`)
+  et accueil d'un site non configuré refusés (relecture).
+- #10 : ajout d'un titre d'un site non configuré : détection du type, essai Madara →
+  MangaThemesia → générique (au plus 3 types, arrêt sur anti-robot, 429, 5xx, site injoignable) ;
+  le site n'est enregistré qu'après une lecture réussie, retiré si l'écriture échoue.
+- Interface : précision sous le champ d'adresse, fenêtre « Ajout terminé » (adresse retrouvée,
+  site ajouté et son type).
+## 0.5.6 — publiée sur `main` (2026-12-03), d'abord version de test (pré-version), Windows, Android et Linux (2026-12-02)
 
 Ticket #17 seul (décision du client : correction en 0.5.x, avant la 0.6.0). Sous Android,
 l'export était écrit dans le dossier privé de l'application (`getApplicationDocumentsDirectory`)

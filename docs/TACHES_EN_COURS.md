@@ -9,6 +9,40 @@ coche les cases.
 Rappels : lire `CLAUDE.md` et `docs/JOURNAL_ERREURS.md` avant de commencer ; écrire les fichiers
 au fur et à mesure ; ne pas commiter ; `flutter analyze` à 0 sur son périmètre avant le rapport.
 
+## Prochaines versions (décisions du client, 2026-12-03)
+
+État : `main` 0.5.6 (publiée), `test` 0.6.0 (#9, #10, en essai chez le client).
+
+### 0.6.1 (correction, décision du client 2026-12-04) — lecture plus grande
+- [x] #14, #16 : bulle flottante en lecture web (publiée en pré-version v0.6.1, à tester).
+- [x] #18 : barres masquées pendant la lecture (appui au centre, Échap sur ordinateur).
+
+### 0.6.2 (correction, 2026-12-06) — #20, #21, #22 et décisions du client
+- [x] #20 « Terminés » = arrêt des téléchargements, délai réglé ; recherche limitée aux
+  Favoris/Suivis (Archive complète : tout) ; limite de taille (#22) ; emplacements Android et
+  « Parcourir… » ; grandes bibliothèques (#21). PLAYBOOK §5 mis à jour (validé le 2026-12-06).
+- [ ] Corrections de la relecture (B1 tâche de fond, B2 priorité Favoris seulement, C1-C4).
+- [ ] En attente du client : purge auto des lignes « Terminé » ; autorisation « Accès à tous
+  les fichiers ».
+- [ ] Plus tard (relecture C6) : textes des emplacements Android à déplacer dans `textes.dart`.
+
+### 0.7.0 — historique et Wi-Fi
+- [ ] #19 : historique du dernier chapitre **ouvert** (pas seulement terminé) : date
+  d'ouverture enregistrée (migration), liste « Lus récemment ».
+
+#15 : téléchargement en Wi-Fi seulement (Android)
+Choix du client : **sans nouveau paquet**.
+- [ ] Canal natif Kotlin (modèle `InstallationApk.kt`) : réseau non facturé à l'usage
+  (`NetworkCapabilities.NET_CAPABILITY_NOT_METERED`).
+- [ ] Réglage Android « Télécharger seulement en Wi-Fi » ; file en pause « En attente du
+  Wi-Fi », vérification avant chaque chapitre et à la reprise de l'application.
+- [ ] Tâche de fond : `NetworkType.unmetered` (paquet `workmanager` déjà présent) quand le
+  réglage est actif, sinon `NetworkType.connected` (`lib/main.dart`).
+
+### Tickets GitHub
+- [ ] Statuts du projet GitHub (In review #9 #10, Todo #14 #15 #16 #18 #19, fermer #17) :
+  Copilot n'a pas l'accès Projects, reconnexion du client nécessaire (`copilot login`).
+
 ## Version 0.4.0 — suggestions d'utilisateurs (2026-11-27)
 
 ### E1. Tickets GitHub (en cours)

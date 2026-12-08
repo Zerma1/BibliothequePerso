@@ -7,6 +7,7 @@ library;
 // ignore_for_file: prefer_initializing_formals
 
 import 'dart:async';
+import 'dart:io' show FileStat, FileSystemEntityType, Platform;
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -42,6 +43,7 @@ import 'constantes_services.dart';
 import 'dossier_chapitres.dart';
 import 'erreur_service.dart';
 import 'extension_image.dart';
+import 'limite_taille_chapitres.dart';
 import 'politique_telechargement.dart';
 import 'service_bibliotheque.dart';
 import 'service_parametres.dart';
@@ -67,6 +69,53 @@ class _ContexteChapitre {
   final Chapitre chapitre;
   final Titre titre;
   final Source source;
+}
+
+/// Place occupée par les archives connues de la base, mesurée pour la
+/// limite de taille du dossier des chapitres (ticket #22).
+class _Occupation {
+  const _Occupation({
+    required this.telecharges,
+    required this.taillesParChapitre,
+    required this.datesParChapitre,
+    required this.occupe,
+    required this.estimation,
+  });
+
+  /// Chapitres téléchargés (fichiers importés compris), tels que lus en
+  /// base.
+  final List<Chapitre> telecharges;
+
+  /// Taille mesurée de l'archive de chaque chapitre, en octets.
+  final Map<int, int> taillesParChapitre;
+
+  /// Date d'écriture de l'archive de chaque chapitre, si connue.
+  final Map<int, DateTime?> datesParChapitre;
+
+  /// Total occupé, en octets.
+  final int occupe;
+
+  /// Taille estimée d'un chapitre à venir
+  /// (`LimiteTailleChapitres.estimerTailleChapitre`).
+  final int estimation;
+}
+
+/// Raison d'un refus faute de place (limite de taille, ticket #22) : chacune
+/// a son message pour l'onglet Téléchargements.
+enum _MotifRefus {
+  /// Titre non favori : attend que de la place se libère.
+  nonPrioritaire,
+
+  /// Demande manuelle d'un titre non favori : seule la sortie d'un chapitre
+  /// de favori fait de la place.
+  demandeManuelle,
+
+  /// Favori, mais pas assez de chapitres de titres seulement suivis à
+  /// supprimer.
+  favoriSansPlace,
+
+  /// Favori dans la tâche de fond Android, qui ne supprime jamais rien.
+  tacheDeFond,
 }
 
 /// Signal interne : le téléchargement a été annulé (ligne de file
@@ -98,6 +147,11 @@ class ServiceTelechargement {
   /// même temps quel que soit le réglage du client (tâche de fond Android :
   /// [telechargementsSimultanesTacheDeFond]). `null` : plafond déduit de
   /// l'isolat (voir [_plafondEffectif]).
+  ///
+  /// [estTacheDeFond] : `true` pour le service de la tâche de fond Android
+  /// (autre isolat, qui ne voit pas les chapitres ouverts dans le lecteur) ;
+  /// `null` : déduit du journal de l'isolat, comme [_plafondEffectif]. Dans
+  /// la tâche de fond, la limite de taille ne supprime jamais rien.
   ServiceTelechargement({
     required DepotTelechargements depotTelechargements,
     required DepotChapitres depotChapitres,
@@ -115,7 +169,9 @@ class ServiceTelechargement {
     DepotTitresSources? depotTitresSources,
     DepotParametres? depotParametres,
     int? plafondTelechargementsSimultanes,
+    bool? estTacheDeFond,
   }) : _plafondSimultanes = plafondTelechargementsSimultanes,
+       _estTacheDeFondImpose = estTacheDeFond,
        _depotTitresSources = depotTitresSources,
        _depotParametres = depotParametres,
        _accesDossier = AccesDossierChapitres.accessible(
@@ -250,6 +306,57 @@ class ServiceTelechargement {
   // l'application avant l'application des règles n'est pas reconnue au
   // démarrage suivant (les téléchargements en trop restent alors en file).
   bool? _archiveCompleteAppliquee;
+
+  /// Lignes « en attente » des titres favoris, dans l'ordre de la file, à
+  /// réserver avant toutes les autres (décision du client du 2026-12-06 :
+  /// les favoris sont prioritaires sur les titres seulement suivis).
+  /// `null` : à relire (début d'un passage, nouvelle demande de
+  /// traitement).
+  List<int>? _lignesFavorisEnAttente;
+
+  /// Taille et date d'écriture déjà mesurées, par nom d'archive : une
+  /// archive écrite ne change plus. Entrée retirée quand l'archive est
+  /// supprimée ou réécrite.
+  final Map<String, (int, DateTime?)> _mesuresArchives =
+      <String, (int, DateTime?)>{};
+
+  /// Dernière mesure de la place occupée, réutilisée tant que rien n'a été
+  /// écrit ni supprimé (une file de centaines de chapitres refusés faute de
+  /// place ne relit pas toute la base à chaque ligne).
+  _Occupation? _occupationEnCache;
+
+  /// `true` après le refus faute de place d'un chapitre non prioritaire,
+  /// tant que la place occupée n'a pas changé : les autres chapitres non
+  /// prioritaires restent en attente sans être réservés (ils seraient
+  /// refusés de même), seuls les favoris sont encore essayés. Remis à
+  /// `false` avec [_occupationEnCache] ([_oublierOccupation]).
+  bool _refusNonPrioritaire = false;
+
+  /// Chapitres refusés faute de place pendant le passage en cours de la
+  /// file : un seul bilan dans le journal et un seul signal à l'interface
+  /// en fin de passage.
+  int _refusDuPassage = 0;
+
+  /// Voir le paramètre `estTacheDeFond` du constructeur.
+  final bool? _estTacheDeFondImpose;
+
+  /// Oublie la dernière mesure de la place occupée (archive écrite ou
+  /// supprimée, nouvelle demande de traitement) : la prochaine décision de
+  /// la limite remesure, et les chapitres non prioritaires peuvent de
+  /// nouveau être essayés.
+  void _oublierOccupation() {
+    _occupationEnCache = null;
+    _refusNonPrioritaire = false;
+  }
+
+  /// `true` dans la tâche de fond Android : paramètre du constructeur, sinon
+  /// journal de l'isolat (même repère que [_plafondEffectif]).
+  bool _estTacheDeFond() {
+    final impose = _estTacheDeFondImpose;
+    if (impose != null) return impose;
+    final journal = Journal.actuel;
+    return journal is JournalFichier && journal.nomIsolat == nomIsolatFond;
+  }
 
   /// Nombre d'échecs par chapitre pendant cette session.
   // LIMITE : en mémoire ; sur Android, chaque passage de la tâche de fond
@@ -835,7 +942,7 @@ class ServiceTelechargement {
 
   // ------------------------------------------------- Règles de conservation
 
-  /// Applique les règles à tous les titres favoris et suivis (à **tous** les
+  /// Applique les règles à tous les titres favoris, suivis et terminés (à **tous** les
   /// titres de la bibliothèque si « Archive complète » est activée,
   /// `ServiceParametres.chargerArchiveComplete`), puis lance le traitement
   /// de la file (sans l'attendre).
@@ -875,7 +982,15 @@ class ServiceTelechargement {
         final titres = await _depotTitres.chargerTitres();
         ids.addAll(titres.map((titre) => titre.id).whereType<int>());
       }
-      for (final nomListe in <String>[nomListeFavoris, nomListeSuivis]) {
+      // « Terminés » aussi (ticket #20) : un titre terminé qui n'est ni
+      // favori ni suivi doit quand même voir ses archives passer en
+      // suppression différée (titre rangé avant cette version, import). Le
+      // calcul se fait en base, sans aucune requête vers les sites.
+      for (final nomListe in <String>[
+        nomListeFavoris,
+        nomListeSuivis,
+        nomListeTermines,
+      ]) {
         final liste = await _depotListes.chargerListeParNom(nomListe);
         if (liste?.id == null) continue;
         final titres = await _depotTitres.chargerTitres(idListe: liste!.id);
@@ -927,6 +1042,13 @@ class ServiceTelechargement {
   /// attente (sauf ceux demandés à la main pendant cette session) ; ses
   /// archives déjà présentes sont gardées (et leurs suppressions prévues
   /// annulées).
+  ///
+  /// Un titre rangé dans « Terminés » (ticket #20) perd ses téléchargements
+  /// en attente et toutes ses archives passent en suppression différée,
+  /// sauf en archive complète. L'en retirer ne remet en file que ce que les
+  /// règles ordinaires demandent (fenêtre des suivis, non lus des favoris,
+  /// rien pour un titre d'aucune de ces listes) et annule les suppressions
+  /// pas encore faites des chapitres de nouveau voulus.
   ///
   /// Les archives qui ne sont plus voulues ne sont pas effacées tout de
   /// suite : leur suppression est prévue après la durée de conservation
@@ -1012,6 +1134,9 @@ class ServiceTelechargement {
       chapitres,
       estFavori: noms.contains(nomListeFavoris),
       estSuivi: noms.contains(nomListeSuivis),
+      // Ticket #20 : un titre rangé dans « Terminés » perd toutes ses
+      // archives et n'est plus téléchargé (sauf archive complète).
+      estTermine: noms.contains(nomListeTermines),
     );
     return (plan: plan, chapitres: chapitres);
   }
@@ -1431,11 +1556,571 @@ class ServiceTelechargement {
     return true;
   }
 
+  // --------------------------------- Priorité des favoris et limite de taille
+
+  /// Réserve le prochain chapitre à télécharger : d'abord ceux des titres
+  /// favoris (dans l'ordre de la file), puis les autres
+  /// (`DepotTelechargements.reserverProchain`).
+  ///
+  /// Décision du client du 2026-12-06 : « les titres Favoris sont
+  /// prioritaires au téléchargement sur les titres seulement Suivis ». Les
+  /// lignes des favoris sont lues une fois par passage (une requête par
+  /// favori, servie par l'index des chapitres du titre), pas à chaque
+  /// chapitre. Une erreur de lecture fait simplement revenir à l'ordre de la
+  /// file.
+  Future<Telechargement?> _reserverSuivant() async {
+    try {
+      final lignes = _lignesFavorisEnAttente ??=
+          await _chargerLignesFavorisEnAttente();
+      while (lignes.isNotEmpty) {
+        final reservee = await _reserverLigne(lignes.removeAt(0));
+        if (reservee != null) return reservee;
+      }
+    } catch (erreur) {
+      _lignesFavorisEnAttente = <int>[];
+      Journal.actuel.avertissement(
+        CategorieJournal.telechargement,
+        'Priorité des favoris non appliquée (ordre de la file gardé)',
+        erreur: erreur,
+      );
+    }
+    // Un chapitre non prioritaire vient d'être refusé faute de place et
+    // rien n'a changé depuis : les suivants le seraient aussi. Ils restent
+    // en attente, sans réservation ni écriture (pas de file qui tourne à
+    // vide).
+    if (_refusNonPrioritaire) return null;
+    return _depotTelechargements.reserverProchain();
+  }
+
+  /// Lignes « en attente » des titres favoris, triées comme la file (date
+  /// d'ajout, puis identifiant).
+  ///
+  /// Une seule requête de comptage quand rien n'attend (cas le plus
+  /// fréquent : la file est relancée après chaque lecture) ; sinon une
+  /// requête par favori.
+  // LIMITE : avec beaucoup de favoris et une file non vide, une requête par
+  // favori à chaque passage. Besoin transmis à developpeur-donnees : une
+  // lecture groupée `DepotTelechargements.chargerFileDeListe(int idListe,
+  // {Set<StatutTelechargement>? statuts})` (jointure telechargements /
+  // chapitres / titres_listes, triée comme la file).
+  Future<List<int>> _chargerLignesFavorisEnAttente() async {
+    final parStatut = await _depotTelechargements.compterParStatut();
+    if ((parStatut[StatutTelechargement.enAttente] ?? 0) == 0) return <int>[];
+    final liste = await _depotListes.chargerListeParNom(nomListeFavoris);
+    if (liste?.id == null) return <int>[];
+    final lignes = <Telechargement>[];
+    for (final titre in await _depotTitres.chargerTitres(idListe: liste!.id)) {
+      final id = titre.id;
+      if (id == null) continue;
+      lignes.addAll(
+        await _depotTelechargements.chargerFileTitre(
+          id,
+          statuts: const <StatutTelechargement>{StatutTelechargement.enAttente},
+        ),
+      );
+    }
+    lignes.sort((a, b) {
+      final dateA = a.dateAjout;
+      final dateB = b.dateAjout;
+      if (dateA != null && dateB != null && dateA != dateB) {
+        return dateA.compareTo(dateB);
+      }
+      return (a.id ?? 0).compareTo(b.id ?? 0);
+    });
+    return <int>[for (final ligne in lignes) ?ligne.id];
+  }
+
+  /// Réserve la ligne [id] si elle est toujours « en attente » (passée « en
+  /// cours ») et la renvoie ; `null` si elle a disparu ou changé de statut.
+  // LIMITE : lecture puis écriture, pas un UPDATE conditionnel atomique
+  // comme `DepotTelechargements.reserverProchain` (aucune méthode du dépôt
+  // ne réserve une ligne précise). Le verrou de la file tient déjà l'autre
+  // isolat à l'écart ; seule la petite fenêtre de course décrite plus bas
+  // (« Verrou entre isolats ») pourrait faire prendre le même chapitre par
+  // les deux. Besoin transmis à developpeur-donnees :
+  // `Future<Telechargement?> reserver(int id)`.
+  Future<Telechargement?> _reserverLigne(int id) async {
+    final ligne = await _depotTelechargements.chargerTelechargement(id);
+    if (ligne == null || ligne.statut != StatutTelechargement.enAttente) {
+      return null;
+    }
+    if (!await _depotTelechargements.enregistrerStatut(
+      id,
+      StatutTelechargement.enCours,
+    )) {
+      return null;
+    }
+    return _depotTelechargements.chargerTelechargement(id);
+  }
+
+  /// Place occupée dans le dossier des chapitres et limite réglée, pour
+  /// l'écran Paramètres (ticket #22).
+  ///
+  /// La taille est la somme des archives téléchargées et des fichiers
+  /// importés connus de la base, mesurés sur le disque (taille des
+  /// fichiers ; la base ne la garde pas). Chaque fichier n'est mesuré
+  /// qu'une fois par session, puis gardé en mémoire : le premier appel sur
+  /// une grande bibliothèque peut prendre un moment (lectures du disque
+  /// asynchrones, sans bloquer l'interface). Ne lit aucun contenu
+  /// d'archive et ne fait aucune requête réseau.
+  ///
+  /// Lève une [ErreurService] (message clair) si le dossier des chapitres
+  /// choisi par le client est injoignable (NAS éteint) : chaque mesure
+  /// attendrait le réseau et toutes les archives compteraient pour rien.
+  Future<OccupationDossierChapitres> chargerOccupationDossier() async {
+    if (await _dossierInjoignable()) {
+      final acces = await _actualiserAcces();
+      throw ErreurService(
+        'Place occupée non mesurée : le dossier des chapitres est '
+                'inaccessible. ${acces.message ?? ''}'
+            .trim(),
+      );
+    }
+    final limiteMo = await _serviceParametres
+        .chargerTailleMaximaleChapitresMo();
+    final archiveComplete = await _serviceParametres.chargerArchiveComplete();
+    final occupation = await _mesurerOccupation();
+    return OccupationDossierChapitres(
+      octetsOccupes: occupation.occupe,
+      nombreArchives: occupation.taillesParChapitre.length,
+      octetsMaximum: limiteMo == null
+          ? null
+          : limiteMo * LimiteTailleChapitres.octetsParMo,
+      estLimiteAppliquee: limiteMo != null && !archiveComplete,
+    );
+  }
+
+  /// Mesure la place occupée par les archives connues de la base (ou
+  /// renvoie la dernière mesure, si rien n'a changé depuis).
+  Future<_Occupation> _mesurerOccupation() async {
+    final enCache = _occupationEnCache;
+    if (enCache != null) return enCache;
+    final telecharges = await _depotChapitres.chargerChapitresTelecharges();
+    final tailles = <int, int>{};
+    final dates = <int, DateTime?>{};
+    final taillesTelechargees = <int>[];
+    var occupe = 0;
+    var sansNom = 0;
+    for (final chapitre in telecharges) {
+      final id = chapitre.id;
+      if (id == null) continue;
+      final nom = chapitre.nomArchive;
+      if (nom == null) {
+        sansNom++;
+        continue;
+      }
+      final importe = _estChapitreImporte(chapitre);
+      final (taille, date) = await _mesurerArchive(nom, importe: importe);
+      tailles[id] = taille;
+      dates[id] = date;
+      occupe += taille;
+      // Un livre importé (PDF, EPUB) ne dit rien de la taille d'un chapitre
+      // à télécharger.
+      if (!importe) taillesTelechargees.add(taille);
+    }
+    final estimation = LimiteTailleChapitres.estimerTailleChapitre(
+      taillesTelechargees,
+    );
+    // LIMITE : un chapitre téléchargé avant la migration 4 n'a pas de nom
+    // d'archive enregistré ; retrouver son nom demanderait de relire son
+    // titre et sa source. Il compte pour la taille estimée d'un chapitre et
+    // n'est jamais supprimé par la limite.
+    occupe += sansNom * estimation;
+    return _occupationEnCache = _Occupation(
+      telecharges: telecharges,
+      taillesParChapitre: tailles,
+      datesParChapitre: dates,
+      occupe: occupe,
+      estimation: estimation,
+    );
+  }
+
+  /// Taille (octets) et date d'écriture d'une archive ou d'un fichier
+  /// importé ; `(0, null)` s'il est absent ou si son nom est invalide.
+  // LIMITE : PLAYBOOK.md section 5 réserve l'accès aux archives à
+  // `StockageTelechargements`, qui n'offre pas encore de mesure de taille.
+  // On n'ouvre ni ne lit aucun fichier : seuls son chemin (méthodes
+  // publiques du stockage) et ses métadonnées (`FileStat`) sont utilisés.
+  // Besoin transmis à developpeur-donnees :
+  // `Future<(int taille, DateTime? date)> mesurerArchive(String nomArchive)`.
+  Future<(int, DateTime?)> _mesurerArchive(
+    String nomArchive, {
+    required bool importe,
+  }) async {
+    final connue = _mesuresArchives[nomArchive];
+    if (connue != null) return connue;
+    try {
+      final chemin = importe
+          ? _stockage.cheminFichierImporte(nomArchive)
+          : _stockage.cheminDepuisNomArchive(nomArchive);
+      final stat = await FileStat.stat(chemin);
+      if (stat.type != FileSystemEntityType.notFound) {
+        // Seule une mesure réussie est gardée : une archive absente (partage
+        // momentanément muet) ou illisible est remesurée la fois suivante.
+        return _mesuresArchives[nomArchive] = (
+          stat.size,
+          stat.modified.toUtc(),
+        );
+      }
+    } catch (erreur) {
+      // Nom invalide ou disque illisible : l'archive compte pour rien
+      // plutôt que d'empêcher tout téléchargement.
+      Journal.actuel.debogage(
+        CategorieJournal.stockage,
+        'Taille de $nomArchive non mesurée : $erreur',
+      );
+    }
+    return (0, null);
+  }
+
+  /// Applique la limite de taille du dossier des chapitres avant de
+  /// télécharger la ligne réservée [ligne] ([nombreEnCours] chapitres déjà
+  /// commencés). Renvoie `true` si le chapitre peut être téléchargé.
+  ///
+  /// Règles du client (ticket #22, 2026-12-06), calcul dans
+  /// `LimiteTailleChapitres.decider` :
+  /// - pas de limite réglée, ou « Archive complète » : toujours `true` ;
+  /// - chapitre d'un **favori** (seule la sortie d'un nouveau chapitre de
+  ///   favori libère de la place, décision du client) : si la limite serait
+  ///   dépassée, les chapitres les plus anciens des titres seulement suivis
+  ///   (ni favori, ni « Garder », ni importé, ni doublon, ni ouvert dans le
+  ///   lecteur) sont supprimés **tout de suite** jusqu'à avoir la place ;
+  ///   s'il n'y en a pas assez, rien n'est supprimé ;
+  /// - dans la tâche de fond Android, rien n'est jamais supprimé (elle ne
+  ///   voit pas le chapitre ouvert dans le lecteur) : le favori attend
+  ///   l'application ;
+  /// - autre chapitre, même demandé à la main : téléchargé seulement s'il y
+  ///   a la place. Après un tel refus, les autres chapitres non prioritaires
+  ///   du passage restent en attente sans être réservés
+  ///   ([_refusNonPrioritaire]).
+  ///
+  /// Un chapitre refusé passe en échec avec un message en français, sans
+  /// compter comme un échec du site : les règles le remettent en file à
+  /// leur prochaine application et il passe dès que la place le permet. Ne
+  /// lève jamais (une erreur laisse passer le chapitre : la limite ne doit
+  /// pas bloquer la file).
+  Future<bool> _verifierPlace(
+    Telechargement ligne, {
+    required int nombreEnCours,
+  }) async {
+    try {
+      final limiteMo = await _serviceParametres
+          .chargerTailleMaximaleChapitresMo();
+      if (limiteMo == null) return true;
+      // Archive complète (NAS) : la limite ne s'applique jamais, rien n'y
+      // est supprimé automatiquement (règle du client).
+      if (await _serviceParametres.chargerArchiveComplete()) return true;
+      final chapitre = await _depotChapitres.chargerChapitre(ligne.idChapitre);
+      final idTitre = chapitre?.idTitre;
+      // Chapitre disparu : `_telecharger` retire la ligne sans requête.
+      if (chapitre == null || idTitre == null) return true;
+      final limite = limiteMo * LimiteTailleChapitres.octetsParMo;
+      final noms = <String>{
+        for (final liste in await _depotListes.chargerListesDuTitre(idTitre))
+          liste.nom,
+      };
+      // B2 (relecture 0.6.2) : seul un favori fait de la place. Une demande
+      // manuelle (« Réessayer tous les échecs » compris) d'un autre titre
+      // ne supprime rien : sinon deux suivis se supprimeraient l'un l'autre
+      // à chaque essai.
+      final estFavori = noms.contains(nomListeFavoris);
+      final estTacheDeFond = _estTacheDeFond();
+      // Deux essais au plus : si un chapitre choisi a changé entre la
+      // mesure et la suppression (« Garder », autre isolat), la place est
+      // remesurée une fois.
+      for (var essai = 0; essai < 2; essai++) {
+        final occupation = await _mesurerOccupation();
+        final besoin = occupation.estimation * (nombreEnCours + 1);
+        final depasse = occupation.occupe + besoin > limite;
+        if (!depasse) return true;
+        if (!estFavori || estTacheDeFond) {
+          await _refuserFauteDePlace(
+            ligne,
+            occupe: occupation.occupe,
+            limite: limite,
+            motif: !estFavori
+                ? (_demandesManuelles.contains(ligne.idChapitre)
+                      ? _MotifRefus.demandeManuelle
+                      : _MotifRefus.nonPrioritaire)
+                : _MotifRefus.tacheDeFond,
+          );
+          return false;
+        }
+        final decision = LimiteTailleChapitres.decider(
+          limite: limite,
+          occupe: occupation.occupe,
+          besoin: besoin,
+          estPrioritaire: true,
+          supprimables: await _chargerArchivesSupprimables(
+            occupation,
+            idChapitreExclu: ligne.idChapitre,
+          ),
+        );
+        if (!decision.estAutorise) {
+          await _refuserFauteDePlace(
+            ligne,
+            occupe: occupation.occupe,
+            limite: limite,
+            motif: _MotifRefus.favoriSansPlace,
+          );
+          return false;
+        }
+        // C1 : état relu avant toute suppression ; s'il a changé, nouvelle
+        // mesure (deuxième tour) plutôt qu'une suppression à moitié utile.
+        if (!await _sontEncoreSupprimables(decision.idsASupprimer)) {
+          _oublierOccupation();
+          continue;
+        }
+        if (await _libererPlace(decision, pour: ligne.idChapitre)) {
+          return true;
+        }
+        break;
+      }
+      final occupation = await _mesurerOccupation();
+      await _refuserFauteDePlace(
+        ligne,
+        occupe: occupation.occupe,
+        limite: limite,
+        motif: _MotifRefus.favoriSansPlace,
+      );
+      return false;
+    } catch (erreur, pile) {
+      Journal.actuel.avertissement(
+        CategorieJournal.telechargement,
+        'Limite de taille non vérifiée pour le chapitre n°'
+        '${ligne.idChapitre}',
+        erreur: erreur,
+        pile: pile,
+      );
+      return true;
+    }
+  }
+
+  /// Archives que la limite peut supprimer : celles des titres de
+  /// « Suivis » qui ne sont pas favoris, hors chapitre gardé, fichier
+  /// importé, doublon, chapitre ouvert dans le lecteur et
+  /// [idChapitreExclu].
+  Future<List<ArchiveSupprimable>> _chargerArchivesSupprimables(
+    _Occupation occupation, {
+    required int idChapitreExclu,
+  }) async {
+    Future<Set<int>> idsDe(String nom) async {
+      final liste = await _depotListes.chargerListeParNom(nom);
+      if (liste?.id == null) return <int>{};
+      return <int>{
+        for (final titre in await _depotTitres.chargerTitres(
+          idListe: liste!.id,
+        ))
+          ?titre.id,
+      };
+    }
+
+    final suivisSeuls = (await idsDe(nomListeSuivis))
+        .difference(await idsDe(nomListeFavoris));
+    // C2 : les doublons (même numéro, même langue) ne sont jamais supprimés
+    // par une règle automatique (PLAYBOOK.md section 5) : c'est le client
+    // qui choisit lequel garder.
+    final parTitre = <int, List<Chapitre>>{};
+    for (final chapitre in occupation.telecharges) {
+      final idTitre = chapitre.idTitre;
+      if (idTitre != null && suivisSeuls.contains(idTitre)) {
+        parTitre.putIfAbsent(idTitre, () => <Chapitre>[]).add(chapitre);
+      }
+    }
+    final doublons = <int>{
+      for (final chapitres in parTitre.values)
+        for (final groupe in PolitiqueTelechargement.trouverDoublons(chapitres))
+          for (final chapitre in groupe) ?chapitre.id,
+    };
+    return <ArchiveSupprimable>[
+      for (final chapitres in parTitre.values)
+        for (final chapitre in chapitres)
+          if (chapitre.id != null &&
+              chapitre.id != idChapitreExclu &&
+              !doublons.contains(chapitre.id) &&
+              !chapitre.estGarde &&
+              !_estChapitreImporte(chapitre) &&
+              !estProtege(chapitre.id!) &&
+              occupation.taillesParChapitre.containsKey(chapitre.id))
+            ArchiveSupprimable(
+              idChapitre: chapitre.id!,
+              taille: occupation.taillesParChapitre[chapitre.id]!,
+              dateTelechargement: occupation.datesParChapitre[chapitre.id],
+            ),
+    ];
+  }
+
+  /// `true` si tous les chapitres [ids] peuvent encore être supprimés par
+  /// la limite ([_estEncoreSupprimable]).
+  Future<bool> _sontEncoreSupprimables(List<int> ids) async {
+    for (final id in ids) {
+      if (!await _estEncoreSupprimable(id)) return false;
+    }
+    return true;
+  }
+
+  /// Relit [idChapitre] en base : `true` s'il est toujours téléchargé, ni
+  /// gardé, ni importé, ni ouvert dans le lecteur, et si son titre est
+  /// toujours suivi sans être favori. La mesure en cache peut dater (choix
+  /// « Garder » entre-temps, écriture de l'autre isolat).
+  Future<bool> _estEncoreSupprimable(int idChapitre) async {
+    final chapitre = await _depotChapitres.chargerChapitre(idChapitre);
+    final idTitre = chapitre?.idTitre;
+    if (chapitre == null ||
+        idTitre == null ||
+        !chapitre.estTelecharge ||
+        chapitre.estGarde ||
+        _estChapitreImporte(chapitre) ||
+        estProtege(idChapitre)) {
+      return false;
+    }
+    final noms = <String>{
+      for (final liste in await _depotListes.chargerListesDuTitre(idTitre))
+        liste.nom,
+    };
+    return noms.contains(nomListeSuivis) && !noms.contains(nomListeFavoris);
+  }
+
+  /// Supprime tout de suite les archives choisies par [decision] pour faire
+  /// de la place au chapitre [pour], chacune relue juste avant
+  /// ([_estEncoreSupprimable]). Renvoie `false` si l'une ne peut plus être
+  /// supprimée ou si une suppression a échoué (déplacement du dossier en
+  /// cours, fichier verrouillé…) : le chapitre est alors refusé.
+  // LIMITE : les suppressions sont faites une à une (fichier puis base,
+  // comme `supprimerTelechargement`) ; si l'une échoue, celles déjà faites
+  // restent faites (place libérée pour plus tard), sans pouvoir être
+  // annulées.
+  Future<bool> _libererPlace(
+    DecisionPlace decision, {
+    required int pour,
+  }) async {
+    var supprimes = 0;
+    for (final id in decision.idsASupprimer) {
+      try {
+        if (!await _estEncoreSupprimable(id)) {
+          Journal.actuel.debogage(
+            CategorieJournal.telechargement,
+            'Chapitre n°$id plus supprimable (état changé) : place non '
+            'libérée pour le chapitre n°$pour',
+          );
+          if (supprimes > 0) _signaler();
+          return false;
+        }
+        await supprimerTelechargement(id, signalerChangement: false);
+        supprimes++;
+      } catch (erreur) {
+        Journal.actuel.avertissement(
+          CategorieJournal.telechargement,
+          'Chapitre n°$id non supprimé pour faire de la place au chapitre '
+          'n°$pour (limite de taille)',
+          erreur: erreur,
+        );
+        if (supprimes > 0) _signaler();
+        return false;
+      }
+    }
+    Journal.actuel.info(
+      CategorieJournal.telechargement,
+      '${decision.idsASupprimer.length} chapitre(s) de titres seulement '
+      'suivis supprimé(s) '
+      '(${LimiteTailleChapitres.formaterTaille(decision.octetsLiberes)}) '
+      'pour faire de la place au chapitre n°$pour (limite de taille du '
+      'dossier des chapitres)',
+    );
+    _signaler();
+    return true;
+  }
+
+  /// Passe [ligne] en échec faute de place, avec un message clair pour
+  /// l'onglet Téléchargements. Pas de compteur d'échecs : le site n'y est
+  /// pour rien, et les règles doivent pouvoir le remettre en file dès que la
+  /// place le permet.
+  ///
+  /// Journal au niveau débogage et aucun signal ici : un seul bilan et un
+  /// seul signal en fin de passage ([_refusDuPassage]). Un refus non
+  /// prioritaire laisse les suivants non prioritaires en attente
+  /// ([_refusNonPrioritaire]).
+  Future<void> _refuserFauteDePlace(
+    Telechargement ligne, {
+    required int occupe,
+    required int limite,
+    required _MotifRefus motif,
+  }) async {
+    final etat =
+        '${LimiteTailleChapitres.formaterTaille(occupe)} sur '
+        '${LimiteTailleChapitres.formaterTaille(limite)}';
+    const debut = 'Limite de taille du dossier des chapitres atteinte';
+    final message = switch (motif) {
+      _MotifRefus.favoriSansPlace =>
+        '$debut ($etat) et pas assez de chapitres de titres seulement '
+            'suivis à supprimer : chapitre non téléchargé.',
+      _MotifRefus.tacheDeFond =>
+        '$debut ($etat) : chapitre téléchargé à la prochaine ouverture de '
+            "l'application (aucun chapitre n'est supprimé en arrière-plan).",
+      _MotifRefus.demandeManuelle =>
+        '$debut ($etat) : seuls les nouveaux chapitres des favoris peuvent '
+            'faire de la place. Supprimez des chapitres ou augmentez la '
+            'limite pour télécharger celui-ci.',
+      _MotifRefus.nonPrioritaire =>
+        '$debut ($etat) : ce chapitre sera téléchargé quand de la place se '
+            'libérera.',
+    };
+    await _depotTelechargements.enregistrerStatut(
+      ligne.id!,
+      StatutTelechargement.echec,
+      messageErreur: message,
+    );
+    _refusDuPassage++;
+    if (motif == _MotifRefus.nonPrioritaire ||
+        motif == _MotifRefus.demandeManuelle) {
+      _refusNonPrioritaire = true;
+    }
+    Journal.actuel.debogage(
+      CategorieJournal.telechargement,
+      'Chapitre n°${ligne.idChapitre} non téléchargé : $message',
+    );
+  }
+
   // ------------------------------------------------- Actions du client
 
-  /// File de téléchargement (tous statuts), dans l'ordre d'ajout.
-  Future<List<Telechargement>> chargerFile() =>
-      _depotTelechargements.chargerFile();
+  /// File de téléchargement dans l'ordre d'ajout : tous statuts, ou
+  /// seulement ceux de [statuts] (ensemble vide : liste vide).
+  ///
+  /// Ticket #21 : avec des milliers de lignes « terminé », l'onglet
+  /// Téléchargements peut ne lire que les lignes actives (`enAttente`,
+  /// `enCours`) et les échecs, et compter le reste avec [compterParStatut].
+  Future<List<Telechargement>> chargerFile({
+    Set<StatutTelechargement>? statuts,
+  }) => _depotTelechargements.chargerFile(statuts: statuts);
+
+  /// Nombre de lignes de la file par statut, en une seule requête ; chaque
+  /// statut est présent (0 s'il n'a aucune ligne).
+  ///
+  /// Remplace le comptage après un [chargerFile] complet (ticket #21).
+  Future<Map<StatutTelechargement, int>> compterParStatut() =>
+      _depotTelechargements.compterParStatut();
+
+  /// File d'un seul titre, dans l'ordre d'ajout ; si [statuts] est donné,
+  /// seulement ces statuts.
+  ///
+  /// Pour la fiche d'un titre : lit les seules lignes de ce titre au lieu de
+  /// toute la file (ticket #21, plus de 700 titres chez le client).
+  Future<List<Telechargement>> chargerFileDuTitre(
+    int idTitre, {
+    Set<StatutTelechargement>? statuts,
+  }) => _depotTelechargements.chargerFileTitre(idTitre, statuts: statuts);
+
+  /// Ligne de file du chapitre [idChapitre], ou `null` s'il n'est pas dans
+  /// la file (lecteur : une requête par clé au lieu de toute la file).
+  Future<Telechargement?> chargerTelechargementDuChapitre(int idChapitre) =>
+      _depotTelechargements.chargerParChapitre(idChapitre);
+
+  /// Lignes de file de plusieurs chapitres : idChapitre → téléchargement,
+  /// pour ceux de [idsChapitres] qui sont dans la file (les autres sont
+  /// absents ; doublons ignorés). Lecture par lots, sans limite de nombre.
+  Future<Map<int, Telechargement>> chargerTelechargementsDesChapitres(
+    Iterable<int> idsChapitres,
+  ) => _depotTelechargements.chargerParChapitres(idsChapitres);
 
   /// Ajoute un chapitre à la file (téléchargement manuel) et lance la file.
   ///
@@ -1583,6 +2268,10 @@ class ServiceTelechargement {
     }
     // Efface aussi le nom d'archive et la suppression prévue.
     await _depotChapitres.enregistrerArchive(idChapitre, null);
+    // Place libérée : la mesure gardée pour la limite de taille ne vaut
+    // plus (le même nom peut resservir à un futur téléchargement).
+    if (nomArchive != null) _mesuresArchives.remove(nomArchive);
+    _oublierOccupation();
     if (avant != null && (avant.estTelecharge || avant.nomArchive != null)) {
       Journal.actuel.info(
         CategorieJournal.telechargement,
@@ -1698,6 +2387,10 @@ class ServiceTelechargement {
   /// remplis tout de suite. À appeler après
   /// `ServiceParametres.enregistrerTelechargementsSimultanes`.
   Future<void> lancerTraitement() {
+    // Une demande suit souvent une mise en file ou un changement de liste :
+    // la priorité des favoris et la place occupée sont relues.
+    _lignesFavorisEnAttente = null;
+    _oublierOccupation();
     final enCours = _traitement;
     if (enCours != null) {
       // Demande notée même si la boucle est en train de finir : elle sera
@@ -1801,6 +2494,9 @@ class ServiceTelechargement {
     var arret = false;
     // Dossier des chapitres devenu injoignable pendant un chapitre.
     var dossierPerdu = false;
+    _lignesFavorisEnAttente = null;
+    _oublierOccupation();
+    _refusDuPassage = 0;
     try {
       while (!_changements.isClosed) {
         // Les demandes arrivées jusqu'ici sont servies par le remplissage
@@ -1844,9 +2540,17 @@ class ServiceTelechargement {
           // croient tous deux propriétaires du verrou, voir la LIMITE plus
           // bas) ne peuvent prendre la même ligne. Les réservations de ce
           // traitement se font de plus une par une (chaque `await` ci-dessus
-          // est fini avant la suivante).
-          final suivant = await _depotTelechargements.reserverProchain();
+          // est fini avant la suivante). Les favoris passent avant les
+          // autres titres ([_reserverSuivant]).
+          final suivant = await _reserverSuivant();
           if (suivant == null) break;
+          // Limite de taille du dossier (ticket #22) : vérifiée ici, avant
+          // toute requête vers le site, et une ligne à la fois (chaque
+          // décision voit les chapitres déjà commencés). Un chapitre refusé
+          // passe en échec avec un message clair ; on passe au suivant.
+          if (!await _verifierPlace(suivant, nombreEnCours: enCours.length)) {
+            continue;
+          }
           if (!debutAnnonce) {
             debutAnnonce = true;
             Journal.actuel.info(
@@ -1907,6 +2611,19 @@ class ServiceTelechargement {
         // Dossier devenu injoignable pendant un chapitre : la file attend
         // son retour (un seul nouvel essai prévu).
         _planifierNouvelEssai(attenteNouvelEssaiDossierInaccessible);
+      }
+      // Limite de taille : un seul bilan et un seul signal par passage,
+      // quel que soit le nombre de chapitres refusés.
+      if (_refusDuPassage > 0) {
+        Journal.actuel.info(
+          CategorieJournal.telechargement,
+          'Limite de taille du dossier des chapitres : $_refusDuPassage '
+          'chapitre(s) refusé(s) faute de place'
+          '${_refusNonPrioritaire ? ', les autres chapitres non prioritaires '
+                    'restent en attente' : ''}',
+        );
+        _refusDuPassage = 0;
+        _signaler();
       }
     }
   }
@@ -2309,6 +3026,10 @@ class ServiceTelechargement {
       }
       archiveOrpheline = null;
       _echecs.remove(idChapitre);
+      // Nouvelle archive (ou réécrite sous le même nom) : la place occupée
+      // a changé.
+      _mesuresArchives.remove(nomArchive);
+      _oublierOccupation();
       Journal.actuel.info(
         CategorieJournal.telechargement,
         'Téléchargement du $description : terminé en '

@@ -615,8 +615,13 @@ class EtatBibliotheque extends EtatNotifiant {
 
   /// Ajoute le titre situé à [url] et le range dans [idsListes].
   ///
-  /// Recharge la bibliothèque dans tous les cas : même en cas d'échec, un
-  /// site (MangaDex) ou un titre a pu être enregistré avant l'erreur.
+  /// En cas de réussite, le résultat dit aussi si l'adresse était celle d'un
+  /// chapitre (ticket #9) et si un site a été ajouté automatiquement dans
+  /// « Sources » (ticket #10) : voir `PrecisionsAjout.depuis`.
+  ///
+  /// En cas d'échec, le service n'enregistre rien (ni site, ni titre). La
+  /// bibliothèque est tout de même rechargée dans tous les cas, ce qui ne
+  /// coûte qu'une lecture de la base et garde la grille sûre.
   Future<ResultatAction<ResultatAjoutTitre>> ajouterTitre(
     String url,
     Set<int> idsListes,
@@ -694,6 +699,7 @@ class EtatBibliotheque extends EtatNotifiant {
     idTitre,
     serviceTelechargement: _serviceTelechargement,
     serviceCategories: _serviceCategories,
+    serviceParametres: _serviceParametres,
   );
 
   @override

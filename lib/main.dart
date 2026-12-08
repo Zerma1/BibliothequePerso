@@ -264,6 +264,7 @@ ServicesApplication assemblerServices(
   ClientHttpPoli? client,
   required StockageTelechargements stockage,
   String? dossierApplication,
+  bool estTacheDeFond = false,
 }) {
   // Rapports et exports : dossier de l'application, jamais le NAS.
   final racineApplication = dossierApplication ?? stockage.dossierRacine;
@@ -331,6 +332,9 @@ ServicesApplication assemblerServices(
     depotTitresSources: depotTitresSources,
     // Repère « déplacement des archives inachevé », contrôlé au démarrage.
     depotParametres: DepotParametres(base),
+    // Tâche de fond Android : jamais de suppression pour faire de la place
+    // (le chapitre ouvert dans le lecteur n'est connu que de l'application).
+    estTacheDeFond: estTacheDeFond,
   );
   final serviceDossierChapitres = ServiceDossierChapitres(
     serviceTelechargement: serviceTelechargement,
@@ -428,6 +432,7 @@ Future<ServicesApplication> construireServices({
   ClientHttpPoli? client,
   bool? annulerTransactionOuverte,
   String? dossierTelechargements,
+  bool estTacheDeFond = false,
 }) async {
   final base = await ouvrirBaseDeDonnees(
     chemin: chemin,
@@ -475,6 +480,7 @@ Future<ServicesApplication> construireServices({
     client: client,
     stockage: stockage,
     dossierApplication: dossierApplication,
+    estTacheDeFond: estTacheDeFond,
   );
   // Réglage « journal détaillé » du client (ne lève jamais).
   await services.serviceJournal.appliquerReglageJournal();
@@ -544,6 +550,7 @@ Future<bool> executerTacheDeFond({
       // ne pas annuler sa transaction en cours.
       annulerTransactionOuverte: false,
       dossierTelechargements: dossierTelechargements,
+      estTacheDeFond: true,
     );
   } catch (erreur, pile) {
     Journal.actuel.erreur(

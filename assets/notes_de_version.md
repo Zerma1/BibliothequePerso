@@ -1,3 +1,19 @@
+## 0.6.2 (2026-12-06)
+
+- **Liste « Terminés »** : un titre rangé dans « Terminés » ne télécharge plus rien, et ses chapitres téléchargés sont supprimés après le délai de suppression réglé (sauf ceux marqués « Garder »).
+- **Recherche des nouveaux chapitres** : seulement pour les titres Favoris et Suivis. Les autres s'actualisent avec le bouton de leur fiche.
+- **Limite de taille** (Paramètres, Téléchargements) : choisissez la place maximale des chapitres. Les Favoris passent avant les Suivis ; si la place manque pour un nouveau chapitre d'un Favori, les plus anciens chapitres des titres seulement suivis sont supprimés.
+- **Dossier des chapitres** : bouton « Parcourir… » ; sous Android, liste des emplacements utilisables (mémoire de l'application, stockage du téléphone, carte SD) au lieu d'une erreur de droits.
+- **Grandes bibliothèques** : chargements bien plus légers avec des centaines de titres (onglets Téléchargements et Mises à jour, couvertures).
+## 0.6.1 (2026-12-04)
+
+- **Lecture en plein écran** : les barres du haut et du bas sont masquées pendant la lecture (sous Android, les barres du téléphone aussi). Un appui au centre de la page les affiche ou les masque ; sous Windows, la touche Échap aussi.
+- **Lecture web** : la page occupe tout l'écran. Une bulle flottante, déplaçable, ouvre les commandes : retour au titre, enregistrer ce chapitre, navigation, recharger, ouvrir dans le navigateur. Pendant un enregistrement, sa progression reste visible autour de la bulle.
+## 0.6.0 (2026-12-03)
+
+- **Ajout par l'adresse d'un chapitre** : collez l'adresse d'un chapitre en cours de lecture, l'application retrouve la page du titre toute seule. Si elle n'est pas sûre de la page, elle vous demande de coller l'adresse du titre plutôt que de deviner.
+- **Site ajouté automatiquement** : un titre d'un site pas encore configuré dans « Sources » peut être ajouté directement ; le site est reconnu et ajouté en même temps. Rien n'est enregistré si la lecture échoue.
+- Une fenêtre « Ajout terminé » indique l'adresse retrouvée et le site ajouté.
 ## 0.5.6 (2026-12-02)
 
 - **Export sur Android** : à la fin de l'export, choisissez où enregistrer chaque fichier (Téléchargements, Drive…) avec « Enregistrer sous… ». Avant, le fichier restait dans un dossier interne inaccessible.

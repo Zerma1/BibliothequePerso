@@ -8,6 +8,7 @@ import 'dart:async';
 import 'dart:io' show Platform;
 
 import '../modeles/journal.dart';
+import '../services/limite_taille_chapitres.dart';
 import '../services/planification_mises_a_jour.dart';
 import '../services/politique_telechargement.dart';
 import '../services/service_bibliotheque.dart';
@@ -15,6 +16,8 @@ import '../services/service_parametres.dart';
 import '../services/service_telechargement.dart';
 import 'description_erreur.dart';
 
+export '../services/limite_taille_chapitres.dart'
+    show LimiteTailleChapitres, OccupationDossierChapitres;
 export '../services/service_parametres.dart' show ModeDemarrage;
 
 /// Inscription au démarrage du système pour [mode], faite par la plateforme
@@ -489,6 +492,112 @@ class EtatParametres extends EtatNotifiant {
     }
   }
 
+  // ------------------------- Taille maximale du dossier des chapitres (#22)
+
+  /// Plus petite limite acceptée, en Mo (même borne que le service).
+  static const int tailleMaximaleMinimumMo =
+      ServiceParametres.tailleMaximaleChapitresMinimumMo;
+
+  /// Plus grande limite acceptée, en Mo (10 To, même borne que le service).
+  static const int tailleMaximaleMaximumMo =
+      ServiceParametres.tailleMaximaleChapitresMaximumMo;
+
+  int? _tailleMaximaleMo;
+  bool _estEnEnregistrementTaille = false;
+
+  /// Limite de taille du dossier des chapitres enregistrée, en Mo, ou
+  /// `null` sans limite.
+  int? get tailleMaximaleChapitresMo => _tailleMaximaleMo;
+
+  /// `true` pendant l'enregistrement de la limite de taille.
+  bool get estEnEnregistrementTaille => _estEnEnregistrementTaille;
+
+  /// Convertit la saisie du client ([texte], nombre éventuellement décimal
+  /// avec une virgule) en Mo, en Go si [enGo] (1 Go = 1024 Mo). `null` si
+  /// la saisie n'est pas un nombre ou sort des bornes
+  /// [tailleMaximaleMinimumMo] – [tailleMaximaleMaximumMo].
+  static int? convertirEnMo(String texte, {required bool enGo}) {
+    final nombre = double.tryParse(texte.trim().replaceAll(',', '.'));
+    if (nombre == null || nombre.isNaN || nombre.isInfinite) return null;
+    final mo = (nombre * (enGo ? LimiteTailleChapitres.moParGo : 1)).round();
+    if (mo < tailleMaximaleMinimumMo || mo > tailleMaximaleMaximumMo) {
+      return null;
+    }
+    return mo;
+  }
+
+  /// Enregistre la limite de taille ([mo] en Mo ; `null` la retire), puis
+  /// applique les règles à toute la bibliothèque (des chapitres refusés
+  /// faute de place peuvent maintenant passer) et remesure l'occupation.
+  /// Renvoie la valeur enregistrée (ramenée entre les bornes par le
+  /// service).
+  Future<ResultatAction<int?>> modifierTailleMaximaleChapitres(int? mo) async {
+    _estEnEnregistrementTaille = true;
+    notifier();
+    try {
+      await _serviceParametres.enregistrerTailleMaximaleChapitresMo(mo);
+      _tailleMaximaleMo = await _serviceParametres
+          .chargerTailleMaximaleChapitresMo();
+      try {
+        await _serviceTelechargement.appliquerReglesATous();
+      } catch (erreur, pile) {
+        // Réglage enregistré : relu avant chaque chapitre de la file.
+        Journal.actuel.avertissement(
+          CategorieJournal.telechargement,
+          'Règles non appliquées (taille maximale des chapitres)',
+          erreur: erreur,
+          pile: pile,
+        );
+      }
+      unawaited(mesurerOccupation());
+      return ResultatAction<int?>.reussite(_tailleMaximaleMo);
+    } catch (erreur, pile) {
+      return ResultatAction<int?>.echec(DescriptionErreur.depuis(erreur, pile));
+    } finally {
+      _estEnEnregistrementTaille = false;
+      notifier();
+    }
+  }
+
+  OccupationDossierChapitres? _occupation;
+  DescriptionErreur? _erreurOccupation;
+  Future<void>? _mesureEnCours;
+
+  /// Dernière mesure de la place occupée par les chapitres, ou `null`
+  /// avant la première mesure.
+  OccupationDossierChapitres? get occupation => _occupation;
+
+  /// `true` pendant la mesure (elle lit la taille de chaque archive : elle
+  /// peut durer plusieurs secondes sur une grande bibliothèque).
+  bool get estEnMesureOccupation => _mesureEnCours != null;
+
+  /// Erreur de la dernière mesure, ou `null`.
+  DescriptionErreur? get erreurOccupation => _erreurOccupation;
+
+  /// Mesure la place occupée par les chapitres. Deux demandes rapprochées
+  /// n'en font qu'une. Ne lève jamais : une erreur devient
+  /// [erreurOccupation].
+  Future<void> mesurerOccupation() {
+    final enCours = _mesureEnCours;
+    if (enCours != null) return enCours;
+    final nouvelle = _mesurer().whenComplete(() {
+      _mesureEnCours = null;
+      notifier();
+    });
+    _mesureEnCours = nouvelle;
+    notifier();
+    return nouvelle;
+  }
+
+  Future<void> _mesurer() async {
+    _erreurOccupation = null;
+    try {
+      _occupation = await _serviceTelechargement.chargerOccupationDossier();
+    } catch (erreur, pile) {
+      _erreurOccupation = DescriptionErreur.depuis(erreur, pile);
+    }
+  }
+
   // ------------------------------------------ Téléchargements simultanés
 
   /// Borne basse de la jauge (même borne que le service).
@@ -636,6 +745,8 @@ class EtatParametres extends EtatNotifiant {
     try {
       final reglages = await _serviceParametres.chargerReglagesTelechargement();
       _archiveComplete = await _serviceParametres.chargerArchiveComplete();
+      _tailleMaximaleMo = await _serviceParametres
+          .chargerTailleMaximaleChapitresMo();
       _langues = await _serviceParametres.chargerLangues();
       _planification = await _serviceParametres.chargerPlanification();
       _heuresEnAttente = await _serviceParametres.chargerHeuresEnAttente();

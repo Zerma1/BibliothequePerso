@@ -3,8 +3,9 @@
 library;
 
 import 'dart:async';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -14,6 +15,7 @@ import '../modeles/chapitre.dart';
 import '../widgets/constantes_interface.dart';
 import '../widgets/indicateur_hors_ligne.dart';
 import '../widgets/messages.dart';
+import '../widgets/mode_plein_ecran.dart';
 import '../widgets/textes.dart';
 import '../widgets/vues_etat.dart';
 import 'ecran_navigateur.dart';
@@ -24,7 +26,11 @@ import 'ecran_navigateur.dart';
 ///
 /// Lit un [EtatLecteur] fourni au-dessus de lui : utiliser
 /// [EcranLecteur.ouvrir].
-class EcranLecteur extends StatelessWidget {
+///
+/// Pendant la lecture (pages ou texte), l'écran est en plein écran : les
+/// barres sont masquées et un appui simple au centre les affiche ou les
+/// masque (ticket #18).
+class EcranLecteur extends StatefulWidget {
   /// Crée l'écran.
   const EcranLecteur({super.key});
 
@@ -42,37 +48,192 @@ class EcranLecteur extends StatelessWidget {
   }
 
   @override
+  State<EcranLecteur> createState() => _EtatEcranLecteur();
+}
+
+class _EtatEcranLecteur extends State<EcranLecteur> {
+  /// Barres de l'application affichées pendant la lecture : masquées par
+  /// défaut (ticket #18).
+  bool _barresVisibles = false;
+
+  void _basculerBarres() => setState(() => _barresVisibles = !_barresVisibles);
+
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_surTouche);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_surTouche);
+    super.dispose();
+  }
+
+  /// Sur ordinateur, Échap affiche ou masque les barres pendant la lecture
+  /// (sans quitter le lecteur) : plus rapide que viser le centre à la
+  /// souris. Écoute du clavier entier plutôt qu'un `Focus` : la touche
+  /// marche sans clic préalable, quel que soit l'élément qui a le focus.
+  bool _surTouche(KeyEvent evenement) {
+    if (evenement is! KeyDownEvent ||
+        evenement.logicalKey != LogicalKeyboardKey.escape ||
+        !mounted) {
+      return false;
+    }
+    // Plateforme réelle et non celle du thème (fixée à sa création).
+    final plateforme = defaultTargetPlatform;
+    final estOrdinateur =
+        plateforme == TargetPlatform.windows ||
+        plateforme == TargetPlatform.linux ||
+        plateforme == TargetPlatform.macOS;
+    // Écran recouvert (navigateur, dialogue) : la touche est pour lui.
+    final estAuPremierPlan = ModalRoute.of(context)?.isCurrent ?? true;
+    if (!estOrdinateur ||
+        !estAuPremierPlan ||
+        !_estEnLecture(context.read<EtatLecteur>())) {
+      return false;
+    }
+    _basculerBarres();
+    return true;
+  }
+
+  /// `true` si l'écran est en lecture (ou en charge un chapitre) : plein
+  /// écran. Les autres cas (erreur, chapitre absent ou externe) gardent les
+  /// barres, pour toujours offrir le retour.
+  static bool _estEnLecture(EtatLecteur etat) =>
+      etat.erreur == null &&
+      (etat.nature == NatureContenu.chargement ||
+          etat.nature == NatureContenu.images ||
+          etat.nature == NatureContenu.texte);
+
+  @override
   Widget build(BuildContext context) {
     final etat = context.watch<EtatLecteur>();
     final chapitre = etat.chapitre;
-    return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
+    final enLecture = _estEnLecture(etat);
+    final barreHaut = AppBar(
+      title: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            chapitre == null
+                ? ''
+                : Textes.nomChapitre(chapitre.nom, chapitre.numero),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          if (etat.titre != null)
             Text(
-              chapitre == null
-                  ? ''
-                  : Textes.nomChapitre(chapitre.nom, chapitre.numero),
+              etat.titre!.nom,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall,
             ),
-            if (etat.titre != null)
-              Text(
-                etat.titre!.nom,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-          ],
-        ),
+        ],
       ),
-      body: _contenu(context, etat),
-      bottomNavigationBar: chapitre == null ? null : _BarreLecteur(etat: etat),
+    );
+    final barreBas = chapitre == null ? null : _BarreLecteur(etat: etat);
+    if (!enLecture) {
+      return ModePleinEcran(
+        pleinEcran: false,
+        child: Scaffold(
+          appBar: barreHaut,
+          body: _contenu(context, etat),
+          bottomNavigationBar: barreBas,
+        ),
+      );
+    }
+    final barresVisibles = _barresVisibles;
+    // Boutons de zoom placés sous la barre du haut en surimpression (marge
+    // du système comprise, mesurée avant qu'elle soit retirée du contenu).
+    final decalageZoom =
+        MediaQuery.paddingOf(context).top +
+        (AppBarTheme.of(context).toolbarHeight ?? kToolbarHeight);
+    return ModePleinEcran(
+      pleinEcran: !barresVisibles,
+      child: _scaffoldLecture(
+        context,
+        etat,
+        barresVisibles: barresVisibles,
+        decalageZoom: decalageZoom,
+        barreHaut: barreHaut,
+        barreBas: barreBas,
+      ),
     );
   }
 
-  Widget _contenu(BuildContext context, EtatLecteur etat) {
+  /// Écran en lecture : contenu sur tout l'écran, barres en surimpression.
+  Widget _scaffoldLecture(
+    BuildContext context,
+    EtatLecteur etat, {
+    required bool barresVisibles,
+    required double decalageZoom,
+    required PreferredSizeWidget barreHaut,
+    required Widget? barreBas,
+  }) {
+    return Scaffold(
+      body: Stack(
+        children: <Widget>[
+          // Barres en surimpression et non autour de la page : la page ne
+          // bouge pas quand elles apparaissent. Les marges des barres du
+          // système sont retirées pour la même raison.
+          Positioned.fill(
+            child: MediaQuery.removePadding(
+              context: context,
+              removeTop: true,
+              removeBottom: true,
+              child: LayoutBuilder(
+                builder: (context, contraintes) => GestureDetector(
+                  // Appui simple au centre seulement : il ne gagne que si
+                  // ni le défilement, ni le zoom, ni un bouton de la page
+                  // ne l'ont pris ; les bords restent aux gestes du
+                  // système.
+                  behavior: HitTestBehavior.translucent,
+                  onTapUp: (details) {
+                    if (_estAuCentre(
+                      details.localPosition,
+                      contraintes.biggest,
+                    )) {
+                      _basculerBarres();
+                    }
+                  },
+                  child: _contenu(
+                    context,
+                    etat,
+                    barresVisibles: barresVisibles,
+                    decalageZoom: decalageZoom,
+                    surAppuiTexte: _basculerBarres,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (barresVisibles) ...<Widget>[
+            Positioned(top: 0, left: 0, right: 0, child: barreHaut),
+            if (barreBas != null)
+              Positioned(left: 0, right: 0, bottom: 0, child: barreBas),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// `true` si [position] tombe dans la zone centrale de [taille].
+  static bool _estAuCentre(Offset position, Size taille) {
+    final marge = (1 - fractionZoneAppuiCentre) / 2;
+    return position.dx >= taille.width * marge &&
+        position.dx <= taille.width * (1 - marge) &&
+        position.dy >= taille.height * marge &&
+        position.dy <= taille.height * (1 - marge);
+  }
+
+  Widget _contenu(
+    BuildContext context,
+    EtatLecteur etat, {
+    bool barresVisibles = true,
+    double decalageZoom = 0,
+    VoidCallback? surAppuiTexte,
+  }) {
     final erreur = etat.erreur;
     if (erreur != null) {
       return VueErreur(
@@ -90,9 +251,18 @@ class EcranLecteur extends StatelessWidget {
         return _VueExterne(etat: etat);
       case NatureContenu.texte:
         // Clé par chapitre : un nouveau chapitre repart en haut de page.
-        return _VueTexte(key: ValueKey<int?>(chapitre?.id), etat: etat);
+        return _VueTexte(
+          key: ValueKey<int?>(chapitre?.id),
+          etat: etat,
+          surAppui: surAppuiTexte,
+        );
       case NatureContenu.images:
-        return _VueImages(key: ValueKey<int?>(chapitre?.id), etat: etat);
+        return _VueImages(
+          key: ValueKey<int?>(chapitre?.id),
+          etat: etat,
+          afficherZoom: barresVisibles,
+          decalageZoom: barresVisibles ? decalageZoom : 0,
+        );
     }
   }
 }
@@ -266,9 +436,20 @@ class _BoutonLireSurSite extends StatelessWidget {
 /// Pages en défilement vertical continu, construites seulement quand elles
 /// approchent de l'écran.
 class _VueImages extends StatefulWidget {
-  const _VueImages({super.key, required this.etat});
+  const _VueImages({
+    super.key,
+    required this.etat,
+    required this.afficherZoom,
+    required this.decalageZoom,
+  });
 
   final EtatLecteur etat;
+
+  /// Boutons de zoom affichés : avec les barres seulement (plein écran).
+  final bool afficherZoom;
+
+  /// Distance entre le haut de l'écran et les boutons de zoom.
+  final double decalageZoom;
 
   @override
   State<_VueImages> createState() => _EtatVueImages();
@@ -397,34 +578,35 @@ class _EtatVueImages extends State<_VueImages> {
             ),
           ),
         ),
-        // Boutons de zoom flottants en haut à droite : discrets, et
-        // toujours accessibles à la souris.
-        Positioned(
-          top: espacementPetit,
-          right: espacementPetit,
-          child: Card(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                IconButton(
-                  tooltip: Textes.reduire,
-                  icon: const Icon(Icons.zoom_out),
-                  onPressed: () => _zoomer(-pasZoomLecteur),
-                ),
-                IconButton(
-                  tooltip: Textes.tailleNormale,
-                  icon: const Icon(Icons.fit_screen),
-                  onPressed: () => _zoom.value = Matrix4.identity(),
-                ),
-                IconButton(
-                  tooltip: Textes.agrandir,
-                  icon: const Icon(Icons.zoom_in),
-                  onPressed: () => _zoomer(pasZoomLecteur),
-                ),
-              ],
+        // Boutons de zoom flottants en haut à droite, avec les barres : en
+        // plein écran, rien ne couvre la page.
+        if (widget.afficherZoom)
+          Positioned(
+            top: widget.decalageZoom + espacementPetit,
+            right: espacementPetit,
+            child: Card(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  IconButton(
+                    tooltip: Textes.reduire,
+                    icon: const Icon(Icons.zoom_out),
+                    onPressed: () => _zoomer(-pasZoomLecteur),
+                  ),
+                  IconButton(
+                    tooltip: Textes.tailleNormale,
+                    icon: const Icon(Icons.fit_screen),
+                    onPressed: () => _zoom.value = Matrix4.identity(),
+                  ),
+                  IconButton(
+                    tooltip: Textes.agrandir,
+                    icon: const Icon(Icons.zoom_in),
+                    onPressed: () => _zoomer(pasZoomLecteur),
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
       ],
     );
   }
@@ -669,9 +851,13 @@ class _PiedChapitre extends StatelessWidget {
 
 /// Texte d'un chapitre de roman, en colonne de largeur confortable.
 class _VueTexte extends StatefulWidget {
-  const _VueTexte({super.key, required this.etat});
+  const _VueTexte({super.key, required this.etat, required this.surAppui});
 
   final EtatLecteur etat;
+
+  /// Appui simple sur le texte : affiche ou masque les barres (le texte
+  /// sélectionnable garde les appuis pour lui, sans position).
+  final VoidCallback? surAppui;
 
   @override
   State<_VueTexte> createState() => _EtatVueTexte();
@@ -723,6 +909,7 @@ class _EtatVueTexte extends State<_VueTexte> {
               children: <Widget>[
                 SelectableText(
                   texte.isEmpty ? Textes.texteVide : texte,
+                  onTap: widget.surAppui,
                   style: theme.textTheme.bodyLarge?.copyWith(
                     height: interligneLecture,
                   ),

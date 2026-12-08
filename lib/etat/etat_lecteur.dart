@@ -317,10 +317,11 @@ class EtatLecteur extends EtatNotifiant {
 
   /// Ligne de file du chapitre [idChapitre], sans modifier l'état :
   /// l'appelant vérifie que la réponse n'est pas périmée avant de l'appliquer.
-  Future<Telechargement?> _chargerTelechargement(int idChapitre) async {
-    final file = await _serviceTelechargement.chargerFile();
-    return file.where((t) => t.idChapitre == idChapitre).firstOrNull;
-  }
+  ///
+  /// Une seule ligne lue par sa clé (ticket #21) : la file entière compte
+  /// des milliers de lignes sur une grande bibliothèque.
+  Future<Telechargement?> _chargerTelechargement(int idChapitre) =>
+      _serviceTelechargement.chargerTelechargementDuChapitre(idChapitre);
 
   /// Protège [idChapitre] contre les suppressions automatiques et libère le
   /// chapitre protégé précédemment.

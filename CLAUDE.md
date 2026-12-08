@@ -82,13 +82,13 @@ limité à son scope :
 
 ## État actuel (2026-12-02)
 
-- `main` : version **0.5.4** (validée par le client, 2026-12-02 ; première publication selon
-  la nouvelle règle : fusion de dev sans étiquette, release v0.5.4 promue « Latest » par le job
-  « Publier la version validée », vérifié).
-- `test` : **0.5.5** (2026-12-02 ; réglage « versions de test » et installation directe de l'APK sous Android ; avant : 0.5.4, première version sans « -test » ; la 0.5.3-test n'a pas eu de release, E24 ; APK signé avec la clé de publication fixe, E23 ; clé
+- `main` : **0.5.6** publiée le 2026-12-03 (validée par le client ; fusion de `0613ec1`, 2e parent
+  de l'étiquette v0.5.6, commit `7f84bf9`, sans étiquette). Précédente : 0.5.4.
+- `test` : **0.6.1** (2026-12-04 ; tickets #14, #16, #18, lecture plein écran ; plan
+  `testUtilisateur/plan_de_tests_v0.6.1.md`) ; avant : 0.6.0 (#9, #10), 0.5.6 (ticket #17, export Android), 0.5.5 (réglage « versions de test » et installation directe de l'APK sous Android), 0.5.4, première version sans « -test » ; la 0.5.3-test n'a pas eu de release, E24 ; APK signé avec la clé de publication fixe, E23 ; clé
   dans `D:\dev\cles_android`, secrets GitHub `ANDROID_KEYSTORE_BASE64` et
-  `ANDROID_KEYSTORE_PASSWORD`) ; plan `testUtilisateur/plan_de_tests_v0.5.5.md`.
-  Nouveautés suivantes (tickets #9, #10) : 0.6.0.
+  `ANDROID_KEYSTORE_PASSWORD`).
+  Plus tard : #14/#16 (lecteur web), #15 (téléchargement en Wi-Fi seulement).
 - Publication sur `main` : `main` n'est pas un ancêtre de `test` (commits `livraisons/`) ;
   on fusionne `dev` dans `main` avec `--no-ff` (comme 0.3.3 et 0.4.1).
 - Plateformes : Windows d'abord ; Android puis Linux seulement après validation.

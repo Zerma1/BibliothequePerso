@@ -325,7 +325,13 @@ l'exécution de l'étiquette (ou lancer le workflow à la main) après tout ajou
   recréer `paquets/`, y copier `paquets/flutter_inappwebview_linux_vide` du projet et
   `D:\dev\pub-cache\hosted\pub.dev\cnativeapi-0.6.2` sous le nom `cnativeapi_sans_hook`
   (sans son dossier `hook/`), recopier `pubspec.lock`, puis `flutter pub get`. Toujours vérifier
-  que `paquets/` existe avant de lancer les tests.
+  que `paquets/` existe avant de lancer les tests. Revu le 2026-12-04 (orchestrateur,
+  `paquet_test_complet`) : `paquets/` absent alors qu'un agent l'avait gardé, cause inconnue
+  (probablement une recopie d'un agent) ; même solution.
+- **Variante 3 (2026-12-02, developpeur-sources)** : `flutter test test/sources` dans un
+  nouveau paquet temporaire → « No file or variants found for asset: assets/logo/logo.ico.
+  Error: Failed to build asset bundle ». Raison : la recette ne copiait pas `assets/`, que
+  `pubspec.yaml` déclare. Solution : copier aussi `assets/` dans le paquet temporaire.
 - **Statut** : contourné.
 
 ### E18 — Copilot CLI : actions refusées (dossier hors projet, écriture GitHub)
@@ -497,4 +503,135 @@ l'exécution de l'étiquette (ou lancer le workflow à la main) après tout ajou
   attendus comparés un à un ; refus de `hasPort`, `userInfo`, requête et fragment.
 - **Prévention** : pour un contrôle de sécurité sur une adresse, ne jamais se fier seulement à
   l'`Uri` normalisée.
+- **Statut** : résolu.
+
+### E29 — `flutter analyze` : `unintended_html_in_doc_comment` et import inutilisé (developpeur-sources, #9)
+- **Date(s)** : 2026-12-02
+- **Commande** : `flutter analyze`.
+- **Erreur** : 1 `unused_import` (`rapport_erreur_source.dart`) et 6 `unintended_html_in_doc_comment`.
+- **Raison** : `masquerDonneesSensibles` vient de `modeles/journal.dart`, déjà importé ; des
+  chevrons `<…>` hors backticks dans des commentaires `///` sont lus comme du HTML.
+- **Solution** : import retiré ; chevrons mis entre backticks ou reformulés.
+- **Prévention** : dans un `///`, écrire `<nom>` toujours entre backticks.
+- **Statut** : résolu.
+
+### E30 — `non_abstract_class_inherits_abstract_member` dans un faux service des tests d'interface
+- **Date(s)** : 2026-12-02 (developpeur-services, #10)
+- **Commande** : `flutter analyze`.
+- **Erreur** : « Missing concrete implementation of 'ServiceAjoutSite.detecterTypesPlausibles' …
+  test\etat\outils_tests_etat.dart:994:7 ».
+- **Raison** : le faux service des tests d'interface implémente (`implements`) toute la classe
+  `ServiceAjoutSite` : toute nouvelle méthode d'instance publique le casse.
+- **Solution** : méthode rendue statique (détecteur en paramètre).
+- **Prévention** : avant d'ajouter une méthode publique à un service, chercher ses faux
+  (`implements <Service>`) dans `test/` ; préférer une méthode statique ou prévenir
+  `developpeur-interface`/`testeur-qualite` de compléter le faux.
+- **Statut** : résolu.
+- **Récidive (2026-12-06, developpeur-services, #21)** : `flutter analyze` → `non_abstract_class_inherits_abstract_member` (`test/etat/outils_tests_etat.dart:82` et `:1146`) et `invalid_override` (`:1279`) après ajout de méthodes à `ServiceBibliotheque`/`ServiceTelechargement` et nouvelle signature de `chargerFile`. Méthodes d'instance gardées (une extension appelée sur un faux lirait les dépôts privés). Solution : faux complétés dans le paquet E17 par l'agent, reportés par l'orchestrateur.
+
+### E31 — Interface 0.6.0 : erreurs de l'agent developpeur-interface (#9, #10)
+- **Date(s)** : 2026-12-02 (developpeur-interface)
+- **Commande** : `flutter analyze`, puis `flutter test test/ecrans test/etat` (paquet E17).
+- **Erreurs** : (1) `const_with_non_const` sur un widget `const` construit avec un texte
+  calculé ; (2) un test d'écran obsolète attendait l'ancien retour de `ajouterSite` ; (3)
+  « Expected: exactly one matching candidate, Found 2 » : le même texte figurait dans la
+  précision et dans la fenêtre « Ajout terminé » ; (4) le faux service des tests ne remplissait
+  pas `urlTitreRetrouvee`, la fenêtre n'apparaissait pas.
+- **Raison** : changement de signature (`ajouterSite` renvoie `ResultatAjoutTitre`) et textes
+  partagés entre deux widgets visibles en même temps.
+- **Solution** : `const` retiré ; test mis à jour au nouveau retour ; recherche du texte
+  rendue non ambiguë ; faux service complété (`urlTitreRetrouvee`, `siteAjoute`).
+- **Prévention** : après un changement de type de retour d'un état, chercher ses usages dans
+  `test/` ; pour un texte affiché deux fois, chercher dans le widget parent précis.
+- **Statut** : résolu.
+
+### E32 — Copilot CLI : écriture Git refusée « sans approbation interactive »
+- **Date(s)** : 2026-12-03 (orchestrateur, publication 0.6.0)
+- **Commande** : `copilot -p "<consigne longue : commit, push, worktree, fusion, étiquette>"
+  -s --no-ask-user --allow-tool='shell(git:*)' --deny-tool='write' --add-dir <scratchpad>` ;
+  puis la même consigne réduite au commit et au push.
+- **Erreur** : « L'écriture Git a été refusée par l'environnement sans possibilité
+  d'approbation interactive » (rien fait) ; au second essai, commit fait mais « git push origin
+  dev a été bloqué par une permission nécessitant une approbation interactive ».
+- **Raison** : probable — Copilot enchaîne parfois plusieurs commandes dans une seule ligne
+  (`git add … && git commit …`, `cd … ; git …`) : la ligne ne correspond plus à
+  `shell(git:*)` et, avec `--no-ask-user`, elle est refusée.
+- **Solution** : consignes courtes qui demandent explicitement « chaque commande seule, une par
+  une » (push seul, puis publication en 5 commandes `git -C <worktree> …` numérotées) : tout
+  a réussi.
+- **Prévention** : toujours écrire la consigne Copilot comme une liste numérotée de commandes
+  git à lancer séparément, avec `git -C <dossier>` au lieu de `cd`.
+- **Statut** : contourné.
+
+### E33 — Test « sous Windows » : `Theme.of(context).platform` reste `android`
+- **Date(s)** : 2026-12-04 (developpeur-interface, 0.6.1)
+- **Commande** : `flutter test test/ecrans test/widgets` (paquet E17).
+- **Erreur** : « Expected: exactly one matching candidate, Found 0 widgets with type "AppBar" »
+  (`test/ecrans/ecran_lecteur_test.dart:178`) ; le test passait seul, échouait dans le fichier.
+- **Raison** : le code testait `Theme.of(context).platform`, figé à la création du thème de
+  l'application (réutilisé d'un test à l'autre) malgré `debugDefaultTargetPlatformOverride`.
+- **Solution** : tester `defaultTargetPlatform` (`package:flutter/foundation.dart`).
+- **Prévention** : pour un comportement propre à une plateforme, lire `defaultTargetPlatform`
+  (ou `Platform.isX` hors tests), pas la plateforme du thème ; remettre l'override à `null`
+  par `addTearDown` juste après l'affectation.
+- **Statut** : résolu.
+
+### E34 — `undefined_identifier` : `defaultTargetPlatform` absent de `material_ui`
+- **Date(s)** : 2026-12-04 (developpeur-interface, 0.6.1)
+- **Commande** : `flutter analyze`, puis `flutter test`.
+- **Erreur** : « Undefined name 'defaultTargetPlatform' » ; à `flutter test`, « The Dart
+  compiler exited unexpectedly » sur plusieurs fichiers.
+- **Raison** : `package:material_ui/material_ui.dart` n'exporte pas `defaultTargetPlatform` ;
+  l'erreur de compilation faisait tomber tous les fichiers de test qui importent l'écran.
+- **Solution** : importer `package:flutter/foundation.dart`.
+- **Prévention** : devant une série de « Dart compiler exited unexpectedly », lancer d'abord
+  `flutter analyze` : c'est souvent une simple erreur de compilation.
+- **Statut** : résolu.
+
+### E35 — Copilot CLI : erreur 504 du serveur GitHub en posant une étiquette
+- **Date(s)** : 2026-12-06 (orchestrateur, étiquetage des tickets)
+- **Commande** : `copilot -p <consigne_tickets.md> -s --no-ask-user --add-github-mcp-toolset issues
+  --add-github-mcp-toolset labels --allow-tool='github-mcp-server' --deny-tool='write'
+  --deny-tool='shell'`.
+- **Erreur** : première tentative d'étiquetage du ticket #17 en erreur 504 (passerelle GitHub).
+- **Raison** : indisponibilité passagère de l'API GitHub.
+- **Solution** : Copilot a réessayé seul, avec succès ; résultat vérifié par l'API publique
+  (`/issues?state=all`).
+- **Prévention** : toujours vérifier les étiquettes par l'API publique après un passage de
+  Copilot sur les tickets.
+- **Statut** : résolu.
+
+### E36 — 0.6.2 : erreurs des agents services et interface (#20, #21, #22)
+- **Date(s)** : 2026-12-06 (developpeur-services, developpeur-interface)
+- **Commandes et erreurs** :
+  1. `flutter analyze` → « The element type 'dynamic' can't be assigned to the list type
+     'String' » (`lib/services/dossier_chapitres.dart:147`) : `dossiers ?? const []` donnait une
+     liste `dynamic` → `if (dossiers != null) for (...)`.
+  2. `flutter test test/ecrans/ecran_bibliotheque_grande_test.dart` → « dependOnInheritedWidget
+     OfExactType<_ViewScope>() … was called before _EtatImageCouverture.initState() completed » :
+     `Scrollable.recommendDeferredLoadingForContext` lit `View.of` → décision déplacée dans
+     `didChangeDependencies` (une seule fois, drapeau).
+  3. `flutter test` → « The field '_BibliothequeLente.retenue' has type 'Completer<void>', which
+     does not match … 'Completer<void>?' » : nom déjà pris par `FauxServiceBibliotheque.retenue`
+     → renommé `retenueDetails`.
+  4. Test bloqué : un `Completer` créé dans `setUp` n'était jamais vu par `tester.pump` (hors de
+     la zone au temps simulé) → le créer dans le corps du `testWidgets`.
+  5. `flutter analyze` → `prefer_initializing_formals` sur `LimiteurRelectures` → paramètres
+     nommés privés (`required this._relire`).
+  6. Tests des emplacements Android : « does not contain 'Carte SD…' », « Bad state: No
+     element » : un seul dossier externe = stockage de l'appareil → tests avec deux dossiers.
+- **Prévention** : ne pas lire un `InheritedWidget` dans `initState` ; créer les `Completer`
+  des tests de widgets dans le corps du test ; typer explicitement les listes par défaut.
+- **Statut** : résolu.
+
+### E37 — Remplacement global par script : une aide qui s'appelle elle-même
+- **Date(s)** : 2026-12-06 (developpeur-services, corrections de la relecture 0.6.2)
+- **Commande** : remplacement par expression régulière (PowerShell) de `_occupationEnCache = null;`
+  par `_oublierOccupation();` dans `lib/services/service_telechargement.dart`.
+- **Erreur** : la ligne à l'intérieur de `_oublierOccupation` a aussi été remplacée : récursion
+  infinie (repérée à la relecture du `git diff`, avant tout test).
+- **Raison** : le motif touchait toutes les occurrences, y compris le corps de l'aide.
+- **Solution** : corps de l'aide rétabli à la main, vérifié par `git diff`.
+- **Prévention** : pour remplacer des appels par une nouvelle aide, exclure sa définition (ou
+  utiliser l'outil Edit occurrence par occurrence) et relire le diff.
 - **Statut** : résolu.
