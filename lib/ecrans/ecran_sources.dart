@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../etat/etat_sources.dart';
 import '../modeles/source.dart';
 import '../widgets/constantes_interface.dart';
+import '../widgets/dialogue_identifiants_api.dart';
 import '../widgets/dialogue_site.dart';
 import '../widgets/messages.dart';
 import '../widgets/textes.dart';
@@ -107,6 +108,9 @@ class _TuileSource extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Identifiants lus avec la liste (une seule lecture pour tous les
+    // sites) ; seule leur forme masquée arrive jusqu'ici.
+    final identifiants = etat.identifiantsMasques(source.id);
     return ListTile(
       onTap: () => modifierSiteAvecDialogue(context, etat, source),
       leading: Icon(
@@ -117,12 +121,32 @@ class _TuileSource extends StatelessWidget {
       title: Text(
         source.estActive ? source.nom : Textes.nomSourceInactive(source.nom),
       ),
-      subtitle: Text(Textes.descriptionSource(source)),
+      subtitle: Text(
+        identifiants == null
+            ? Textes.descriptionSource(source)
+            : '${Textes.descriptionSource(source)}\n'
+                  '${Textes.identifiantsApiMasques(identifiants.nomEnTete, identifiants.valeurMasquee)}',
+      ),
       isThreeLine: true,
-      trailing: IconButton(
-        tooltip: Textes.ouvrirSurLeSite,
-        icon: const Icon(Icons.open_in_new),
-        onPressed: () => ouvrirLienExterne(context, source.urlBase),
+      // Deux boutons compacts à droite : la clé (mise en avant si le site a
+      // des identifiants) puis le lien vers le site.
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          IconButton(
+            tooltip: Textes.gererIdentifiantsApi,
+            isSelected: identifiants != null,
+            icon: const Icon(Icons.key_outlined),
+            selectedIcon: const Icon(Icons.key),
+            onPressed: () =>
+                gererIdentifiantsApiAvecDialogue(context, etat, source),
+          ),
+          IconButton(
+            tooltip: Textes.ouvrirSurLeSite,
+            icon: const Icon(Icons.open_in_new),
+            onPressed: () => ouvrirLienExterne(context, source.urlBase),
+          ),
+        ],
       ),
     );
   }

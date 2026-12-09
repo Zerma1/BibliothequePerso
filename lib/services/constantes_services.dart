@@ -440,3 +440,22 @@ const int octetsRecherchePdfChiffre = 1024 * 1024;
 /// Lecture d'une section EPUB : nombre maximal d'images intégrées (en
 /// adresse `data:`) dans une même section.
 const int nombreMaxImagesSectionEpub = 1000;
+
+/// « Lus récemment » (ticket #19) : nombre de titres renvoyés par défaut
+/// (un titre par ligne, avec son dernier chapitre ouvert).
+const int limiteLusRecemmentParDefaut = 50;
+
+/// « Lus récemment » : nombre maximal de titres demandés en une fois. Une
+/// valeur plus grande est ramenée à celle-ci : l'écran n'a pas besoin de
+/// toute la bibliothèque, et la requête reste rapide.
+const int limiteMaxLusRecemment = 500;
+
+/// Identifiants d'API des sites : durée pendant laquelle la lecture groupée
+/// (`DepotSources.chargerTousIdentifiantsApi`) est réutilisée par
+/// `ServiceAjoutSite.chargerTousIdentifiantsApi`.
+///
+/// Une vérification des mises à jour crée un adaptateur par titre et par
+/// site : sans ce cache, chacun relirait la table des sources. Les
+/// modifications faites par `ServiceAjoutSite` vident le cache aussitôt ;
+/// la durée ne borne que le retard d'une écriture faite ailleurs (import).
+const Duration dureeCacheIdentifiantsApi = Duration(seconds: 30);

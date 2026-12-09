@@ -13,6 +13,7 @@ import 'package:bibliotheque_perso/donnees/depot_sources.dart';
 import 'package:bibliotheque_perso/donnees/depot_titres.dart';
 import 'package:bibliotheque_perso/donnees/depot_titres_sources.dart';
 import 'package:bibliotheque_perso/donnees/gestionnaire_transactions.dart';
+import 'package:bibliotheque_perso/modeles/identifiants_api.dart';
 import 'package:bibliotheque_perso/modeles/chapitre.dart';
 import 'package:bibliotheque_perso/modeles/contenu_chapitre.dart';
 import 'package:bibliotheque_perso/modeles/fiche_titre.dart';
@@ -144,8 +145,11 @@ class _FabriqueSimulee extends FabriqueSources {
   final Map<String, _SiteSimule> sites;
 
   @override
-  SourceSite creer(Source source, {List<String>? niveauxContenuRecherche}) =>
-      sites[Uri.parse(source.urlBase).host]!;
+  SourceSite creer(
+    Source source, {
+    List<String>? niveauxContenuRecherche,
+    IdentifiantsApi? identifiantsApi,
+  }) => sites[Uri.parse(source.urlBase).host]!;
 }
 
 /// Chapitres 1 à [nombre] d'un site, tels que l'adaptateur les renvoie.

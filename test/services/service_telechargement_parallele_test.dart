@@ -13,6 +13,7 @@ import 'package:bibliotheque_perso/donnees/depot_sources.dart';
 import 'package:bibliotheque_perso/donnees/depot_telechargements.dart';
 import 'package:bibliotheque_perso/donnees/depot_titres.dart';
 import 'package:bibliotheque_perso/donnees/stockage_telechargements.dart';
+import 'package:bibliotheque_perso/modeles/identifiants_api.dart';
 import 'package:bibliotheque_perso/modeles/chapitre.dart';
 import 'package:bibliotheque_perso/modeles/contenu_chapitre.dart';
 import 'package:bibliotheque_perso/modeles/fiche_titre.dart';
@@ -83,8 +84,11 @@ class _FausseFabrique extends FabriqueSources {
   final ClientHttpPoli _clientSite;
 
   @override
-  SourceSite creer(Source source, {List<String>? niveauxContenuRecherche}) =>
-      _FausseSource(_clientSite, source.urlBase);
+  SourceSite creer(
+    Source source, {
+    List<String>? niveauxContenuRecherche,
+    IdentifiantsApi? identifiantsApi,
+  }) => _FausseSource(_clientSite, source.urlBase);
 }
 
 /// Dépôt de la file qui note chaque réservation et le nombre de chapitres

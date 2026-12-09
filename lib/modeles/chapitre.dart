@@ -58,6 +58,7 @@ class Chapitre {
     this.urlExterne,
     this.idSource,
     this.origine = OrigineChapitre.site,
+    this.dateOuverture,
   });
 
   static const String _entite = 'Chapitre';
@@ -141,6 +142,14 @@ class Chapitre {
   /// intégré ([OrigineChapitre.web]).
   final OrigineChapitre origine;
 
+  /// Date (UTC) de la dernière ouverture du chapitre dans l'application (lu
+  /// jusqu'au bout ou non), ou `null` s'il n'a jamais été ouvert depuis la
+  /// migration 17 (historique « Lus récemment », ticket #19).
+  ///
+  /// Écrite seulement par `DepotChapitres.enregistrerOuvertureChapitre` :
+  /// [versMap] ne contient la colonne que si la date est connue.
+  final DateTime? dateOuverture;
+
   /// `true` si le chapitre a été enregistré depuis le navigateur intégré.
   bool get estWeb => origine == OrigineChapitre.web;
 
@@ -152,6 +161,10 @@ class Chapitre {
   }
 
   /// Convertit le chapitre en ligne SQLite (colonnes en `snake_case`).
+  ///
+  /// `date_ouverture` n'est présente que si [dateOuverture] est connue : une
+  /// insertion ordinaire reste ainsi identique à celle d'avant la
+  /// migration 17.
   Map<String, Object?> versMap() {
     return <String, Object?>{
       if (id != null) 'id': id,
@@ -170,6 +183,8 @@ class Chapitre {
       'url_externe': urlExterne,
       'id_source': idSource,
       'origine': origine.name,
+      if (dateOuverture != null)
+        'date_ouverture': dateVersMillisecondes(dateOuverture),
     };
   }
 
@@ -210,6 +225,9 @@ class Chapitre {
       origine: map['origine'] == null
           ? OrigineChapitre.site
           : map.lireEnum('origine', _entite, OrigineChapitre.values),
+      // Colonne absente (requête partielle, base avant la migration 17) :
+      // jamais ouvert.
+      dateOuverture: map.lireDateOptionnelle('date_ouverture', _entite),
     );
   }
 
@@ -244,6 +262,7 @@ class Chapitre {
     String? urlExterne,
     int? idSource,
     OrigineChapitre? origine,
+    DateTime? dateOuverture,
     bool effacerNomArchive = false,
     bool effacerDateSuppressionPrevue = false,
     bool effacerUrlExterne = false,
@@ -267,6 +286,7 @@ class Chapitre {
       urlExterne: effacerUrlExterne ? null : urlExterne ?? this.urlExterne,
       idSource: idSource ?? this.idSource,
       origine: origine ?? this.origine,
+      dateOuverture: dateOuverture ?? this.dateOuverture,
     );
   }
 
@@ -289,7 +309,8 @@ class Chapitre {
             other.estGarde == estGarde &&
             other.urlExterne == urlExterne &&
             other.idSource == idSource &&
-            other.origine == origine;
+            other.origine == origine &&
+            other.dateOuverture == dateOuverture;
   }
 
   @override
@@ -310,6 +331,7 @@ class Chapitre {
     urlExterne,
     idSource,
     origine,
+    dateOuverture,
   );
 
   @override
@@ -318,5 +340,6 @@ class Chapitre {
       'numero: $numero, nom: $nom, '
       'langue: $langue, estLu: $estLu, estTelecharge: $estTelecharge, '
       'nomArchive: $nomArchive, estGarde: $estGarde, '
-      'urlExterne: $urlExterne, origine: ${origine.name})';
+      'urlExterne: $urlExterne, origine: ${origine.name}, '
+      'dateOuverture: $dateOuverture)';
 }

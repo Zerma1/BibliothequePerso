@@ -26,7 +26,12 @@ class DialogueEnvoiExport extends StatefulWidget {
     required this.cheminMarkdown,
     required this.nombreTitres,
     required this.nombreSites,
+    this.nombreIdentifiantsApi = 0,
   });
+
+  /// Nombre de sites dont les identifiants d'API sont dans le fichier JSON
+  /// (rappel de l'avertissement s'il y en a).
+  final int nombreIdentifiantsApi;
 
   /// État de l'export (envoi en cours, erreurs).
   final EtatExport etat;
@@ -110,6 +115,19 @@ class _EtatDialogueEnvoiExport extends State<DialogueEnvoiExport> {
                 Text(
                   Textes.resumeExport(widget.nombreTitres, widget.nombreSites),
                 ),
+                // Rappel avant les boutons d'envoi : le fichier JSON
+                // contient des secrets en clair.
+                if (widget.nombreIdentifiantsApi > 0) ...<Widget>[
+                  const SizedBox(height: espacementPetit),
+                  Text(
+                    Textes.rappelIdentifiantsApiExport(
+                      widget.nombreIdentifiantsApi,
+                    ),
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: espacementPetit),
                 const Text(Textes.explicationEnvoiExport),
                 const SizedBox(height: espacementMoyen),

@@ -35,6 +35,7 @@ import 'package:bibliotheque_perso/modeles/chapitre_avec_titre.dart';
 import 'package:bibliotheque_perso/modeles/constantes.dart';
 import 'package:bibliotheque_perso/modeles/equivalence_categorie.dart';
 import 'package:bibliotheque_perso/modeles/groupe_categories.dart';
+import 'package:bibliotheque_perso/modeles/identifiants_api.dart';
 import 'package:bibliotheque_perso/modeles/lien_titre_source.dart';
 import 'package:bibliotheque_perso/modeles/liste_lecture.dart';
 import 'package:bibliotheque_perso/modeles/source.dart';
@@ -1043,6 +1044,67 @@ class FauxServiceBibliotheque implements ServiceBibliotheque {
     }
     return octets;
   }
+
+  /// Dates d'ouverture notées par [enregistrerOuvertureChapitre], par
+  /// identifiant de chapitre (« Lus récemment »).
+  final Map<int, DateTime> ouvertures = <int, DateTime>{};
+
+  /// Heure donnée aux ouvertures (fixe pour des tests reproductibles).
+  DateTime heureOuverture = DateTime.utc(2026, 12, 8, 12);
+
+  @override
+  Future<bool> enregistrerOuvertureChapitre(int idChapitre) async {
+    for (final chapitres in chapitresParTitre.values) {
+      if (chapitres.any((chapitre) => chapitre.id == idChapitre)) {
+        ouvertures[idChapitre] = heureOuverture;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  @override
+  Future<List<ChapitreAvecTitre>> chargerLusRecemment({int limite = 50}) async {
+    await _lire();
+    // Même règle que le dépôt : le dernier chapitre ouvert de chaque titre,
+    // du plus récent au plus ancien.
+    final parTitre = <int, ChapitreAvecTitre>{};
+    for (final MapEntry(key: idTitre, value: chapitres)
+        in chapitresParTitre.entries) {
+      for (final chapitre in chapitres) {
+        final date = ouvertures[chapitre.id];
+        if (date == null) continue;
+        final actuel = parTitre[idTitre]?.chapitre.dateOuverture;
+        if (actuel != null && !date.isAfter(actuel)) continue;
+        parTitre[idTitre] = ChapitreAvecTitre(
+          chapitre: chapitre.copierAvec(dateOuverture: date),
+          nomTitre: titres.where((t) => t.id == idTitre).firstOrNull?.nom ?? '',
+        );
+      }
+    }
+    final liste = parTitre.values.toList()
+      ..sort(
+        (a, b) =>
+            b.chapitre.dateOuverture!.compareTo(a.chapitre.dateOuverture!),
+      );
+    return liste.take(limite < 0 ? 0 : limite).toList();
+  }
+
+  @override
+  Future<int> effacerLusRecemment({int? idTitre}) async {
+    if (idTitre == null) {
+      final nombre = ouvertures.length;
+      ouvertures.clear();
+      return nombre;
+    }
+    final ids = <int?>{
+      for (final chapitre in chapitresParTitre[idTitre] ?? const <Chapitre>[])
+        chapitre.id,
+    };
+    final avant = ouvertures.length;
+    ouvertures.removeWhere((id, _) => ids.contains(id));
+    return avant - ouvertures.length;
+  }
 }
 
 /// Faux `ServiceAjoutSite` qui enregistre les sites dans un
@@ -1077,7 +1139,9 @@ class FauxServiceAjoutSite implements ServiceAjoutSite {
     String langueParDefaut = '',
     TypeSource? typeForce,
     String? configurationSelecteurs,
+    IdentifiantsApi? identifiantsApi,
   }) async {
+    dernierIdentifiantsApi = identifiantsApi;
     dernierAppel = (
       url: url,
       nom: nom,
@@ -1161,6 +1225,45 @@ class FauxServiceAjoutSite implements ServiceAjoutSite {
   @override
   Future<void> supprimerSource(int idSource) async {
     bibliotheque.sources.removeWhere((source) => source.id == idSource);
+    identifiantsApi.remove(idSource);
+  }
+
+  /// Identifiants d'API reçus par le dernier [ajouterSite].
+  IdentifiantsApi? dernierIdentifiantsApi;
+
+  /// Identifiants d'API enregistrés, par identifiant de source.
+  final Map<int, IdentifiantsApi> identifiantsApi = <int, IdentifiantsApi>{};
+
+  @override
+  Future<IdentifiantsApi?> chargerIdentifiantsApi(int idSource) async =>
+      identifiantsApi[idSource];
+
+  @override
+  Future<Map<int, IdentifiantsApi>> chargerTousIdentifiantsApi() async =>
+      Map<int, IdentifiantsApi>.of(identifiantsApi);
+
+  @override
+  Future<void> enregistrerIdentifiantsApi(
+    int idSource,
+    IdentifiantsApi identifiants,
+  ) async {
+    // Même validation que le vrai service (ErreurService au message clair,
+    // site en https:// exigé).
+    final source = bibliotheque.sources
+        .where((s) => s.id == idSource)
+        .firstOrNull;
+    if (source == null) {
+      throw ErreurService("Le site n°$idSource n'existe plus.");
+    }
+    identifiantsApi[idSource] = ServiceAjoutSite.validerIdentifiantsApi(
+      identifiants,
+      urlBase: source.urlBase,
+    );
+  }
+
+  @override
+  Future<void> effacerIdentifiantsApi(int idSource) async {
+    identifiantsApi.remove(idSource);
   }
 }
 
@@ -2250,13 +2353,18 @@ class FauxServiceExport implements ServiceExport {
   /// Valeurs de `inclureProgression` reçues par [exporter], dans l'ordre.
   final List<bool> inclureProgressionRecus = <bool>[];
 
+  /// Valeurs de `inclureIdentifiantsApi` reçues par [exporter], dans l'ordre.
+  final List<bool> inclureIdentifiantsApiRecus = <bool>[];
+
   @override
   Future<ResultatExport> exporter({
     DateTime? date,
     bool inclureProgression = true,
+    bool inclureIdentifiantsApi = false,
   }) async {
     nombreExports++;
     inclureProgressionRecus.add(inclureProgression);
+    inclureIdentifiantsApiRecus.add(inclureIdentifiantsApi);
     final attente = retenue;
     if (attente != null) await attente.future;
     final panne = erreur;
@@ -2266,8 +2374,14 @@ class FauxServiceExport implements ServiceExport {
       cheminMarkdown: 'C:/exports/export.md',
       nombreTitres: nombreTitres,
       nombreSites: nombreSites,
+      // Comme le vrai service : 0 sans l'option.
+      nombreIdentifiantsApi: inclureIdentifiantsApi ? nombreIdentifiantsApi : 0,
     );
   }
+
+  /// Nombre de sites avec identifiants d'API annoncé quand l'option est
+  /// cochée.
+  int nombreIdentifiantsApi = 0;
 
   @override
   Future<ContenuExport> chargerContenu({DateTime? date}) async =>

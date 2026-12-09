@@ -745,10 +745,12 @@ class _SectionExport extends StatelessWidget {
           cheminMarkdown: export.cheminMarkdown,
           nombreTitres: export.nombreTitres,
           nombreSites: export.nombreSites,
+          nombreIdentifiantsApi: export.nombreIdentifiantsApi,
         ),
       );
       return;
     }
+    final couleurErreur = Theme.of(context).colorScheme.error;
     await showDialog<void>(
       context: context,
       builder: (contexteDialogue) => AlertDialog(
@@ -763,6 +765,17 @@ class _SectionExport extends StatelessWidget {
                 Text(
                   Textes.resumeExport(export.nombreTitres, export.nombreSites),
                 ),
+                // Rappel juste sous le résumé, en rouge : le client voit
+                // que ce fichier-là contient des secrets avant de l'envoyer.
+                if (export.nombreIdentifiantsApi > 0) ...<Widget>[
+                  const SizedBox(height: espacementPetit),
+                  Text(
+                    Textes.rappelIdentifiantsApiExport(
+                      export.nombreIdentifiantsApi,
+                    ),
+                    style: TextStyle(color: couleurErreur),
+                  ),
+                ],
                 const SizedBox(height: espacementPetit),
                 // Chemins sélectionnables : le client peut les copier pour
                 // retrouver ou envoyer les fichiers.
@@ -819,6 +832,26 @@ class _SectionExport extends StatelessWidget {
               : (valeur) => etat.modifierInclureProgression(valeur ?? true),
           title: const Text(Textes.inclureProgressionLecture),
           subtitle: const Text(Textes.aideInclureProgressionLecture),
+        ),
+        // Décochée par défaut : les clés et jetons ne partent dans le
+        // fichier que sur demande, avec l'avertissement en rouge sous la
+        // case tant qu'elle est cochée.
+        CheckboxListTile(
+          key: const ValueKey<String>('case.inclureIdentifiantsApi'),
+          contentPadding: EdgeInsets.zero,
+          controlAffinity: ListTileControlAffinity.leading,
+          value: etat.inclureIdentifiantsApi,
+          onChanged: etat.estEnCours
+              ? null
+              : (valeur) =>
+                    etat.modifierInclureIdentifiantsApi(valeur ?? false),
+          title: const Text(Textes.inclureIdentifiantsApi),
+          subtitle: etat.inclureIdentifiantsApi
+              ? Text(
+                  Textes.avertissementIdentifiantsApiExport,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                )
+              : null,
         ),
         // Les deux boutons côte à côte, et l'un sous l'autre sur un écran
         // étroit.

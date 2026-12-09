@@ -3194,18 +3194,147 @@ abstract final class Textes {
       'En attente du Wi-Fi : les téléchargements reprendront sur un réseau '
       'Wi-Fi.';
 
-  // ---------------------- Fonctions annoncées des versions 0.7.z (boutons)
+  // ------------------------------------------ Lus récemment (ticket #19)
 
-  /// Message des boutons dont la fonction arrive dans une prochaine
-  /// version 0.7.z.
-  static const String bientotDisponible = 'Bientôt disponible (version 0.7.x)';
-
-  /// Bouton de la bibliothèque : titres lus récemment (ticket #19).
+  /// Bouton de la bibliothèque et titre de l'écran « Lus récemment ».
   static const String lusRecemment = 'Lus récemment';
 
-  /// Bouton de l'écran d'ajout de site : site lu par une API.
+  /// Écran « Lus récemment » sans aucun chapitre ouvert.
+  static const String lusRecemmentVide =
+      "Aucun chapitre ouvert récemment.\nLes chapitres que vous ouvrez (dans "
+      "le lecteur, en ligne ou sur le site) apparaîtront ici, du plus récent "
+      "au plus ancien.";
+
+  /// Aide en tête de la liste « Lus récemment ».
+  static const String aideLusRecemment =
+      'Touchez une ligne pour ouvrir la fiche du titre ; le bouton de lecture '
+      'reprend un chapitre téléchargé.';
+
+  /// Menu de l'écran « Lus récemment » et titre de la confirmation.
+  static const String effacerHistorique = "Effacer l'historique";
+
+  /// Question avant d'effacer l'historique.
+  static const String confirmationEffacerHistorique =
+      'Effacer la liste des chapitres lus récemment ? Les chapitres lus, les '
+      'positions de lecture et les téléchargements ne changent pas.';
+
+  /// Bouton qui confirme l'effacement.
+  static const String effacer = 'Effacer';
+
+  /// Message après l'effacement de l'historique.
+  static const String historiqueEfface = 'Historique effacé.';
+
+  /// Bouton d'une ligne : reprendre la lecture du chapitre téléchargé.
+  static const String reprendreLecture = 'Reprendre la lecture';
+
+  /// Sous-titre d'une ligne : chapitre ouvert et date relative.
+  static String ligneLuRecemment(String nomChapitre, String date) =>
+      '$nomChapitre · $date';
+
+  /// Date d'ouverture relative : « à l'instant », « il y a 5 min »,
+  /// « il y a 2 h » (le même jour), puis comme [dateRelative] (« hier »,
+  /// « il y a 3 jours », date au-delà d'une semaine).
+  static String dateOuvertureRelative(DateTime date, DateTime maintenant) {
+    final locale = date.toLocal();
+    final actuel = maintenant.toLocal();
+    final memeJour =
+        locale.year == actuel.year &&
+        locale.month == actuel.month &&
+        locale.day == actuel.day;
+    final ecart = actuel.difference(locale);
+    // Date à venir (horloge changée) : « à l'instant » plutôt qu'un écart
+    // négatif. Le même jour, précision à la minute puis à l'heure.
+    if (ecart.isNegative || ecart.inMinutes < 1) return "à l'instant";
+    if (memeJour) {
+      if (ecart.inHours < 1) return 'il y a ${ecart.inMinutes} min';
+      return 'il y a ${ecart.inHours} h';
+    }
+    return dateRelative(date, maintenant);
+  }
+
+  // ------------------------------------ Sites lus par une API (clé, jeton)
+
+  /// Bouton de l'écran d'ajout de site : afficher les champs d'API.
   static const String ajouterSiteParApi =
       'Ajouter un site par API (clé ou jeton)';
+
+  /// Bouton de l'écran d'ajout de site : retirer les champs d'API.
+  static const String retirerIdentifiantsApi = "Sans identifiants d'API";
+
+  /// Titre de la section et du dialogue des identifiants d'un site.
+  static const String identifiantsApi = "Identifiants d'API";
+
+  /// Explication des champs d'API à l'ajout d'un site.
+  static const String explicationIdentifiantsApi =
+      "Pour un site qui demande une clé ou un jeton : ils sont envoyés dans "
+      "un en-tête de chaque requête vers ce site, et gardés sur cet appareil.";
+
+  /// Champ du nom de l'en-tête HTTP.
+  static const String champNomEnTete = "Nom de l'en-tête";
+
+  /// Aide du champ du nom de l'en-tête.
+  static const String aideNomEnTete = 'Par exemple Authorization ou X-API-Key';
+
+  /// Champ de la valeur de l'en-tête (secret).
+  static const String champValeurApi = 'Valeur (clé ou jeton)';
+
+  /// Aide du champ de la valeur.
+  static const String aideValeurApi =
+      'Par exemple « Bearer abc123 », ou la clé seule.';
+
+  /// Aide du champ de la valeur quand le site a déjà des identifiants.
+  static const String aideValeurApiModification =
+      'Laissez vide pour garder la valeur actuelle.';
+
+  /// Info-bulle du bouton œil : montrer la saisie.
+  static const String afficherValeur = 'Afficher la valeur';
+
+  /// Info-bulle du bouton œil : cacher la saisie.
+  static const String masquerValeur = 'Masquer la valeur';
+
+  /// Champ obligatoire des identifiants laissé vide.
+  static const String erreurValeurApiVide = 'Saisissez la clé ou le jeton.';
+
+  /// Info-bulle du bouton clé d'un site (écran Sources).
+  static const String gererIdentifiantsApi = "Identifiants d'API (clé, jeton)";
+
+  /// Identifiants d'un site, valeur masquée (jamais la valeur complète).
+  static String identifiantsApiMasques(String nomEnTete, String masquee) =>
+      "Identifiants d'API : $nomEnTete = $masquee";
+
+  /// Dialogue d'un site sans identifiants.
+  static const String aucunIdentifiantApi = "Aucun identifiant d'API.";
+
+  /// Bouton du dialogue : effacer les identifiants du site.
+  static const String effacerIdentifiantsApi = 'Effacer les identifiants';
+
+  /// Question avant d'effacer les identifiants d'un site.
+  static String confirmationEffacerIdentifiantsApi(String site) =>
+      "Effacer les identifiants d'API du site « $site » ? Le site sera "
+      'ensuite lu sans eux.';
+
+  /// Message après l'enregistrement des identifiants d'un site.
+  static String identifiantsApiEnregistres(String site) =>
+      "Identifiants d'API du site « $site » enregistrés.";
+
+  /// Message après l'effacement des identifiants d'un site.
+  static String identifiantsApiEffaces(String site) =>
+      "Identifiants d'API du site « $site » effacés.";
+
+  /// Case de l'export : inclure les identifiants d'API.
+  static const String inclureIdentifiantsApi =
+      "Inclure les identifiants d'API (clés, jetons)";
+
+  /// Avertissement quand la case est cochée, et rappel après l'export.
+  static const String avertissementIdentifiantsApiExport =
+      "Le fichier contiendra vos identifiants d'API en clair : ne le "
+      'partagez pas.';
+
+  /// Rappel après un export qui contient des identifiants d'API.
+  static String rappelIdentifiantsApiExport(int nombreSites) =>
+      "Identifiants d'API de $nombreSites "
+      "${nombreSites > 1 ? 'sites inclus' : 'site inclus'}. "
+      '$avertissementIdentifiantsApiExport';
 
   // ------------------------------------------------------------- Formatage
 

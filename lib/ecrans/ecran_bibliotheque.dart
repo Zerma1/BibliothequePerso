@@ -8,7 +8,6 @@ import '../etat/etat_bibliotheque.dart';
 import '../etat/etat_mises_a_jour.dart';
 import '../modeles/liste_lecture.dart';
 import '../modeles/titre.dart';
-import '../widgets/bientot_disponible.dart';
 import '../widgets/bouton_recherche_mises_a_jour.dart';
 import '../widgets/carte_titre.dart';
 import '../widgets/confirmation_ajout.dart';
@@ -20,6 +19,7 @@ import '../widgets/panneau_filtres.dart';
 import '../widgets/textes.dart';
 import '../widgets/vues_etat.dart';
 import 'ecran_gestion_listes.dart';
+import 'ecran_lus_recemment.dart';
 import 'ecran_titre.dart';
 
 /// Grille des couvertures de la bibliothèque, avec recherche et filtres par
@@ -107,6 +107,13 @@ class _EtatEcranBibliotheque extends State<EcranBibliotheque> {
     await _ouvrirFiche(idTitre);
   }
 
+  Future<void> _ouvrirLusRecemment() async {
+    final etat = context.read<EtatBibliotheque>();
+    await EcranLusRecemment.ouvrir(context);
+    // Des chapitres ont pu être lus depuis l'historique : badges à jour.
+    await etat.charger();
+  }
+
   Future<void> _ouvrirFiche(int idTitre) async {
     final etat = context.read<EtatBibliotheque>();
     await EcranTitre.ouvrir(context, idTitre);
@@ -121,13 +128,13 @@ class _EtatEcranBibliotheque extends State<EcranBibliotheque> {
       appBar: AppBar(
         title: const Text(Textes.ongletBibliotheque),
         actions: <Widget>[
-          // « Lus récemment » (ticket #19, prévu en 0.7.z) : simple icône
-          // dans la barre, à côté des autres accès globaux, pour ne pas
-          // charger la ligne des listes. Pour l'instant, un message seulement.
+          // « Lus récemment » (ticket #19) : simple icône dans la barre, à
+          // côté des autres accès globaux, pour ne pas charger la ligne des
+          // listes.
           IconButton(
             tooltip: Textes.lusRecemment,
             icon: const Icon(Icons.history),
-            onPressed: () => annoncerBientotDisponible(context),
+            onPressed: _ouvrirLusRecemment,
           ),
           const BoutonRechercheMisesAJour(),
           IconButton(
