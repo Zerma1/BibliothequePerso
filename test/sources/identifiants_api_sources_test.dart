@@ -75,11 +75,18 @@ void main() {
       expect(portee.couvre(Uri.parse('https://site.com.pirate.io/')), isFalse);
     });
 
-    test("un site en https ne reçoit jamais le secret en http", () {
+    test("jamais de secret en http, site en http refusé", () {
       final portee = PorteeIdentifiants.depuisUrlBase('https://site.com');
       expect(portee.couvre(Uri.parse('http://site.com/a')), isFalse);
-      final enClair = PorteeIdentifiants.depuisUrlBase('http://site.com');
-      expect(enClair.couvre(Uri.parse('http://site.com/a')), isTrue);
+      expect(
+        PorteeIdentifiants(domaines: <String>{'site.com'})
+            .couvre(Uri.parse('http://site.com/a')),
+        isFalse,
+      );
+      expect(
+        () => PorteeIdentifiants.depuisUrlBase('http://site.com'),
+        throwsA(isA<ErreurSource>()),
+      );
     });
 
     test('MangaDex : api.mangadex.org seulement', () {
@@ -280,7 +287,88 @@ void main() {
     });
   });
 
+  group('cause masquée (exception locale citant la valeur)', () {
+    test(
+      'FormatException : aucune nouvelle tentative, valeur absente',
+      () async {
+        var appels = 0;
+        final client =
+            creerClientTest((requete) async {
+              appels++;
+              throw const FormatException(
+                'Invalid HTTP header field value: $_secret',
+              );
+            }, horloge).avecIdentifiants(
+              _identifiants,
+              PorteeIdentifiants.depuisUrlBase('https://site.com'),
+            );
+        ErreurSource? erreur;
+        try {
+          await client.recupererTexte(Uri.parse('https://site.com/'));
+        } on ErreurSource catch (e) {
+          erreur = e;
+        }
+        expect(appels, 1);
+        expect(erreur, isNotNull);
+        expect(erreur.toString(), isNot(contains('jeton-tres-secret')));
+        expect('${erreur!.cause}', isNot(contains('jeton-tres-secret')));
+        expect('${erreur.cause}', contains('***'));
+        expect(journal.entrees, isNotEmpty);
+        verifierJournalSansSecret();
+      },
+    );
+
+    test('erreur réseau citant la valeur : masquée après les essais', () async {
+      var appels = 0;
+      final client =
+          creerClientTest((requete) async {
+            appels++;
+            throw http.ClientException('connexion coupée ($_secret)');
+          }, horloge).avecIdentifiants(
+            _identifiants,
+            PorteeIdentifiants.depuisUrlBase('https://site.com'),
+          );
+      ErreurSource? erreur;
+      try {
+        await client.recupererTexte(Uri.parse('https://site.com/'));
+      } on ErreurSource catch (e) {
+        erreur = e;
+      }
+      expect(appels, 1 + nombreMaxNouvellesTentatives);
+      expect(erreur.toString(), isNot(contains('jeton-tres-secret')));
+      expect(journal.entrees, isNotEmpty);
+      verifierJournalSansSecret();
+    });
+  });
+
   group('FabriqueSources.creer avec identifiantsApi', () {
+    test('site en http : identifiants refusés, valeur absente', () {
+      final fabrique = FabriqueSources(clientNotant());
+      for (final type in <TypeSource>[TypeSource.madara, TypeSource.mangaDex]) {
+        final source = Source(
+          nom: 'Site',
+          urlBase: type == TypeSource.mangaDex
+              ? 'http://mangadex.org'
+              : 'http://site.com',
+          typeSource: type,
+          langueParDefaut: 'fr',
+        );
+        expect(
+          () => fabrique.creer(source, identifiantsApi: _identifiants),
+          throwsA(
+            isA<ErreurSource>()
+                .having((e) => e.message, 'message', contains('https://'))
+                .having(
+                  (e) => e.toString(),
+                  'texte',
+                  isNot(contains('jeton-tres-secret')),
+                ),
+          ),
+        );
+      }
+      expect(requetes, isEmpty);
+    });
+
     test('Madara : en-tête sur le site, absent sans identifiants', () async {
       final fabrique = FabriqueSources(clientNotant());
       const source = Source(
@@ -380,6 +468,26 @@ void main() {
   });
 
   group('DetecteurTypeSite.detecter avec identifiantsApi', () {
+    test('adresse en http : refusée avant toute requête', () async {
+      final detecteur = DetecteurTypeSite(clientNotant());
+      for (final url in <String>[
+        'http://site-inconnu.fr',
+        'http://mangadex.org',
+      ]) {
+        await expectLater(
+          detecteur.detecter(url, identifiantsApi: _identifiants),
+          throwsA(
+            isA<ErreurSource>().having(
+              (e) => e.toString(),
+              'texte',
+              isNot(contains('jeton-tres-secret')),
+            ),
+          ),
+        );
+      }
+      expect(requetes, isEmpty);
+    });
+
     test('page d\'accueil demandée avec le secret sur son domaine', () async {
       final detecteur = DetecteurTypeSite(clientNotant());
       final type = await detecteur.detecter(

@@ -368,7 +368,10 @@ class _VueNonTelecharge extends StatelessWidget {
             ),
           if (chapitre != null)
             OutlinedButton.icon(
-              onPressed: () => ouvrirLienExterne(context, chapitre.urlChapitre),
+              onPressed: () async {
+                etat.noterOuvertureSurSite();
+                await ouvrirLienExterne(context, chapitre.urlChapitre);
+              },
               icon: const Icon(Icons.open_in_new),
               label: const Text(Textes.ouvrirSurLeSite),
             ),

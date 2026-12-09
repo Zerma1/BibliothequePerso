@@ -6,9 +6,10 @@ import 'package:provider/provider.dart';
 
 import '../etat/description_erreur.dart';
 import '../etat/etat_sources.dart';
+import '../modeles/identifiants_api.dart';
 import '../modeles/source.dart';
-import '../widgets/bientot_disponible.dart';
 import '../widgets/bouton_rapport_erreur.dart';
+import '../widgets/champs_identifiants_api.dart';
 import '../widgets/champs_reglages_generiques.dart';
 import '../widgets/constantes_interface.dart';
 import '../widgets/section_diagnostic_site.dart';
@@ -43,6 +44,12 @@ class _EtatEcranAjoutSite extends State<EcranAjoutSite> {
         for (final cle in EtatSources.clesReglagesGeneriques)
           cle: TextEditingController(),
       };
+
+  /// Identifiants d'API (site lu par une API), saisis seulement si le
+  /// client a demandé l'ajout par API ([_avecApi]).
+  final TextEditingController _nomEnTete = TextEditingController();
+  final TextEditingController _valeurApi = TextEditingController();
+  bool _avecApi = false;
   TypeSource? _typeForce;
   String _nomPropose = '';
   String? _messageErreur;
@@ -58,6 +65,8 @@ class _EtatEcranAjoutSite extends State<EcranAjoutSite> {
     _url.dispose();
     _nom.dispose();
     _langue.dispose();
+    _nomEnTete.dispose();
+    _valeurApi.dispose();
     for (final controleur in _reglages.values) {
       controleur.dispose();
     }
@@ -114,6 +123,9 @@ class _EtatEcranAjoutSite extends State<EcranAjoutSite> {
       langueParDefaut: _langue.text,
       typeForce: _typeForce,
       reglagesGeneriques: reglages,
+      identifiantsApi: _avecApi
+          ? IdentifiantsApi(nomEnTete: _nomEnTete.text, valeur: _valeurApi.text)
+          : null,
     );
     if (!mounted) {
       return;
@@ -242,6 +254,24 @@ class _EtatEcranAjoutSite extends State<EcranAjoutSite> {
                       controleurs: _reglages,
                       estActive: !enCours,
                     ),
+                  // Champs d'API juste avant le bouton « Ajouter » : ils
+                  // accompagnent la détection, le client les remplit avant
+                  // de valider. Masqués tant qu'il ne les a pas demandés.
+                  if (_avecApi) ...<Widget>[
+                    const SizedBox(height: espacementMoyen),
+                    Text(
+                      Textes.identifiantsApi,
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                    const SizedBox(height: espacementPetit),
+                    const Text(Textes.explicationIdentifiantsApi),
+                    const SizedBox(height: espacementMoyen),
+                    ChampsIdentifiantsApi(
+                      nomEnTete: _nomEnTete,
+                      valeur: _valeurApi,
+                      estActif: !enCours,
+                    ),
+                  ],
                   const SizedBox(height: espacementGrand),
                   if (enCours) ...<Widget>[
                     const LinearProgressIndicator(),
@@ -287,15 +317,22 @@ class _EtatEcranAjoutSite extends State<EcranAjoutSite> {
                     label: const Text(Textes.ajouter),
                   ),
                   // Sous le bouton principal et en contour : l'ajout par
-                  // adresse reste le chemin habituel. Fonction prévue en
-                  // 0.7.z ; pour l'instant, un message seulement.
+                  // adresse reste le chemin habituel. Le bouton affiche ou
+                  // retire les champs d'API (le texte saisi est gardé si le
+                  // client les rouvre).
                   const SizedBox(height: espacementPetit),
                   OutlinedButton.icon(
                     onPressed: enCours
                         ? null
-                        : () => annoncerBientotDisponible(context),
-                    icon: const Icon(Icons.key_outlined),
-                    label: const Text(Textes.ajouterSiteParApi),
+                        : () => setState(() => _avecApi = !_avecApi),
+                    icon: Icon(
+                      _avecApi ? Icons.key_off_outlined : Icons.key_outlined,
+                    ),
+                    label: Text(
+                      _avecApi
+                          ? Textes.retirerIdentifiantsApi
+                          : Textes.ajouterSiteParApi,
+                    ),
                   ),
                 ],
               ),

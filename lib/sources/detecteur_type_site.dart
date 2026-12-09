@@ -74,15 +74,20 @@ class DetecteurTypeSite {
   /// joint à la requête de la page d'accueil seulement si elle reste sur le
   /// domaine de [url] (hôte sans « www. » et sous-domaines,
   /// [PorteeIdentifiants.depuisUrlBase]) ; une redirection vers un autre
-  /// domaine part sans lui. Des identifiants invalides lèvent une
-  /// [ErreurSource] (sans la valeur), même pour un domaine connu.
+  /// domaine part sans lui. Des identifiants invalides, ou fournis pour une
+  /// adresse en `http://` (la clé circulerait en clair), lèvent une
+  /// [ErreurSource] (sans la valeur) avant toute requête, même pour un
+  /// domaine connu.
   Future<TypeSource> detecter(
     String url, {
     IdentifiantsApi? identifiantsApi,
   }) async {
     final uri = validerUrl(url);
+    PorteeIdentifiants? portee;
     if (identifiantsApi != null) {
       verifierIdentifiantsApi(identifiantsApi, url);
+      // Refuse une adresse en http:// avant toute requête.
+      portee = PorteeIdentifiants.depuisUrlBase(uri.toString());
     }
     final parDomaine = verifierDomaine(uri);
     if (parDomaine != null) {
@@ -92,12 +97,9 @@ class DetecteurTypeSite {
       );
       return parDomaine;
     }
-    final client = identifiantsApi == null
+    final client = identifiantsApi == null || portee == null
         ? _client
-        : _client.avecIdentifiants(
-            identifiantsApi,
-            PorteeIdentifiants.depuisUrlBase(uri.toString()),
-          );
+        : _client.avecIdentifiants(identifiantsApi, portee);
     final html = await client.recupererTexte(uri);
     final type = detecterDepuisHtml(html);
     Journal.actuel.info(

@@ -4,6 +4,7 @@ library;
 import 'dart:convert';
 
 import '../donnees/depot_sources.dart';
+import '../modeles/erreur_base_de_donnees.dart';
 import '../modeles/identifiants_api.dart';
 import '../modeles/journal.dart';
 import '../modeles/source.dart';
@@ -101,7 +102,9 @@ class ServiceAjoutSite {
   /// vérifiés avant toute requête ([validerIdentifiantsApi], [ErreurService]
   /// sinon), envoyés pendant la détection du type, puis enregistrés avec la
   /// source. Pour un site déjà configuré, ils remplacent ses identifiants
-  /// (le client vient de les saisir pour ce site).
+  /// (le client vient de les saisir pour ce site). Refusés pour un site
+  /// dont l'adresse n'est pas en `https://` (adresse collée, ou site déjà
+  /// configuré en `http://`).
   ///
   /// Lève une `ErreurSource` (URL invalide, site injoignable, page
   /// illisible), une [ErreurService] ([typeForce] incohérent avec le site,
@@ -137,10 +140,14 @@ class ServiceAjoutSite {
     } catch (erreur) {
       // Refus attendu (site illisible, type incohérent) : un avertissement
       // avec la raison, sans pile (le rapport d'erreur la donne au besoin).
+      // Avec des identifiants, seul le message est journalisé (jamais la
+      // cause brute, qui pourrait contenir le secret).
       Journal.actuel.avertissement(
         CategorieJournal.bibliotheque,
         'Ajout du site « $hote » refusé',
-        erreur: erreur,
+        erreur: identifiantsApi == null
+            ? erreur
+            : descriptionErreurSansSecret(erreur, identifiantsApi),
       );
       rethrow;
     }
@@ -161,7 +168,7 @@ class ServiceAjoutSite {
     // ni partir vers le site, ni laisser un site enregistré sans eux.
     final identifiants = identifiantsApi == null
         ? null
-        : validerIdentifiantsApi(identifiantsApi);
+        : validerIdentifiantsApi(identifiantsApi, urlBase: urlBase);
 
     // Recherche par hôte normalisé (www. et m. retirés) plutôt que par URL de
     // base exacte : sinon coller une adresse mobile (m.webtoons.com) d'un site
@@ -231,15 +238,43 @@ class ServiceAjoutSite {
 
   // ------------------------------------------------- Identifiants d'API
 
-  /// Identifiants vérifiés et nettoyés : nom d'en-tête et valeur sans
-  /// espaces autour (un copier-coller en ajoute souvent). Fonction pure.
+  /// Caractères permis dans un nom d'en-tête HTTP (« token » de la RFC 9110).
+  static final RegExp _motifNomEnTete = RegExp(
+    r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$",
+  );
+
+  /// Message du refus d'identifiants pour un site qui n'est pas en
+  /// `https://` (relecture 0.7.1, bloquant).
+  static const String messageIdentifiantsSansHttps =
+      "Identifiants d'API refusés : ce site n'utilise pas une adresse "
+      'sécurisée (https://). Ils circuleraient en clair sur le réseau.';
+
+  /// Identifiants vérifiés et nettoyés pour le site d'adresse [urlBase] :
+  /// nom d'en-tête et valeur sans espaces autour (un copier-coller en
+  /// ajoute souvent). Fonction pure.
   ///
-  /// Lève une [ErreurService] au message clair (sans jamais la valeur) si
-  /// le nom d'en-tête est vide ou invalide, si la valeur est vide ou
-  /// contient un retour à la ligne, ou si l'en-tête est géré par
-  /// l'application (User-Agent, Referer…), mêmes règles que l'envoi
+  /// Lève une [ErreurService] au message clair si [urlBase] n'est pas une
+  /// adresse `https://` ([messageIdentifiantsSansHttps] : le secret
+  /// partirait en clair), si le nom d'en-tête est vide ou invalide, si la
+  /// valeur est vide ou contient un retour à la ligne, ou si l'en-tête est
+  /// géré par l'application (User-Agent, Referer…), mêmes règles que l'envoi
   /// (`verifierIdentifiantsApi` de lib/sources).
-  static IdentifiantsApi validerIdentifiantsApi(IdentifiantsApi identifiants) {
+  ///
+  /// Le message ne contient jamais la valeur, et l'erreur n'a **aucune
+  /// cause** : rien de ce qui a touché le secret ne peut être journalisé
+  /// avec elle.
+  ///
+  /// [urlBase] `null` : seule la forme est contrôlée (vérification sous le
+  /// champ d'un formulaire, avant de savoir où les envoyer). Toutes les
+  /// écritures de ce service et de l'import passent l'adresse du site.
+  static IdentifiantsApi validerIdentifiantsApi(
+    IdentifiantsApi identifiants, {
+    String? urlBase,
+  }) {
+    if (urlBase != null &&
+        Uri.tryParse(urlBase.trim())?.scheme.toLowerCase() != 'https') {
+      throw const ErreurService(messageIdentifiantsSansHttps);
+    }
     final propres = IdentifiantsApi(
       nomEnTete: identifiants.nomEnTete.trim(),
       valeur: identifiants.valeur.trim(),
@@ -250,28 +285,49 @@ class ServiceAjoutSite {
         '(par exemple « Authorization » ou « X-API-Key »).',
       );
     }
-    try {
-      propres.verifier();
-    } on ArgumentError catch (erreur) {
-      // Messages du modèle : jamais la valeur ; le nom de l'en-tête, lui,
-      // n'est pas secret et aide le client à corriger sa saisie.
-      throw ErreurService(
-        erreur.name == 'nomEnTete'
-            ? "Identifiants d'API refusés : « ${propres.nomEnTete} » n'est "
-                  "pas un nom d'en-tête HTTP valide (lettres, chiffres et "
-                  'tirets, sans espace ni deux-points).'
-            : "Identifiants d'API refusés : ${erreur.message}",
-        cause: erreur,
+    // Nom d'en-tête contrôlé ici (« token » de la RFC 9110, même règle que
+    // le modèle) pour un message clair. La saisie n'est jamais citée : le
+    // client a pu coller la clé dans le mauvais champ (relecture 0.7.1).
+    if (!_motifNomEnTete.hasMatch(propres.nomEnTete)) {
+      throw const ErreurService(
+        "Identifiants d'API refusés : le nom de l'en-tête n'est pas un "
+        "nom d'en-tête HTTP valide (lettres sans accent, chiffres et tirets, "
+        'sans espace ni deux-points).',
       );
     }
     try {
+      propres.verifier();
+    } on ArgumentError catch (erreur) {
+      // Messages du modèle : jamais la valeur.
+      throw ErreurService("Identifiants d'API refusés : ${erreur.message}");
+    }
+    try {
       // Mêmes règles que l'envoi : en-têtes réservés (User-Agent…).
-      verifierIdentifiantsApi(propres, '');
+      verifierIdentifiantsApi(propres, urlBase ?? '');
     } on ErreurSource catch (erreur) {
       // Le message de lib/sources ne cite jamais la valeur secrète.
-      throw ErreurService('${erreur.message}.', cause: erreur);
+      throw ErreurService('${erreur.message}.');
     }
     return propres;
+  }
+
+  /// Description d'une [erreur] survenue sur un chemin qui manipule
+  /// [identifiants], sûre pour le journal : seulement son message (jamais
+  /// sa cause brute : une `DatabaseException` de sqflite peut citer les
+  /// arguments de la requête, donc la valeur), et la valeur masquée si elle
+  /// y figure malgré tout. Fonction pure.
+  static String descriptionErreurSansSecret(
+    Object erreur,
+    IdentifiantsApi? identifiants,
+  ) {
+    final texte = switch (erreur) {
+      ErreurService(:final message) => 'ErreurService : $message',
+      ErreurSource(:final message) => 'ErreurSource : $message',
+      ErreurBaseDeDonnees(:final message) => 'ErreurBaseDeDonnees : $message',
+      _ => '${erreur.runtimeType}',
+    };
+    final valeur = identifiants?.valeur.trim() ?? '';
+    return valeur.isEmpty ? texte : texte.replaceAll(valeur, '***');
   }
 
   /// Identifiants d'API du site [idSource], ou `null` s'il n'en a pas (pour
@@ -315,25 +371,41 @@ class ServiceAjoutSite {
   }
 
   /// Enregistre les identifiants d'API du site [idSource] (remplace les
-  /// précédents), après [validerIdentifiantsApi].
+  /// précédents), après [validerIdentifiantsApi] sur l'adresse du site (un
+  /// site en `http://` est refusé).
   ///
-  /// Lève une [ErreurService] si les identifiants sont refusés (rien n'est
-  /// écrit), une `ErreurBaseDeDonnees` si le site n'existe pas ou si
-  /// l'écriture échoue. Le journal ne note que le nom de l'en-tête.
+  /// Lève une [ErreurService] si le site n'existe pas, si les identifiants
+  /// sont refusés ou si l'écriture échoue (rien n'est alors écrit). Ses
+  /// messages ne contiennent jamais la valeur et elle n'a pas de cause :
+  /// l'erreur de base d'origine (qui pourrait citer les arguments de la
+  /// requête) n'est pas transmise. Le journal ne note que le nom de
+  /// l'en-tête.
   Future<void> enregistrerIdentifiantsApi(
     int idSource,
     IdentifiantsApi identifiants,
   ) async {
-    final propres = validerIdentifiantsApi(identifiants);
+    final Source? source;
+    try {
+      source = await _depotSources.chargerSource(idSource);
+    } on ErreurBaseDeDonnees catch (erreur) {
+      throw ErreurService(erreur.message);
+    }
+    if (source == null) {
+      throw ErreurService("Le site n°$idSource n'existe plus.");
+    }
+    final propres = validerIdentifiantsApi(
+      identifiants,
+      urlBase: source.urlBase,
+    );
     try {
       await _depotSources.enregistrerIdentifiantsApi(idSource, propres);
     } on ArgumentError catch (erreur) {
       // Filet de sécurité : le dépôt revérifie la forme ; son message ne
       // contient jamais la valeur.
-      throw ErreurService(
-        "Identifiants d'API refusés : ${erreur.message}",
-        cause: erreur,
-      );
+      throw ErreurService("Identifiants d'API refusés : ${erreur.message}");
+    } on ErreurBaseDeDonnees catch (erreur) {
+      // Message seul : la cause sqflite peut citer les arguments (secret).
+      throw ErreurService(erreur.message);
     } finally {
       _viderCacheIdentifiants();
     }

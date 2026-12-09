@@ -28,25 +28,22 @@ const Set<String> enTetesReservesIdentifiants = <String>{
 /// Règle : l'en-tête n'est envoyé qu'aux [hotes] listés (hôte exact) et aux
 /// [domaines] listés ou à l'un de leurs sous-domaines, **jamais** ailleurs
 /// (CDN d'images tiers, sites externes, redirection vers un autre domaine).
-/// Si [exigerHttps] vaut `true`, une adresse en `http://` ne le reçoit pas
-/// non plus : le secret ne circule jamais en clair sur le réseau.
+/// Une adresse en `http://` ne le reçoit jamais : le secret ne circule
+/// jamais en clair sur le réseau (pas d'option pour l'autoriser).
 class PorteeIdentifiants {
   /// Crée une portée ; les noms sont comparés sans tenir compte de la casse
   /// ni d'un point final (« site.com. »).
   PorteeIdentifiants({
     Set<String> hotes = const <String>{},
     Set<String> domaines = const <String>{},
-    this.exigerHttps = true,
   }) : hotes = Set<String>.unmodifiable(hotes.map(_normaliserHote)),
        domaines = Set<String>.unmodifiable(domaines.map(_normaliserHote));
 
   /// Portée d'un site enregistré à l'adresse [urlBase] : son hôte, débarrassé
   /// d'un éventuel « www. », et tous ses sous-domaines (`api.`, `www.`...).
   ///
-  /// [exigerHttps] suit le schéma de [urlBase] : un site enregistré en
-  /// `https://` ne reçoit jamais le secret en `http://` (rétrogradation) ;
-  /// un site enregistré en `http://` le reçoit en `http://` comme en
-  /// `https://`, puisque c'est l'adresse choisie par le client.
+  /// Une adresse en `http://` du même domaine n'est pas couverte non plus
+  /// (rétrogradation) : voir [couvre].
   ///
   /// LIMITE : on ne remonte pas au « domaine enregistrable » (eTLD+1), qui
   /// demanderait la liste publique des suffixes (nouveau paquet) : un site
@@ -54,7 +51,9 @@ class PorteeIdentifiants {
   /// le choix prudent (jamais de secret vers un voisin de `co.uk`...).
   ///
   /// Lève une [ErreurSource] si [urlBase] n'est pas une adresse http(s) avec
-  /// un hôte.
+  /// un hôte, ou si elle est en `http://` : des identifiants envoyés à un
+  /// site sans chiffrement pourraient être lus sur le réseau (Wi-Fi public,
+  /// fournisseur d'accès...). Le message ne cite jamais la valeur.
   factory PorteeIdentifiants.depuisUrlBase(String urlBase) {
     final uri = Uri.tryParse(urlBase.trim());
     if (uri == null ||
@@ -66,14 +65,19 @@ class PorteeIdentifiants {
         "identifiants d'API à son domaine",
       );
     }
+    if (uri.scheme != 'https') {
+      throw ErreurSource(
+        urlBase,
+        "Identifiants d'API refusés : le site n'est pas en https://, la clé "
+        "circulerait en clair sur le réseau. Enregistrez le site avec une "
+        'adresse en https:// ou retirez ses identifiants',
+      );
+    }
     var hote = _normaliserHote(uri.host);
     if (hote.startsWith('www.') && hote.length > 4) {
       hote = hote.substring(4);
     }
-    return PorteeIdentifiants(
-      domaines: <String>{hote},
-      exigerHttps: uri.scheme == 'https',
-    );
+    return PorteeIdentifiants(domaines: <String>{hote});
   }
 
   /// Portée de MangaDex : l'API seulement (`api.mangadex.org`).
@@ -99,12 +103,10 @@ class PorteeIdentifiants {
   /// final).
   final Set<String> domaines;
 
-  /// `true` pour n'envoyer le secret qu'en `https://`.
-  final bool exigerHttps;
-
-  /// Indique si [uri] doit recevoir les identifiants.
+  /// Indique si [uri] doit recevoir les identifiants : adresse en `https://`
+  /// (jamais en clair) dont l'hôte est dans [hotes] ou sous [domaines].
   bool couvre(Uri uri) {
-    if (uri.scheme != 'https' && (exigerHttps || uri.scheme != 'http')) {
+    if (uri.scheme != 'https') {
       return false;
     }
     if (uri.host.isEmpty) {
@@ -132,8 +134,7 @@ class PorteeIdentifiants {
 
   @override
   String toString() =>
-      'PorteeIdentifiants(hotes: $hotes, domaines: $domaines, '
-      'exigerHttps: $exigerHttps)';
+      'PorteeIdentifiants(hotes: $hotes, domaines: $domaines, https seul)';
 }
 
 /// Vérifie que [identifiants] peuvent être envoyés par [ClientHttpPoli] :

@@ -1247,9 +1247,17 @@ class FauxServiceAjoutSite implements ServiceAjoutSite {
     int idSource,
     IdentifiantsApi identifiants,
   ) async {
-    // Même validation que le vrai service (ErreurService au message clair).
+    // Même validation que le vrai service (ErreurService au message clair,
+    // site en https:// exigé).
+    final source = bibliotheque.sources
+        .where((s) => s.id == idSource)
+        .firstOrNull;
+    if (source == null) {
+      throw ErreurService("Le site n°$idSource n'existe plus.");
+    }
     identifiantsApi[idSource] = ServiceAjoutSite.validerIdentifiantsApi(
       identifiants,
+      urlBase: source.urlBase,
     );
   }
 
@@ -2366,8 +2374,14 @@ class FauxServiceExport implements ServiceExport {
       cheminMarkdown: 'C:/exports/export.md',
       nombreTitres: nombreTitres,
       nombreSites: nombreSites,
+      // Comme le vrai service : 0 sans l'option.
+      nombreIdentifiantsApi: inclureIdentifiantsApi ? nombreIdentifiantsApi : 0,
     );
   }
+
+  /// Nombre de sites avec identifiants d'API annoncé quand l'option est
+  /// cochée.
+  int nombreIdentifiantsApi = 0;
 
   @override
   Future<ContenuExport> chargerContenu({DateTime? date}) async =>

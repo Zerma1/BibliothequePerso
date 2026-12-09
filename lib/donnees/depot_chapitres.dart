@@ -1238,22 +1238,31 @@ class DepotChapitres {
   /// chapitre d'identifiant le plus grand l'emporte. Les titres sans
   /// chapitre ouvert ne sont pas renvoyés. Une [limite] nulle ou négative
   /// renvoie une liste vide.
+  ///
+  /// Lève une [ErreurBaseDeDonnees] si la lecture échoue.
   Future<List<ChapitreAvecTitre>> chargerLusRecemment({int limite = 50}) async {
     if (limite <= 0) {
       return const <ChapitreAvecTitre>[];
     }
-    // La condition `date_ouverture IS NOT NULL` est répétée dans la
-    // sous-requête : elle permet à SQLite d'utiliser l'index partiel.
-    final lignes = await _baseDeDonnees.rawQuery(
-      'SELECT c.*, t.nom AS ${ChapitreAvecTitre.colonneNomTitre} '
-      'FROM titres t JOIN chapitres c ON c.id = ('
-      'SELECT c2.id FROM chapitres c2 '
-      'WHERE c2.id_titre = t.id AND c2.date_ouverture IS NOT NULL '
-      'ORDER BY c2.date_ouverture DESC, c2.id DESC LIMIT 1) '
-      'ORDER BY c.date_ouverture DESC, c.id DESC LIMIT ?',
-      <Object?>[limite],
-    );
-    return lignes.map(ChapitreAvecTitre.depuisMap).toList();
+    try {
+      // La condition `date_ouverture IS NOT NULL` est répétée dans la
+      // sous-requête : elle permet à SQLite d'utiliser l'index partiel.
+      final lignes = await _baseDeDonnees.rawQuery(
+        'SELECT c.*, t.nom AS ${ChapitreAvecTitre.colonneNomTitre} '
+        'FROM titres t JOIN chapitres c ON c.id = ('
+        'SELECT c2.id FROM chapitres c2 '
+        'WHERE c2.id_titre = t.id AND c2.date_ouverture IS NOT NULL '
+        'ORDER BY c2.date_ouverture DESC, c2.id DESC LIMIT 1) '
+        'ORDER BY c.date_ouverture DESC, c.id DESC LIMIT ?',
+        <Object?>[limite],
+      );
+      return lignes.map(ChapitreAvecTitre.depuisMap).toList();
+    } on DatabaseException catch (erreur) {
+      throw ErreurBaseDeDonnees(
+        "Impossible de charger l'historique « Lus récemment ».",
+        cause: erreur,
+      );
+    }
   }
 
   /// Efface l'historique « Lus récemment » : la date d'ouverture de tous les
@@ -1262,15 +1271,24 @@ class DepotChapitres {
   /// modifiés. Rien d'autre n'est touché (état lu, positions de lecture).
   ///
   /// Requête servie par l'index partiel `index_chapitres_ouverture`.
-  Future<int> effacerOuvertures({int? idTitre}) {
-    return _baseDeDonnees.update(
-      'chapitres',
-      <String, Object?>{'date_ouverture': null},
-      where: idTitre == null
-          ? 'date_ouverture IS NOT NULL'
-          : 'id_titre = ? AND date_ouverture IS NOT NULL',
-      whereArgs: <Object?>[?idTitre],
-    );
+  ///
+  /// Lève une [ErreurBaseDeDonnees] si l'écriture échoue.
+  Future<int> effacerOuvertures({int? idTitre}) async {
+    try {
+      return await _baseDeDonnees.update(
+        'chapitres',
+        <String, Object?>{'date_ouverture': null},
+        where: idTitre == null
+            ? 'date_ouverture IS NOT NULL'
+            : 'id_titre = ? AND date_ouverture IS NOT NULL',
+        whereArgs: <Object?>[?idTitre],
+      );
+    } on DatabaseException catch (erreur) {
+      throw ErreurBaseDeDonnees(
+        "Impossible d'effacer l'historique « Lus récemment ».",
+        cause: erreur,
+      );
+    }
   }
 
   /// Codes de langue en minuscules, sans espaces, vides et doublons retirés,

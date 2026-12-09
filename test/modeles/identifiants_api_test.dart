@@ -94,14 +94,60 @@ void main() {
         reason: invalide.nomEnTete,
       );
     }
-    for (final valeur in const <String>['sec\rret', 'sec\nret', 'sec\x00ret']) {
+    for (final valeur in const <String>[
+      'sec\rret',
+      'sec\nret',
+      'sec\x00ret',
+      // Caractères que dart:io refuse dans un en-tête (relecture 0.7.1).
+      'sec\xA0ret', // espace insécable
+      'sec’ret', // apostrophe typographique
+      '“secret”', // guillemets typographiques
+      'sec\x0Bret', // tabulation verticale
+      'secrét', // lettre accentuée
+      'sec\x7Fret', // DEL
+    ]) {
       final invalide = IdentifiantsApi(nomEnTete: 'X-API-Key', valeur: valeur);
       try {
         invalide.verifier();
-        fail('valeur acceptée');
+        fail('valeur acceptée : ${valeur.codeUnits}');
       } on ArgumentError catch (erreur) {
         expect(erreur.toString(), isNot(contains('sec')));
       }
+    }
+  });
+
+  test('verifier : un nom refusé ne figure pas dans le message (clé collée '
+      'dans le mauvais champ)', () {
+    const invalide = IdentifiantsApi(
+      nomEnTete: 'Bearer secret-colle',
+      valeur: 'x',
+    );
+    try {
+      invalide.verifier();
+      fail('nom accepté');
+    } on ArgumentError catch (erreur) {
+      expect(erreur.toString(), isNot(contains('secret-colle')));
+    }
+  });
+
+  test('verifier : accepte la tabulation et tout l\'ASCII imprimable', () {
+    IdentifiantsApi(
+      nomEnTete: 'X-API-Key',
+      valeur:
+          '\t${String.fromCharCodes(List<int>.generate(95, (i) => 0x20 + i))}',
+    ).verifier();
+  });
+
+  test('depuisMap : valeur mal typée → erreur sans le contenu', () {
+    try {
+      IdentifiantsApi.depuisMap(<String, Object?>{
+        'api_nom_en_tete': 'X-API-Key',
+        'api_valeur': 123456789,
+      });
+      fail('valeur acceptée');
+    } on ErreurBaseDeDonnees catch (erreur) {
+      expect(erreur.toString(), isNot(contains('123456789')));
+      expect(erreur.toString(), contains('int'));
     }
   });
 

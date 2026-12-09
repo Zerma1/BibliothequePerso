@@ -2,6 +2,7 @@
 /// site lu par une API demande, fournis par le client (migration 17).
 library;
 
+import 'erreur_base_de_donnees.dart';
 import 'outils_modeles.dart';
 
 /// En-tête HTTP à ajouter aux requêtes d'un site : son nom ([nomEnTete], par
@@ -60,31 +61,57 @@ class IdentifiantsApi {
   /// Vérifie la forme des identifiants avant leur enregistrement.
   ///
   /// Lève une [ArgumentError] si [nomEnTete] est vide ou contient un
-  /// caractère interdit dans un nom d'en-tête HTTP (espace, deux-points...),
-  /// ou si [valeur] est vide ou contient un retour à la ligne ou un caractère
-  /// nul (qui permettrait d'injecter un autre en-tête). Le message ne
-  /// contient jamais la valeur.
+  /// caractère interdit dans un nom d'en-tête HTTP (espace, deux-points,
+  /// lettre accentuée...), ou si [valeur] est vide ou contient un caractère
+  /// hors de l'ASCII imprimable (0x20 à 0x7E) et de la tabulation : retour à
+  /// la ligne (injection d'un autre en-tête), caractère nul, espace
+  /// insécable, guillemets typographiques, lettre accentuée... `dart:io`
+  /// refuserait ces caractères au moment de la requête, avec un message qui
+  /// contient la valeur.
+  ///
+  /// Les messages ne contiennent **jamais** la valeur, ni un nom d'en-tête
+  /// refusé (le client a pu coller la clé dans le mauvais champ).
   void verifier() {
     if (!_motifNomEnTete.hasMatch(nomEnTete)) {
-      throw ArgumentError.value(
-        nomEnTete,
-        'nomEnTete',
-        "n'est pas un nom d'en-tête HTTP valide (lettres, chiffres, tirets, "
-            'sans espace ni deux-points)',
+      throw ArgumentError(
+        "Le nom d'en-tête n'est pas un nom HTTP valide (lettres sans accent, "
+        'chiffres et tirets, sans espace ni deux-points).',
       );
     }
     if (valeur.isEmpty) {
       throw ArgumentError("La valeur de l'en-tête « $nomEnTete » est vide.");
     }
-    if (valeur.contains('\r') ||
-        valeur.contains('\n') ||
-        valeur.contains('\x00')) {
+    if (!_estValeurEnTeteValide(valeur)) {
       throw ArgumentError(
-        "La valeur de l'en-tête « $nomEnTete » contient un retour à la ligne "
-        'ou un caractère nul.',
+        "La valeur de l'en-tête « $nomEnTete » contient un caractère "
+        'interdit dans un en-tête HTTP (retour à la ligne, caractère de '
+        'contrôle, espace insécable, guillemet typographique, lettre '
+        'accentuée...).',
       );
     }
   }
+
+  /// `true` si chaque caractère de [texte] est une tabulation ou un
+  /// caractère ASCII imprimable (0x20 à 0x7E), seuls acceptés sans risque
+  /// dans la valeur d'un en-tête HTTP par `dart:io`.
+  static bool _estValeurEnTeteValide(String texte) {
+    for (final code in texte.codeUnits) {
+      if (code != _codeTabulation &&
+          (code < _premierCodeImprimable || code > _dernierCodeImprimable)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// Code de la tabulation horizontale.
+  static const int _codeTabulation = 0x09;
+
+  /// Premier caractère ASCII imprimable (espace).
+  static const int _premierCodeImprimable = 0x20;
+
+  /// Dernier caractère ASCII imprimable (`~`).
+  static const int _dernierCodeImprimable = 0x7E;
 
   /// Convertit en colonnes de `sources` ([colonneNomEnTete],
   /// [colonneValeur]).
@@ -99,11 +126,20 @@ class IdentifiantsApi {
   /// remplies.
   ///
   /// Lève une `ErreurBaseDeDonnees` si une colonne manque, est NULL ou n'est
-  /// pas un texte.
+  /// pas un texte. Pour [colonneValeur], le message ne donne que le type
+  /// reçu, jamais le contenu (`lireTexte` l'aurait recopié).
   factory IdentifiantsApi.depuisMap(Map<String, Object?> map) {
+    final valeur = map[colonneValeur];
+    if (valeur is! String) {
+      throw ErreurBaseDeDonnees(
+        'Donnée invalide pour $_entite : la colonne « $colonneValeur » doit '
+        'être un texte, reçu '
+        '${valeur == null ? 'NULL ou absente' : valeur.runtimeType}.',
+      );
+    }
     return IdentifiantsApi(
       nomEnTete: map.lireTexte(colonneNomEnTete, _entite),
-      valeur: map.lireTexte(colonneValeur, _entite),
+      valeur: valeur,
     );
   }
 

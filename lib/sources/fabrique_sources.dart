@@ -119,11 +119,14 @@ class FabriqueSources {
     }
     // Erreur rattachée à l'adresse du site plutôt qu'au mot « identifiants ».
     verifierIdentifiantsApi(identifiantsApi, source.urlBase);
+    // Toujours calculée, même pour MangaDex : elle refuse (ErreurSource) un
+    // site enregistré en http://, où la clé circulerait en clair.
+    final porteeSite = PorteeIdentifiants.depuisUrlBase(source.urlBase);
     final portee = source.typeSource == TypeSource.mangaDex
         // L'adaptateur MangaDex lit l'API (api.mangadex.org) et non le site
         // enregistré (mangadex.org) : seule l'API reçoit l'en-tête.
         ? PorteeIdentifiants.mangaDex()
-        : PorteeIdentifiants.depuisUrlBase(source.urlBase);
+        : porteeSite;
     return _client.avecIdentifiants(identifiantsApi, portee);
   }
 }

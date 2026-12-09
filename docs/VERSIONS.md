@@ -6,6 +6,20 @@
 > restent telles quelles ; la prochaine version de test est la **0.2.0-test** (règle du client :
 > chaque version de test a son propre numéro `X.Y.Z-test`, Z+1 à chaque nouvelle itération).
 
+## 0.7.1 — version de test (pré-version), Windows, Android et Linux (2026-12-08)
+
+Fonctions prévues pour la 0.7.0, livrées en 0.7.1 (dérogation unique du client à la règle Y+1,
+2026-12-08). Plan de tests : `testUtilisateur/plan_de_tests_v0.7.1.md`.
+- Migration 17 : `chapitres.date_ouverture` (+ index partiel), `sources.api_nom_en_tete` et
+  `sources.api_valeur`.
+- #19 : `enregistrerOuvertureChapitre` (lecteur, fiche, navigateur intégré), `chargerLusRecemment`
+  (une requête, une entrée par titre), écran « Lus récemment ».
+- Identifiants d'API : `IdentifiantsApi`, `PorteeIdentifiants` (domaine du site seulement, https,
+  redirections contrôlées, MangaDex : api.mangadex.org seulement), `ClientHttpPoli.avecIdentifiants`,
+  valeur jamais journalisée ; ajout de site par API, gestion dans Sources ; export optionnel
+  (`inclureIdentifiantsApi`) et restauration à l'import (sans écraser des identifiants existants).
+- // LIMITE : stockage en clair dans la base privée de l'application (aucun paquet de chiffrement) ;
+  pas d'OAuth MangaDex ; historique d'ouverture non exporté.
 ## 0.7.0 — publiée directement sur main, Windows, Android et Linux (2026-12-08)
 
 Décision du client (2026-12-08) : fonction urgente, **pas de pré-version d'essai** . Plan de vérification :

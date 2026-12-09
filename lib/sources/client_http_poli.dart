@@ -822,6 +822,18 @@ class ClientHttpPoli {
         );
       } on ErreurSource {
         rethrow;
+      } on FormatException catch (erreur) {
+        chrono.stop();
+        // Levée par dart:io avant tout envoi (« Invalid HTTP header field
+        // value: <valeur> ») : la même requête échouerait de la même façon,
+        // donc pas de nouvelle tentative. Le texte peut citer la valeur d'un
+        // en-tête secret : cause masquée.
+        throw _echecRequeteInvalide(methode, url, urlJournal, erreur, chrono);
+      } on ArgumentError catch (erreur) {
+        chrono.stop();
+        // Même cas que ci-dessus quand l'en-tête est refusé par une
+        // ArgumentError (caractère hors latin-1...).
+        throw _echecRequeteInvalide(methode, url, urlJournal, erreur, chrono);
       } on Exception catch (erreur) {
         chrono.stop();
         // http.ClientException, SocketException, HandshakeException… : erreurs
@@ -829,7 +841,9 @@ class ClientHttpPoli {
         derniereErreur = ErreurSource(
           url,
           'Erreur réseau',
-          cause: erreur,
+          // Avec des identifiants, le texte de l'exception pourrait citer
+          // la valeur secrète : il est gardé masqué, jamais l'objet brut.
+          cause: _causeSure(erreur),
           octetsRecus: 0,
           duree: chrono.elapsed,
         );
@@ -954,6 +968,43 @@ class ClientHttpPoli {
       adresse = suivante;
       await _reserverCreneau(adresse.host.toLowerCase(), null);
     }
+  }
+
+  /// Cause à garder dans une [ErreurSource] et dans le journal : l'objet
+  /// d'origine sans identifiants ; avec des identifiants, seulement son type
+  /// et son texte où la valeur secrète est remplacée par `***` (l'objet
+  /// brut, journalisé ou affiché, la révélerait).
+  Object _causeSure(Object erreur) {
+    if (_identifiants == null) {
+      return erreur;
+    }
+    return '${erreur.runtimeType} : ${_masquerSecret('$erreur')}';
+  }
+
+  /// Erreur définitive (sans nouvelle tentative) pour une requête refusée
+  /// avant l'envoi par dart:io ou `package:http` ([erreur] :
+  /// `FormatException` ou `ArgumentError`, en-tête invalide...). Journalisée
+  /// avec la cause masquée par [_causeSure].
+  ErreurSource _echecRequeteInvalide(
+    String methode,
+    String url,
+    String urlJournal,
+    Object erreur,
+    Stopwatch chrono,
+  ) {
+    final cause = _causeSure(erreur);
+    Journal.actuel.erreur(
+      CategorieJournal.reseau,
+      '$methode $urlJournal : requête invalide, non envoyée',
+      erreur: cause,
+    );
+    return ErreurSource(
+      url,
+      'Requête invalide (en-tête ou adresse refusés avant envoi)',
+      cause: cause,
+      octetsRecus: 0,
+      duree: chrono.elapsed,
+    );
   }
 
   /// Remplace par `***` la valeur des identifiants (et le jeton seul, sans

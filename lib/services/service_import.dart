@@ -763,7 +763,12 @@ class ServiceImport {
       throw ErreurService(
         "Ce fichier n'est pas un export valide : son contenu JSON est "
         'illisible ou incomplet.',
-        cause: erreur,
+        // Jamais la FormatException elle-même : son toString cite le texte
+        // autour de l'erreur, qui peut contenir un identifiant d'API
+        // (relecture 0.7.1).
+        cause:
+            'FormatException : ${erreur.message} '
+            '(position ${erreur.offset})',
       );
     }
     if (donnees is! Map<String, Object?> ||
@@ -1503,18 +1508,30 @@ class _Ecriture {
   /// en-tête invalide ou réservé, fichier modifié à la main) ne bloquent
   /// pas le site : le refus est noté sur sa ligne, décidé avant l'écriture
   /// (il n'annule rien). Aucun message ne contient la valeur.
+  ///
+  /// Site en `http://` (relecture 0.7.1) : refusé de la même façon, que
+  /// l'adresse vienne du fichier ou du site de la base retrouvé par son
+  /// hôte (variante `http://` d'un site exporté en `https://`) : la
+  /// vérification porte sur l'adresse du site **de la base**, celle à
+  /// laquelle le secret serait envoyé.
   Future<void> _restaurerIdentifiants(
     SourceImportee importee,
     Source? source,
   ) async {
     final brut = importee.identifiantsApi;
     final id = source?.id;
-    if (brut == null || id == null || _sourcesAvecIdentifiants.contains(id)) {
+    if (source == null ||
+        brut == null ||
+        id == null ||
+        _sourcesAvecIdentifiants.contains(id)) {
       return;
     }
     final IdentifiantsApi identifiants;
     try {
-      identifiants = ServiceAjoutSite.validerIdentifiantsApi(brut);
+      identifiants = ServiceAjoutSite.validerIdentifiantsApi(
+        brut,
+        urlBase: source.urlBase,
+      );
     } on ErreurService catch (erreur) {
       erreurs.add(
         ErreurLigneImport(
@@ -1535,13 +1552,32 @@ class _Ecriture {
       _sourcesAvecIdentifiants.add(id);
       identifiantsApiRestaures++;
     } on ErreurBaseDeDonnees catch (erreur) {
-      if (_toutOuRien) rethrow;
+      // Relancée **sans sa cause** : l'erreur sqflite d'origine peut citer
+      // les arguments de la requête (le secret), et l'annulation de
+      // l'import journalise l'erreur avec sa cause.
+      if (_toutOuRien) throw ErreurBaseDeDonnees(erreur.message);
       erreurs.add(
         ErreurLigneImport(
           partie: PartieImport.site,
           numero: importee.numero,
           nom: importee.nom,
           message: erreur.message,
+        ),
+      );
+    } on ArgumentError {
+      // Filet de sécurité (déjà vérifiés ci-dessus) : message fixe, jamais
+      // celui de l'erreur.
+      if (_toutOuRien) {
+        throw const ErreurBaseDeDonnees(
+          "Identifiants d'API refusés par la base.",
+        );
+      }
+      erreurs.add(
+        ErreurLigneImport(
+          partie: PartieImport.site,
+          numero: importee.numero,
+          nom: importee.nom,
+          message: "importé sans ses identifiants d'API : refusés.",
         ),
       );
     }

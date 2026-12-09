@@ -234,6 +234,41 @@ void main() {
       expect(await cible.sources.chargerTousIdentifiantsApi(), isEmpty);
     });
 
+    test("refuse les identifiants d'un site http:// du fichier : site "
+        'importé sans eux, erreur sur sa ligne', () async {
+      final (_, json, _) = await exporter(inclure: true);
+      final modifie = json.replaceAll(
+        'https://api-lecture.test',
+        'http://api-lecture.test',
+      );
+
+      final resultat = await cible.import().importerTexte(modifie);
+
+      expect(resultat.identifiantsApiRestaures, 0);
+      expect(resultat.sitesAjoutes, 2);
+      expect(resultat.erreurs.single.message, contains('https://'));
+      expect(resultat.erreurs.single.description, isNot(contains(_secret)));
+      expect(await cible.sources.chargerTousIdentifiantsApi(), isEmpty);
+    });
+
+    test('refuse les identifiants quand le site retrouvé par son hôte dans '
+        'la base est la variante http://', () async {
+      final present = await cible.sources.enregistrerSource(
+        const Source(
+          nom: 'Site API',
+          urlBase: 'http://api-lecture.test',
+          typeSource: TypeSource.madara,
+        ),
+      );
+      final (_, json, _) = await exporter(inclure: true);
+
+      final resultat = await cible.import().importerTexte(json);
+
+      expect(resultat.identifiantsApiRestaures, 0);
+      expect(resultat.erreurs.single.message, contains('https://'));
+      expect(await cible.sources.chargerIdentifiantsApi(present.id!), isNull);
+    });
+
     test('lit les identifiants du fichier (fonction pure)', () {
       final contenu = ServiceImport.lireJson(
         jsonEncode(<String, Object?>{

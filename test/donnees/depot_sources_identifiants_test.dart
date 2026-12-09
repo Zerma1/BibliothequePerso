@@ -142,4 +142,34 @@ void main() {
     await depot.supprimerSource(source.id!);
     expect(await depot.chargerTousIdentifiantsApi(), isEmpty);
   });
+
+  test("échec SQLite : l'erreur ne contient pas la valeur et ne garde pas "
+      "l'exception d'origine (qui recopie les arguments)", () async {
+    // Déclencheur de test : toute écriture des identifiants échoue.
+    await base.execute('''
+      CREATE TRIGGER test_refus_identifiants
+      BEFORE UPDATE OF api_valeur ON sources
+      BEGIN
+        SELECT RAISE(ABORT, 'refus de test');
+      END
+      ''');
+    // Vérifie d'abord que sqflite recopie bien les arguments, ce qui rend
+    // la précaution nécessaire.
+    try {
+      await base.update('sources', cle.versMap());
+      fail('écriture acceptée');
+    } on DatabaseException catch (erreur) {
+      expect(erreur.toString(), contains(cle.valeur));
+    }
+
+    try {
+      await depot.enregistrerIdentifiantsApi(source.id!, cle);
+      fail('écriture acceptée');
+    } on ErreurBaseDeDonnees catch (erreur) {
+      expect(erreur.cause, isNull);
+      expect(erreur.toString(), isNot(contains(cle.valeur)));
+      expect(erreur.toString(), isNot(contains('secret')));
+      expect(erreur.message, contains('code SQLite'));
+    }
+  });
 }

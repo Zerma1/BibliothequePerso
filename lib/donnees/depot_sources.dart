@@ -183,11 +183,13 @@ class DepotSources {
         whereArgs: <Object?>[idSource],
       );
     } on DatabaseException catch (erreur) {
-      // L'erreur SQLite ne contient pas les valeurs (requête paramétrée).
+      // Le texte d'une DatabaseException de sqflite recopie la requête ET
+      // ses arguments (`sql '…' args [...]`), donc ici la valeur secrète :
+      // l'erreur n'est pas gardée comme cause (elle finirait dans le
+      // journal), seul le code de résultat SQLite est repris.
       throw ErreurBaseDeDonnees(
         "Impossible d'enregistrer les identifiants d'API de la source "
-        'n°$idSource.',
-        cause: erreur,
+        'n°$idSource (code SQLite ${erreur.getResultCode() ?? 'inconnu'}).',
       );
     }
     if (modifiees == 0) {

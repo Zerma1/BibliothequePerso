@@ -345,11 +345,19 @@ class ServiceExport {
             return resultat;
           },
           onError: (Object erreur, StackTrace pile) {
+            // Export avec identifiants : message seul, jamais la cause brute
+            // (une erreur de base ou d'écriture pourrait citer le secret).
             Journal.actuel.erreur(
               CategorieJournal.export,
               'Export impossible',
-              erreur: erreur,
-              pile: pile,
+              erreur: inclureIdentifiantsApi
+                  ? switch (erreur) {
+                      ErreurService(:final message) =>
+                        'ErreurService : $message',
+                      _ => '${erreur.runtimeType}',
+                    }
+                  : erreur,
+              pile: inclureIdentifiantsApi ? null : pile,
             );
             Error.throwWithStackTrace(erreur, pile);
           },

@@ -8,6 +8,7 @@ import 'package:bibliotheque_perso/donnees/depot_listes.dart';
 import 'package:bibliotheque_perso/donnees/depot_sources.dart';
 import 'package:bibliotheque_perso/donnees/depot_titres.dart';
 import 'package:bibliotheque_perso/modeles/chapitre.dart';
+import 'package:bibliotheque_perso/modeles/erreur_base_de_donnees.dart';
 import 'package:bibliotheque_perso/modeles/identifiants_api.dart';
 import 'package:bibliotheque_perso/modeles/journal.dart';
 import 'package:bibliotheque_perso/modeles/source.dart';
@@ -348,6 +349,97 @@ void main() {
       expect(source.id, idMangaDex);
       expect(requetes, isEmpty);
       expect(await ajoutSite.chargerIdentifiantsApi(idMangaDex), _identifiants);
+    });
+
+    test(
+      "refuse d'enregistrer des identifiants pour un site en http://",
+      () async {
+        final siteHttp = await depotSources.enregistrerSource(
+          const Source(
+            nom: 'clair',
+            urlBase: 'http://clair.test',
+            typeSource: TypeSource.madara,
+          ),
+        );
+
+        await expectLater(
+          ajoutSite.enregistrerIdentifiantsApi(siteHttp.id!, _identifiants),
+          throwsA(
+            isA<ErreurService>()
+                .having(
+                  (e) => e.message,
+                  'message',
+                  ServiceAjoutSite.messageIdentifiantsSansHttps,
+                )
+                .having((e) => '$e', 'texte', isNot(contains(_secret))),
+          ),
+        );
+        expect(await ajoutSite.chargerIdentifiantsApi(siteHttp.id!), isNull);
+      },
+    );
+
+    test("refuse l'ajout d'un site http:// avec identifiants, sans requête ni "
+        'écriture, et sans le secret dans le journal', () async {
+      await expectLater(
+        ajoutSite.ajouterSite(
+          'http://clair.test/manga/titre/',
+          identifiantsApi: _identifiants,
+        ),
+        throwsA(
+          isA<ErreurService>().having(
+            (e) => e.message,
+            'message',
+            ServiceAjoutSite.messageIdentifiantsSansHttps,
+          ),
+        ),
+      );
+      expect(requetes, isEmpty);
+      expect(await depotSources.chargerSources(), hasLength(1));
+      final journalTexte = journal.entrees
+          .map((e) => '${e.message} ${e.erreur}')
+          .join('\n');
+      expect(journalTexte, contains('refusé'));
+      expect(journalTexte, isNot(contains(_secret)));
+    });
+
+    test('refuse les identifiants saisis pour un site déjà configuré en '
+        'http://, même collé en https://', () async {
+      await depotSources.enregistrerSource(
+        const Source(
+          nom: 'clair',
+          urlBase: 'http://clair.test',
+          typeSource: TypeSource.madara,
+        ),
+      );
+
+      await expectLater(
+        ajoutSite.ajouterSite(
+          'https://clair.test/manga/titre/',
+          identifiantsApi: _identifiants,
+        ),
+        throwsA(isA<ErreurService>()),
+      );
+      expect(await ajoutSite.chargerTousIdentifiantsApi(), isEmpty);
+    });
+
+    test("le journal d'un refus ne garde que le message, sans cause brute ni "
+        'secret', () {
+      final description = ServiceAjoutSite.descriptionErreurSansSecret(
+        ErreurBaseDeDonnees(
+          'Écriture impossible',
+          cause: Exception('args [$_secret]'),
+        ),
+        _identifiants,
+      );
+      expect(description, contains('Écriture impossible'));
+      expect(description, isNot(contains(_secret)));
+      expect(
+        ServiceAjoutSite.descriptionErreurSansSecret(
+          const ErreurService('valeur $_secret'),
+          _identifiants,
+        ),
+        isNot(contains(_secret)),
+      );
     });
 
     test('supprimer un site vide le cache de ses identifiants', () async {
