@@ -1,3 +1,7 @@
+## 0.8.2 (2026-12-13)
+
+- **Case « Téléchargés » sur téléphone** : elle n'est plus coupée au bord de l'écran ; si la place manque, la ligne des filtres passe sur deux lignes.
+- **Notifications (Android)** : au premier démarrage, Android demande une fois l'autorisation d'afficher les notifications, pour voir la progression des téléchargements en arrière-plan. Refuser ne change rien d'autre ; vous pourrez l'autoriser plus tard dans Paramètres, Téléchargements.
 ## 0.8.1 (2026-12-13)
 
 - **Télécharger automatiquement en arrière-plan** (Android, Paramètres, Téléchargements) : activé par défaut. Les téléchargements continuent quand vous quittez l'application (avec la notification de progression) et pendant les recherches automatiques de nouveaux chapitres. Désactivé, rien ne se télécharge en arrière-plan : les nouveaux chapitres se téléchargent à l'ouverture de l'application. La connexion limitée, la taille maximale et les règles de conservation restent respectées. La fenêtre qui proposait les notifications après le premier téléchargement est retirée.

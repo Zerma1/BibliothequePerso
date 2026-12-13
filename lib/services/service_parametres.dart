@@ -396,24 +396,23 @@ class ServiceParametres {
   }
 
   // ------------------------------------------- Notification des téléchargements
-  // Plus utilisée depuis la 0.8.1 : la question est remplacée par le réglage
-  // [cleTelechargementArrierePlan]. Gardée pour ne pas casser une base qui
-  // contient déjà la clé.
+  // 0.8.0 : question posée par l'application ; depuis la 0.8.2 : retient que
+  // la demande d'Android (autorisation des notifications) a été faite une
+  // fois au démarrage, quand le réglage [cleTelechargementArrierePlan] est
+  // activé.
 
-  /// Clé : `true` une fois la question « Afficher la progression des
-  /// téléchargements dans une notification ? » posée au client (0.8.0),
-  /// quelle que soit sa réponse. Elle n'est ainsi jamais reposée à chaque
-  /// lancement.
-  // Plus utilisée depuis la 0.8.1
+  /// Clé : `true` une fois la demande d'autorisation des notifications faite
+  /// (question de l'application en 0.8.0, demande d'Android au démarrage
+  /// depuis la 0.8.2), quelle que soit la réponse. Elle n'est ainsi jamais
+  /// refaite à chaque lancement.
   static const String cleNotificationsProposees = 'notifications.proposees';
 
-  /// Question pas encore posée tant que rien n'est enregistré.
+  /// Demande pas encore faite tant que rien n'est enregistré.
   static const bool notificationsProposeesParDefaut = false;
 
-  /// `true` si la question de la notification a déjà été posée
+  /// `true` si la demande d'autorisation des notifications a déjà été faite
   /// ([cleNotificationsProposees]). Une valeur illisible vaut
   /// [notificationsProposeesParDefaut].
-  // Plus utilisée depuis la 0.8.1
   Future<bool> chargerNotificationsProposees() async {
     final valeur = await _depot.chargerEntier(cleNotificationsProposees);
     // Lecture stricte, comme les autres réglages oui/non : seule une valeur
@@ -423,17 +422,16 @@ class ServiceParametres {
     return notificationsProposeesParDefaut;
   }
 
-  /// Retient que la question de la notification a été posée ([proposees]
-  /// `true`), ou l'oublie pour la reposer (`false`).
-  // Plus utilisée depuis la 0.8.1
+  /// Retient que la demande d'autorisation des notifications a été faite
+  /// ([proposees] `true`), ou l'oublie pour la refaire (`false`).
   Future<void> enregistrerNotificationsProposees(bool proposees) async {
     await _depot.enregistrerEntier(
       cleNotificationsProposees,
       proposees ? 1 : 0,
     );
     _journaliser(
-      'Question de la notification des téléchargements '
-      '${proposees ? 'posée' : 'à reposer'}',
+      "Demande d'autorisation des notifications "
+      '${proposees ? 'faite' : 'à refaire'}',
     );
   }
 

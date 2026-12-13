@@ -746,6 +746,68 @@ class EtatParametres extends EtatNotifiant {
     }
   }
 
+  bool _demandeDemarrageLancee = false;
+
+  /// Demande au premier démarrage (Android, 0.8.2) : le réglage
+  /// arrière-plan étant vrai par défaut, personne ne touche l'interrupteur et
+  /// Android ne demanderait jamais la permission des notifications.
+  ///
+  /// À appeler par l'écran d'accueil sous Android, une fois [estCharge]
+  /// vrai. Si le réglage arrière-plan est vrai, que les notifications ne sont
+  /// pas permises et que la demande n'a jamais été faite (mémoire
+  /// `notifications.proposees`, déjà vraie aussi chez qui a vu la boîte de la
+  /// 0.8.0), la fenêtre système d'Android est ouverte directement, puis la
+  /// demande est retenue quelle que soit la réponse. Une seule tentative par
+  /// instance de l'état. Renvoie `true` si la demande a été faite. Ne lève
+  /// jamais ; un refus n'affiche rien.
+  Future<bool> demanderNotificationsAuPremierDemarrage() async {
+    if (!_estCharge || _demandeDemarrageLancee) return false;
+    _demandeDemarrageLancee = true;
+    if (!_telechargementArrierePlan || _notificationsPermises == true) {
+      return false;
+    }
+    try {
+      if (await _serviceParametres.chargerNotificationsProposees()) {
+        return false;
+      }
+    } catch (erreur, pile) {
+      // Mémoire illisible : on ne risque pas de redemander à chaque lancement.
+      Journal.actuel.avertissement(
+        CategorieJournal.parametres,
+        'Mémoire de la demande des notifications illisible',
+        erreur: erreur,
+        pile: pile,
+      );
+      return false;
+    }
+    if (estLibere) return false;
+    try {
+      await demanderPermissionNotifications();
+    } catch (erreur, pile) {
+      Journal.actuel.avertissement(
+        CategorieJournal.parametres,
+        'Demande de permission des notifications en erreur au démarrage',
+        erreur: erreur,
+        pile: pile,
+      );
+    }
+    // LIMITE : la mémoire est enregistrée après la réponse ; si
+    // l'application est tuée pendant la fenêtre système, la demande sera
+    // refaite au lancement suivant.
+    try {
+      await _serviceParametres.enregistrerNotificationsProposees(true);
+    } catch (erreur, pile) {
+      // LIMITE : la demande pourra être refaite au prochain lancement.
+      Journal.actuel.avertissement(
+        CategorieJournal.parametres,
+        'Mémoire de la demande des notifications non enregistrée',
+        erreur: erreur,
+        pile: pile,
+      );
+    }
+    return true;
+  }
+
   // ------------- Téléchargement automatique en arrière-plan (Android, 0.8.1)
 
   bool _telechargementArrierePlan =

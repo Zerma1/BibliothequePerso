@@ -457,14 +457,16 @@ void main() {
       final ids = await mettreEnFile(2);
       final notification = _FausseNotification();
       final porte = portesParChapitre['2'] = Completer<void>();
+      // Intervalle d'une seconde : avec 150 ms, le test échouait parfois
+      // quand toute la suite tournait en même temps (machine chargée).
       final telechargement = creerService(
         notification,
-        intervalle: const Duration(milliseconds: 150),
+        intervalle: const Duration(seconds: 1),
       );
 
       final traitement = telechargement.lancerTraitement();
       await attendreQue(() => chapitresBloques.contains('2'));
-      // Le chapitre 1 est fini depuis moins de 150 ms : rien encore.
+      // Le chapitre 1 est fini depuis moins d'une seconde : rien encore.
       expect(notification.appels, <String>['demarrer']);
       await attendreQue(() => notification.appels.contains('mettreAJour'));
       expect(notification.miseAJour.single.$1, 1);

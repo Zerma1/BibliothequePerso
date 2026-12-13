@@ -2,6 +2,8 @@
 /// téléchargements et les paramètres.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -112,14 +114,62 @@ class _EtatEcranAccueil extends State<EcranAccueil> {
         // `defaultTargetPlatform` plutôt que la plateforme du thème, figée
         // d'un test à l'autre (E33/E34 du journal des erreurs).
         if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-          context.read<EtatParametres?>()?.chargerNotifications();
+          final etatParametres = context.read<EtatParametres?>();
+          etatParametres?.chargerNotifications();
+          // Demande du premier démarrage reportée (application passée en
+          // arrière-plan pendant la lecture des réglages, 0.8.2).
+          if (_demandeDemarrageEnAttente && etatParametres != null) {
+            _demanderNotificationsAuPremierPlan(etatParametres);
+          }
         }
       },
     );
+    // Android (0.8.2) : demande de la permission des notifications au
+    // premier démarrage, après la première image (le fournisseur est alors
+    // lisible) et une fois les réglages lus.
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _etatParametresAttendu = context.read<EtatParametres?>();
+        _etatParametresAttendu?.addListener(_demanderNotificationsSiCharge);
+        _demanderNotificationsSiCharge();
+      });
+    }
+  }
+
+  /// État des paramètres suivi jusqu'à la fin de sa lecture (demande des
+  /// notifications au premier démarrage), `null` ensuite.
+  EtatParametres? _etatParametresAttendu;
+
+  /// Lance la demande des notifications dès que les réglages sont lus ;
+  /// l'état décide s'il faut vraiment ouvrir la fenêtre d'Android.
+  void _demanderNotificationsSiCharge() {
+    final etat = _etatParametresAttendu;
+    if (etat == null || !etat.estCharge) return;
+    etat.removeListener(_demanderNotificationsSiCharge);
+    _etatParametresAttendu = null;
+    _demanderNotificationsAuPremierPlan(etat);
+  }
+
+  /// `true` si la demande des notifications attend le retour de
+  /// l'application au premier plan.
+  bool _demandeDemarrageEnAttente = false;
+
+  /// Lance la demande seulement si l'application est au premier plan :
+  /// en arrière-plan, Android refuserait sans rien afficher et la mémoire
+  /// serait enregistrée pour rien. Sinon, reportée au prochain `onResume`.
+  void _demanderNotificationsAuPremierPlan(EtatParametres etat) {
+    if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      _demandeDemarrageEnAttente = true;
+      return;
+    }
+    _demandeDemarrageEnAttente = false;
+    unawaited(etat.demanderNotificationsAuPremierDemarrage());
   }
 
   @override
   void dispose() {
+    _etatParametresAttendu?.removeListener(_demanderNotificationsSiCharge);
     _cycleDeVie.dispose();
     super.dispose();
   }

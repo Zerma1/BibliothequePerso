@@ -439,6 +439,8 @@ void main() {
         'relue', (tester) async {
       simulerPlateforme(TargetPlatform.android);
       telechargement.notificationsAutorisees = false;
+      // Demande déjà faite (0.8.2) : pas de demande au démarrage.
+      parametres.notificationsProposees = true;
       final etat = await afficherAccueil(tester);
       expect(etat.notificationsPermises, isFalse);
 
