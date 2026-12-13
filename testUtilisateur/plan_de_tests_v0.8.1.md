@@ -49,7 +49,39 @@ l'application installée et ses données n'ont pas été touchées.
   répondait HTTP 522 (panne chez MangaDex) ; le téléchargement a quand même abouti.
 - A10 : OK, pas d'interrupteur « arrière-plan » sous Windows ; C1 : OK, « Ne pas télécharger sur
   une connexion limitée » présent avec l'explication pour ordinateur.
-- Non testé : la partie Android (section A) et le partage de connexion d'un téléphone (C2–C4).
+- Connexion limitée (C2/C3 de la 0.8.0), avec l'accord du client : Wi-Fi du PC marqué « limité »
+  (`netsh wlan set profileparameter … cost=Fixed`), réglage activé, chapitre 96 de Chainsaw Man
+  demandé → bandeau « En attente d'une connexion non limitée », chapitre « En attente » (C2 : OK).
+  Wi-Fi remis « sans restriction » (`cost=Default`) → le téléchargement reprend seul en moins de
+  40 s et se termine (C3 : OK). Ajouter un titre reste possible sur la connexion limitée (seuls
+  les téléchargements attendent).
+- Non testé sous Windows : un vrai partage de connexion de téléphone (C4).
+
+## Essai de l'orchestrateur (2026-12-13, émulateur Android 15)
+
+Émulateur Pixel 6, Android 15 (API 35), APK de la release `v0.8.1` (empreinte SHA-256 vérifiée),
+installation neuve.
+
+| # | Résultat |
+|---|----------|
+| A1 | OK : interrupteur **activé** par défaut, juste après « connexion limitée » ; « Notification de progression : Refusée » (Android ne demande jamais rien tant qu'on ne touche ni l'interrupteur ni « Autoriser ») |
+| A2 | OK : téléchargements lancés à la main sans aucune fenêtre |
+| A3 | OK : bouton accueil pendant 4 téléchargements → service de premier plan actif, notification « Téléchargements en cours » / « 1 chapitre en attente » avec barre de progression ; les chapitres se terminent |
+| A4 | OK : « Téléchargement en arrière-plan désactivé. », aucune question |
+| A5 | OK : réglage désactivé, bouton accueil pendant 2 téléchargements → ni notification ni service |
+| A6 | Non testé (passage de la tâche périodique Android) |
+| A7 | OK : la réactivation affiche la demande d'Android « Autoriser … à envoyer des notifications ? » |
+| A8 | OK : refus → interrupteur toujours activé, message vers les réglages Android ; ensuite le bouton « Autoriser » redemande, et après acceptation la ligne affiche « Autorisée » |
+| 0.8.0 N4 | OK : toucher la notification rouvre l'application |
+| 0.8.0 N5 | OK : à la fin de la file, notification et service disparaissent (moins de 60 s) |
+| 0.8.0 N6 | OK : tâche retirée des applications récentes (`cmd activity stack remove`, le balayage simulé par adb ne fermait pas la carte) → notification et service arrêtés ; à la réouverture, les 2 chapitres interrompus reprennent seuls |
+
+Remarques pour le client :
+- Sur un téléphone, la case « Téléchargés » est **coupée au bord droit** de l'écran : la ligne des
+  filtres défile horizontalement, il faut la faire glisser pour voir la case.
+- Avec le réglage activé par défaut, Android ne demande pas l'autorisation des notifications sur
+  une installation neuve : les téléchargements continuent bien en arrière-plan, mais la
+  progression n'est visible qu'après avoir touché « Autoriser » (ou désactivé puis réactivé).
 
 ## Remarques libres
 
