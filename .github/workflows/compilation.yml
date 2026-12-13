@@ -238,6 +238,52 @@ jobs:
           # Jeton non conservé dans .git/config : la compilation n'a pas à écrire dans le dépôt.
           persist-credentials: false
 
+      # E44 : sans Flutter en cache, flutter-action télécharge le .zip de Flutter et l'ouvre
+      # avec `unzip -q -o <archive> -d <dossier>` (setup.sh, ligne 54, au commit épinglé).
+      # Depuis l'image 20261207 (windows-2025-vs2026 ET windows-2022), Git for Windows ne
+      # fournit plus unzip (actions/runner-images#15504, subosito/flutter-action#408) :
+      # changer d'image ne suffit pas. Remplacement local, sans rien télécharger : un script
+      # `unzip` qui accepte seulement cet appel et le confie au tar.exe de Windows (bsdtar,
+      # qui lit les .zip), comme le correctif proposé en amont (flutter-action#409). Créé
+      # seulement si unzip manque. À retirer quand l'action épinglée sait s'en passer.
+      - name: Remplacer unzip absent (tar.exe de Windows)
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v unzip > /dev/null 2>&1; then
+            echo "unzip présent : $(command -v unzip)"
+            exit 0
+          fi
+          TAR_WINDOWS="$(cygpath --sysdir)/tar.exe"
+          [ -x "${TAR_WINDOWS}" ] || { echo "::error::unzip absent et ${TAR_WINDOWS} introuvable."; exit 1; }
+          DOSSIER="$(cygpath -u "${RUNNER_TEMP}")/unzip_par_tar"
+          mkdir -p "${DOSSIER}"
+          cat > "${DOSSIER}/unzip" <<'FIN'
+          #!/usr/bin/env bash
+          # Remplacement de unzip pour flutter-action (E44) : « unzip [-q] [-o] ARCHIVE -d DOSSIER ».
+          set -euo pipefail
+          ARCHIVE=""
+          DESTINATION=""
+          while [ "$#" -gt 0 ]; do
+            case "$1" in
+              -q|-o) shift ;;
+              -d) DESTINATION="${2:?unzip (remplacement) : dossier manquant après -d}"; shift 2 ;;
+              -*) echo "unzip (remplacement) : option non prise en charge : $1" >&2; exit 2 ;;
+              *)
+                [ -z "${ARCHIVE}" ] || { echo "unzip (remplacement) : une seule archive admise." >&2; exit 2; }
+                ARCHIVE="$1"; shift ;;
+            esac
+          done
+          [ -n "${ARCHIVE}" ] && [ -n "${DESTINATION}" ] \
+            || { echo "unzip (remplacement) : usage : unzip [-q] [-o] ARCHIVE -d DOSSIER" >&2; exit 2; }
+          mkdir -p "${DESTINATION}"
+          exec "$(cygpath --sysdir)/tar.exe" -xf "$(cygpath -w "${ARCHIVE}")" -C "$(cygpath -w "${DESTINATION}")"
+          FIN
+          chmod +x "${DOSSIER}/unzip"
+          cygpath -w "${DOSSIER}" >> "${GITHUB_PATH}"
+          echo "unzip absent : remplacé par ${DOSSIER}/unzip (${TAR_WINDOWS})."
+          "${TAR_WINDOWS}" --version
+
       - name: Installer Flutter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
