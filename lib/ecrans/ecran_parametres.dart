@@ -419,7 +419,30 @@ class _SectionTelechargements extends StatelessWidget {
   static bool get _estAndroid =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
-  /// Interrupteur « Télécharger seulement en Wi-Fi » : enregistré, puis la
+  /// `true` là où le service sait reconnaître une connexion limitée :
+  /// Android (données mobiles, partage de connexion), Windows et Linux
+  /// (connexion facturée ou partagée par un téléphone, 0.8.0).
+  static bool get _connexionLimiteeReconnue =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.windows ||
+          defaultTargetPlatform == TargetPlatform.linux);
+
+  /// Bouton « Autoriser » de la ligne « Notification de progression » :
+  /// demande la permission au système ; un refus (souvent définitif après
+  /// deux refus sous Android) renvoie vers les réglages du téléphone.
+  Future<void> _autoriserNotifications(
+    BuildContext context,
+    EtatParametres etat,
+  ) async {
+    final accordee = await etat.demanderPermissionNotifications();
+    if (!accordee && context.mounted) {
+      afficherMessage(context, Textes.notificationsToujoursRefusees);
+    }
+  }
+
+  /// Interrupteur « Ne pas télécharger sur une connexion limitée » :
+  /// enregistré, puis la
   /// tâche de fond Android reprend la contrainte réseau, puis la file est
   /// relancée ou mise en attente selon le réseau actuel.
   Future<void> _basculerWifi(
@@ -488,20 +511,52 @@ class _SectionTelechargements extends StatelessWidget {
               : (active) => _basculerArchive(context, etat, active),
         ),
         const Divider(),
-        // « Wi-Fi seulement » (ticket #15) juste sous « Archive complète » :
-        // les deux décident quand et combien on télécharge. Android
-        // seulement : seul ce système distingue les données mobiles.
-        if (_estAndroid) ...<Widget>[
+        // « Connexion limitée » (ticket #15) juste sous « Archive
+        // complète » : les deux décident quand et combien on télécharge.
+        // Android, Windows et Linux : le sous-titre parle de ce que le
+        // client connaît sur son appareil (données mobiles ou partage).
+        if (_connexionLimiteeReconnue) ...<Widget>[
           SwitchListTile(
             key: const ValueKey<String>('interrupteur.wifiSeulement'),
             contentPadding: EdgeInsets.zero,
             secondary: const Icon(Icons.wifi),
             title: const Text(Textes.telechargerWifiSeulement),
-            subtitle: const Text(Textes.explicationWifiSeulement),
+            subtitle: Text(
+              _estAndroid
+                  ? Textes.explicationWifiSeulement
+                  : Textes.explicationConnexionLimiteeOrdinateur,
+            ),
             value: etat.telechargementWifiSeulement,
             onChanged: etat.estEnEnregistrementWifi
                 ? null
                 : (actif) => _basculerWifi(context, etat, actif),
+          ),
+          const Divider(),
+        ],
+        // Notification de progression : Android seulement (seul système où
+        // le service en affiche une). Le bouton n'apparaît que si elle est
+        // refusée : rien à faire quand tout va bien.
+        if (_estAndroid && etat.notificationsPermises != null) ...<Widget>[
+          ListTile(
+            key: const ValueKey<String>('ligne.notificationProgression'),
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(
+              etat.notificationsPermises!
+                  ? Icons.notifications_active_outlined
+                  : Icons.notifications_off_outlined,
+            ),
+            title: const Text(Textes.notificationProgression),
+            subtitle: Text(
+              Textes.etatNotificationProgression(etat.notificationsPermises!),
+            ),
+            trailing: etat.notificationsPermises!
+                ? null
+                : OutlinedButton(
+                    onPressed: etat.estEnDemandeNotifications
+                        ? null
+                        : () => _autoriserNotifications(context, etat),
+                    child: const Text(Textes.autoriser),
+                  ),
           ),
           const Divider(),
         ],

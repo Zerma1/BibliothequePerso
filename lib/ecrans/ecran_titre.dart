@@ -26,6 +26,7 @@ import '../widgets/image_couverture.dart';
 import '../widgets/indicateur_hors_ligne.dart';
 import '../widgets/messages.dart';
 import '../widgets/pastille_categorie.dart';
+import '../widgets/proposition_notifications.dart';
 import '../widgets/section_sites_titre.dart';
 import '../widgets/textes.dart';
 import '../widgets/vues_etat.dart';
@@ -1220,14 +1221,7 @@ class _LigneChapitre extends StatelessWidget {
     if (action == null || !context.mounted) return;
     switch (action) {
       case _ActionChapitre.telecharger:
-        final resultat = await etat.telecharger(chapitre);
-        if (context.mounted) {
-          afficherResultat(
-            context,
-            resultat,
-            succes: Textes.telechargementAjoute,
-          );
-        }
+        await _lancerTelechargement(context);
       // Ouvertures dans le navigateur du système : notées dans « Lus
       // récemment » (ticket #19) avant d'ouvrir la page.
       case _ActionChapitre.ouvrirSite:
@@ -1306,15 +1300,19 @@ class _LigneChapitre extends StatelessWidget {
         if (context.mounted) afficherResultat(context, resultat);
       case StatutHorsLigne.echec:
       case StatutHorsLigne.nonTelecharge:
-        final resultat = await etat.telecharger(chapitre);
-        if (context.mounted) {
-          afficherResultat(
-            context,
-            resultat,
-            succes: Textes.telechargementAjoute,
-          );
-        }
+        await _lancerTelechargement(context);
     }
+  }
+
+  /// Ajoute le chapitre à la file ; au premier téléchargement de la
+  /// session, propose ensuite la notification de progression (Android).
+  Future<void> _lancerTelechargement(BuildContext context) async {
+    final resultat = await etat.telecharger(chapitre);
+    if (!context.mounted) return;
+    afficherResultat(context, resultat, succes: Textes.telechargementAjoute);
+    // Après le message : le téléchargement est déjà parti, la boîte ne le
+    // retarde pas.
+    if (resultat.estReussi) await proposerNotificationsTelechargement(context);
   }
 
   @override

@@ -85,6 +85,10 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       canal_fenetre_;
 
+  // Canal du type de reseau (voir etat_reseau.h).
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      canal_reseau_;
+
   // Une demande de fermeture attend la reponse de Dart.
   bool fermeture_en_cours_ = false;
 

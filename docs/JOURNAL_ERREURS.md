@@ -690,3 +690,21 @@ l'exécution de l'étiquette (ou lancer le workflow à la main) après tout ajou
 - **Solution** : après la remise à zéro, chaque agent a été relancé par SendMessage (« reprends où tu t'es arrêté ») ; travail conservé, aucun fichier perdu.
 - **Prévention** : surveiller la consommation (règle client : seul jusqu'à 50 %, puis demander) ; éviter de lancer trois agents lourds en fin de fenêtre.
 - **Statut** : résolu.
+
+### E43 — `flutter build windows` impossible en local (récidive d'E16)
+- **Date(s)** : 2026-12-13
+- **Commande** : `flutter build windows` (integrateur-plateformes, validation de `windows/runner/etat_reseau.cpp`, 0.8.0).
+- **Erreur** : « Unable to find suitable Visual Studio toolchain ».
+- **Raison** : Visual Studio Build Tools toujours absent du PC (E16/E19 ouverts).
+- **Solution** : compilation Windows validée par la CI GitHub (exécution manuelle du workflow « Compilation » sur `dev`, lancée par Copilot avec la boîte à outils `actions`).
+- **Prévention** : pour tout code natif Windows, prévoir la vérification par la CI tant que le client n'a pas réinstallé les Build Tools (commande winget dans E16).
+- **Statut** : contourné.
+
+### E44 — CI Windows : `setup.sh: line 54: unzip: command not found` (étape « Installer Flutter »)
+- **Date(s)** : 2026-12-13 (lancement manuel 49101016796 sur `dev`) ; la compilation de l'étiquette v0.7.1 (2026-12-09) passait.
+- **Commande** : workflow `.github/workflows/compilation.yml`, job « Windows », étape « Installer Flutter » (`subosito/flutter-action@1a449444…`, v2.23.0).
+- **Erreur** : `setup.sh: line 54: unzip: command not found`, code 127.
+- **Cause racine** : sans Flutter en cache, l'action télécharge le .zip de Flutter et l'ouvre avec `unzip`. Depuis l'image 20261207.335 (windows-2025-vs2026 et windows-2022), Git for Windows 2.56.1.windows.2 ne fournit plus `C:\Program Files\Git\usr\bin\unzip.exe` (actions/runner-images#15504, subosito/flutter-action#408). La v0.7.1 avait sans doute trouvé Flutter en cache ; un lancement sur `dev` ne voit pas le cache de l'étiquette (cache propre à chaque ref) et télécharge.
+- **Solution appliquée** : étape « Remplacer unzip absent (tar.exe de Windows) » avant « Installer Flutter » : si `unzip` manque, un petit script `unzip` (accepte seulement `[-q] [-o] ARCHIVE -d DOSSIER`) confie l'extraction au `tar.exe` de Windows (bsdtar), comme le correctif proposé en amont (flutter-action#409). Rien n'est téléchargé. Écartés : ajouter `Git\usr\bin` au PATH (unzip n'y est plus), épingler `windows-2022`/`windows-2025` (images touchées aussi), `choco install unzip` (paquet tiers non épinglé).
+- **Prévention** : retirer l'étape quand l'action épinglée sait se passer d'unzip (#409 fusionné, SHA mis à jour). Une compilation verte peut venir d'un cache : un changement d'image du runner ne se voit qu'au premier téléchargement sans cache.
+- **Statut** : contourné (à confirmer par la relance du workflow sur `dev`).

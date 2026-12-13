@@ -121,8 +121,10 @@ void main() {
       expect(find.text(Textes.wifiSeulementModifie(true)), findsOneWidget);
     });
 
-    testWidgets('sous Windows : absent', (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    // 0.8.0 : l'interrupteur existe aussi sous Windows et Linux (voir
+    // version_0_8_0_test.dart) ; il reste absent ailleurs.
+    testWidgets('sous macOS : absent', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
       agrandirFenetre(tester);
       await tester.pumpWidget(
@@ -139,7 +141,7 @@ void main() {
 
       // La section est bien dépliée (un autre réglage y est visible)…
       expect(find.text(Textes.archiveComplete), findsOneWidget);
-      // … mais sans l'interrupteur propre à Android.
+      // … mais sans l'interrupteur (Android, Windows et Linux seulement).
       expect(find.text(Textes.telechargerWifiSeulement), findsNothing);
     });
   });

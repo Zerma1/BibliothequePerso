@@ -630,6 +630,49 @@ class DepotChapitres {
     return lignes.map(Chapitre.depuisMap).toList();
   }
 
+  /// Identifiants des titres qui ont **au moins un** chapitre lisible
+  /// hors-ligne : téléchargé jusqu'au bout ou fichier importé (filtre
+  /// « Téléchargés » de la bibliothèque, pour lire sans connexion).
+  ///
+  /// Une seule requête, sans aucun accès au disque :
+  /// - `chapitres.est_telecharge = 1` est l'état de référence : il passe à 1
+  ///   dans la même transaction que le statut « terminé » de la file
+  ///   (`DepotTelechargements.enregistrerStatut`) et revient à 0 quand
+  ///   l'archive est supprimée (`enregistrerArchiveChapitre` avec `null`).
+  ///   La table `telechargements` n'est pas lue : une ligne « terminé » peut
+  ///   avoir été retirée de la liste (`supprimerTermines`) alors que
+  ///   l'archive existe, ou rester alors que l'archive a été supprimée ;
+  ///   les lignes « en attente », « en cours » ou « échec » n'ont jamais mis
+  ///   `est_telecharge` à 1. `nom_archive` n'est pas exigé non plus : les
+  ///   chapitres téléchargés avant la migration 4 n'ont pas de chemin
+  ///   enregistré.
+  /// - `UNION` avec `fichiers_importes` : un fichier importé compte toujours,
+  ///   même si son `est_telecharge` venait à être remis à 0 (il l'est à 1 à
+  ///   l'import). `UNION` (et non `UNION ALL`) dédoublonne : plusieurs
+  ///   chapitres d'un même titre donnent un seul identifiant.
+  ///
+  /// Pas de nouvel index (même raison que [chargerChapitresTelecharges]) :
+  /// le premier membre parcourt `chapitres` une fois (quelques dizaines de
+  /// milliers de lignes au plus, quelques millisecondes), le second part de
+  /// `fichiers_importes` (petite table) et retrouve chaque chapitre par sa
+  /// clé primaire.
+  ///
+  /// LIMITE : seule la base est lue ; une archive effacée hors de
+  /// l'application reste comptée jusqu'au contrôle de cohérence du
+  /// démarrage (le service remet alors le chapitre à « non téléchargé »).
+  Future<Set<int>> chargerIdsTitresAvecChapitresTelecharges() async {
+    final lignes = await _baseDeDonnees.rawQuery(
+      'SELECT id_titre FROM chapitres WHERE est_telecharge = ? '
+      'UNION '
+      'SELECT c.id_titre FROM fichiers_importes f '
+      'JOIN chapitres c ON c.id = f.id_chapitre',
+      <Object?>[valeurSqlVrai],
+    );
+    return <int>{
+      for (final ligne in lignes) ligne.lireEntier('id_titre', 'Chapitre'),
+    };
+  }
+
   /// Marque un chapitre comme lu (ou non lu si [estLu] vaut `false`).
   Future<void> marquerLu(int idChapitre, {bool estLu = true}) async {
     await _baseDeDonnees.update(

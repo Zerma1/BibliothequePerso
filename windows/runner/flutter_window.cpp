@@ -9,6 +9,7 @@
 #include <string>
 #include <thread>
 
+#include "etat_reseau.h"
 #include "flutter/generated_plugin_registrant.h"
 
 namespace {
@@ -90,6 +91,11 @@ bool FlutterWindow::OnCreate() {
         TraiterAppelDart(appel, std::move(resultat));
       });
 
+  // Reglage « Telecharger seulement en Wi-Fi » : type du reseau utilise
+  // (canal bibliotheque_perso/reseau, voir etat_reseau.cpp).
+  canal_reseau_ =
+      EnregistrerCanalReseau(flutter_controller_->engine()->messenger());
+
   message_afficher_ = ::RegisterWindowMessage(kMessageAfficherFenetre);
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -111,6 +117,7 @@ bool FlutterWindow::OnCreate() {
 
 void FlutterWindow::OnDestroy() {
   canal_fenetre_ = nullptr;
+  canal_reseau_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }

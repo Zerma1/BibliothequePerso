@@ -205,6 +205,14 @@ class _EtatEcranBibliotheque extends State<EcranBibliotheque> {
       return const VueChargement();
     }
     if (etat.titres.isEmpty) {
+      // Filtre « Téléchargés » sans aucun titre lisible hors ligne : message
+      // propre, plus clair que « aucun résultat » quand la connexion manque.
+      if (etat.aucunTitreTelecharge) {
+        return const VueVide(
+          message: Textes.aucunTitreTelecharge,
+          icone: Icons.cloud_off_outlined,
+        );
+      }
       if (etat.aUnFiltre) {
         return const VueVide(
           message: Textes.aucunResultat,
@@ -253,7 +261,8 @@ class _EtatEcranBibliotheque extends State<EcranBibliotheque> {
 /// Filtres de la bibliothèque : une ligne de puces pour les listes (peu
 /// nombreuses), puis la ligne des catégories, réduite à « Toutes les
 /// catégories » et un entonnoir (retour du client : la rangée de toutes les
-/// catégories débordait), suivie du filtre de niveau de contenu.
+/// catégories débordait), suivie du filtre de niveau de contenu et de la
+/// puce « Téléchargés ».
 class _BarreFiltres extends StatelessWidget {
   const _BarreFiltres({required this.etat});
 
@@ -356,6 +365,18 @@ class _BarreFiltres extends StatelessWidget {
                 showCheckmark: false,
                 onSelected: (_) => afficherPanneauNiveaux(context),
               ),
+            // « Téléchargés » (0.8.0) : se combine avec la liste, les
+            // catégories et la recherche ; sert à retrouver de quoi lire
+            // quand la connexion manque (lecture en base seulement).
+            FilterChip(
+              key: const ValueKey<String>('puce.telecharges'),
+              avatar: const Icon(Icons.offline_pin_outlined),
+              label: const Text(Textes.filtreTelecharges),
+              tooltip: Textes.aideFiltreTelecharges,
+              selected: etat.filtreTelecharges,
+              showCheckmark: false,
+              onSelected: etat.choisirFiltreTelecharges,
+            ),
           ],
         ),
       ],

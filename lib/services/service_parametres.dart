@@ -305,7 +305,8 @@ class ServiceParametres {
   /// Clé : « Télécharger seulement en Wi-Fi » (ticket #15, Android), entier
   /// 1 (activé) ou 0 (désactivé). Activé, la file de téléchargement attend
   /// un réseau non facturé avant de commencer chaque chapitre
-  /// (`ServiceTelechargement`, `CanalReseau`). Sans effet hors Android.
+  /// (`ServiceTelechargement`, `CanalReseau`). Android, Windows et Linux
+  /// (0.8.0) ; sans effet si le type de réseau est inconnu.
   static const String cleTelechargementWifiSeulement =
       'telechargement.wifi_seulement';
 
@@ -341,6 +342,42 @@ class ServiceParametres {
     );
     _journaliser(
       '« Télécharger seulement en Wi-Fi » ${actif ? 'activé' : 'désactivé'}',
+    );
+  }
+
+  // ------------------------------------------- Notification des téléchargements
+
+  /// Clé : `true` une fois la question « Afficher la progression des
+  /// téléchargements dans une notification ? » posée au client (0.8.0),
+  /// quelle que soit sa réponse. Elle n'est ainsi jamais reposée à chaque
+  /// lancement.
+  static const String cleNotificationsProposees = 'notifications.proposees';
+
+  /// Question pas encore posée tant que rien n'est enregistré.
+  static const bool notificationsProposeesParDefaut = false;
+
+  /// `true` si la question de la notification a déjà été posée
+  /// ([cleNotificationsProposees]). Une valeur illisible vaut
+  /// [notificationsProposeesParDefaut].
+  Future<bool> chargerNotificationsProposees() async {
+    final valeur = await _depot.chargerEntier(cleNotificationsProposees);
+    // Lecture stricte, comme les autres réglages oui/non : seule une valeur
+    // écrite par l'application compte.
+    if (valeur == 1) return true;
+    if (valeur == 0) return false;
+    return notificationsProposeesParDefaut;
+  }
+
+  /// Retient que la question de la notification a été posée ([proposees]
+  /// `true`), ou l'oublie pour la reposer (`false`).
+  Future<void> enregistrerNotificationsProposees(bool proposees) async {
+    await _depot.enregistrerEntier(
+      cleNotificationsProposees,
+      proposees ? 1 : 0,
+    );
+    _journaliser(
+      'Question de la notification des téléchargements '
+      '${proposees ? 'posée' : 'à reposer'}',
     );
   }
 

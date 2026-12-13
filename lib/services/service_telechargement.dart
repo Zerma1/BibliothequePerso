@@ -45,6 +45,7 @@ import 'dossier_chapitres.dart';
 import 'erreur_service.dart';
 import 'extension_image.dart';
 import 'limite_taille_chapitres.dart';
+import 'notification_telechargement.dart';
 import 'politique_telechargement.dart';
 import 'service_bibliotheque.dart';
 import 'service_parametres.dart';
@@ -170,6 +171,12 @@ class ServiceTelechargement {
   /// Wi-Fi » (ticket #15). `null` hors Android : le réglage est alors sans
   /// effet. [intervalleSurveillanceReseau] : écart entre deux relectures du
   /// réseau pendant l'attente du Wi-Fi (réduit dans les tests).
+  ///
+  /// [notificationTelechargement] : notification de l'avancement (service
+  /// de premier plan Android, 0.8.0). `null` hors Android et dans la tâche
+  /// de fond : aucune notification. [intervalleNotification] : écart
+  /// minimal entre deux mises à jour de la notification (réglable dans les
+  /// tests).
   ServiceTelechargement({
     required DepotTelechargements depotTelechargements,
     required DepotChapitres depotChapitres,
@@ -190,7 +197,11 @@ class ServiceTelechargement {
     bool? estTacheDeFond,
     CanalReseau? canalReseau,
     Duration intervalleSurveillanceReseau = intervalleVerificationReseau,
-  }) : _plafondSimultanes = plafondTelechargementsSimultanes,
+    NotificationTelechargement? notificationTelechargement,
+    Duration intervalleNotification = intervalleMiseAJourNotification,
+  }) : _notification = notificationTelechargement,
+       _intervalleNotification = intervalleNotification,
+       _plafondSimultanes = plafondTelechargementsSimultanes,
        _estTacheDeFondImpose = estTacheDeFond,
        _canalReseau = canalReseau,
        _intervalleSurveillanceReseau = intervalleSurveillanceReseau,
@@ -362,7 +373,8 @@ class ServiceTelechargement {
   /// Voir le paramètre `estTacheDeFond` du constructeur.
   final bool? _estTacheDeFondImpose;
 
-  /// Type du réseau actif (Android), ou `null` : « Télécharger seulement en
+  /// Type du réseau actif (Android, Windows et Linux), ou `null` :
+  /// « Télécharger seulement en
   /// Wi-Fi » est alors sans effet.
   final CanalReseau? _canalReseau;
 
@@ -390,6 +402,48 @@ class ServiceTelechargement {
   /// Dernier type de réseau noté dans le journal : seuls les changements
   /// sont notés (le réseau est relu avant chaque chapitre).
   TypeReseau? _dernierTypeReseauJournalise;
+
+  /// Notification de l'avancement (Android), ou `null`.
+  final NotificationTelechargement? _notification;
+
+  /// Écart minimal entre deux mises à jour de la notification.
+  final Duration _intervalleNotification;
+
+  /// Appels à la notification, faits l'un après l'autre (démarrer, mettre à
+  /// jour, arrêter restent dans l'ordre) et jamais attendus par la file :
+  /// une notification lente ou en échec ne retarde aucun téléchargement.
+  Future<void> _fileNotification = Future<void>.value();
+
+  /// `true` entre le premier chapitre commencé d'un traitement et la fin de
+  /// ce traitement (notification demandée).
+  bool _notificationDemarree = false;
+
+  /// `true` si le côté natif a accepté d'afficher la notification : les
+  /// mises à jour ne sont envoyées que dans ce cas.
+  bool _notificationAffichee = false;
+
+  /// Chapitres traités (terminés, en échec ou annulés) depuis le début de
+  /// la notification.
+  int _chapitresTraitesNotification = 0;
+
+  /// Nom du titre du dernier chapitre traité, montré dans la notification.
+  String? _dernierTitreNotification;
+
+  /// Horloge monotone de la limite d'une mise à jour par
+  /// [_intervalleNotification] (indépendante de l'horloge injectée du
+  /// verrou, souvent figée dans les tests).
+  final Stopwatch _chronoNotification = Stopwatch()..start();
+
+  /// Moment ([_chronoNotification]) du dernier envoi à la notification.
+  Duration? _dernierEnvoiNotification;
+
+  /// Mise à jour retardée par la limite de fréquence : elle enverra l'état
+  /// du moment où elle part.
+  Timer? _miseAJourNotificationDifferee;
+
+  /// Nom du titre de chaque ligne de file en cours de téléchargement, pour
+  /// la notification.
+  final Map<int, String> _nomsTitresEnCours = <int, String>{};
 
   /// Oublie la dernière mesure de la place occupée (archive écrite ou
   /// supprimée, nouvelle demande de traitement) : la prochaine décision de
@@ -1085,6 +1139,162 @@ class ServiceTelechargement {
     );
   }
 
+  // ------------------------------------- Notification des téléchargements
+
+  /// `true` si l'application peut afficher la notification des
+  /// téléchargements. Sans notification (hors Android), `true` : il n'y a
+  /// rien à demander au client. Ne lève jamais (`false` en cas d'erreur).
+  Future<bool> notificationsPermises() async {
+    final notification = _notification;
+    if (notification == null) return true;
+    try {
+      return await notification.notificationsPermises();
+    } catch (erreur) {
+      Journal.actuel.avertissement(
+        CategorieJournal.telechargement,
+        'Permission des notifications illisible',
+        erreur: erreur,
+      );
+      return false;
+    }
+  }
+
+  /// Demande au client la permission d'afficher la notification des
+  /// téléchargements (Android 13 et suivants) ; `true` si elle est
+  /// accordée. Sans notification (hors Android), ne fait rien et renvoie
+  /// `true`. Ne lève jamais (`false` en cas d'erreur).
+  Future<bool> demanderPermissionNotifications() async {
+    final notification = _notification;
+    if (notification == null) return true;
+    try {
+      return await notification.demanderPermissionNotifications();
+    } catch (erreur) {
+      Journal.actuel.avertissement(
+        CategorieJournal.telechargement,
+        'Demande de permission des notifications impossible',
+        erreur: erreur,
+      );
+      return false;
+    }
+  }
+
+  /// Ajoute un appel à la notification, après ceux déjà demandés. Jamais
+  /// attendu par la file et ne lève jamais : un échec de la notification ne
+  /// change rien aux téléchargements.
+  void _enchainerNotification(
+    Future<void> Function(NotificationTelechargement notification) appel,
+  ) {
+    final notification = _notification;
+    if (notification == null) return;
+    _fileNotification = _fileNotification.then((_) async {
+      try {
+        await appel(notification);
+      } catch (erreur) {
+        // Le contrat interdit de lever ; une implémentation fautive ne doit
+        // pas arrêter les appels suivants (l'arrêt surtout).
+        Journal.actuel.debogage(
+          CategorieJournal.telechargement,
+          'Notification des téléchargements en échec : $erreur',
+        );
+      }
+    });
+  }
+
+  /// Chapitres encore à faire (en attente et en cours), ou `null` si la
+  /// file est illisible.
+  Future<int?> _compterChapitresRestants() async {
+    try {
+      final parStatut = await _depotTelechargements.compterParStatut();
+      return (parStatut[StatutTelechargement.enAttente] ?? 0) +
+          (parStatut[StatutTelechargement.enCours] ?? 0);
+    } catch (_) {
+      // Base fermée ou occupée : la notification se contente d'un texte
+      // sans nombre.
+      return null;
+    }
+  }
+
+  /// Au premier chapitre commencé d'un traitement : affiche la notification
+  /// (« 3 chapitres en attente »). Jamais dans la tâche de fond Android
+  /// (elle n'a pas d'activité pour démarrer un service de premier plan).
+  void _demarrerNotification() {
+    if (_notification == null || _notificationDemarree) return;
+    if (_estTacheDeFond()) return;
+    _notificationDemarree = true;
+    _chapitresTraitesNotification = 0;
+    _dernierTitreNotification = null;
+    _dernierEnvoiNotification = _chronoNotification.elapsed;
+    _enchainerNotification((notification) async {
+      final restants = await _compterChapitresRestants();
+      _notificationAffichee = await notification.demarrer(
+        titre: titreNotificationTelechargements,
+        texte: restants == null
+            ? texteNotificationPreparation
+            : texteNotificationEnAttente(restants),
+      );
+    });
+  }
+
+  /// Après chaque chapitre traité : compte le chapitre et met à jour la
+  /// notification, au plus une fois par [_intervalleNotification] (une mise
+  /// à jour retardée part ensuite avec l'état du moment).
+  void _noterChapitreTraiteNotification(String? nomTitre) {
+    if (!_notificationDemarree) return;
+    _chapitresTraitesNotification++;
+    if (nomTitre != null) _dernierTitreNotification = nomTitre;
+    // Une mise à jour est déjà prévue : elle prendra ce chapitre en compte.
+    if (_miseAJourNotificationDifferee != null) return;
+    final dernier = _dernierEnvoiNotification;
+    final ecoule = dernier == null
+        ? null
+        : _chronoNotification.elapsed - dernier;
+    if (ecoule == null || ecoule >= _intervalleNotification) {
+      _envoyerMiseAJourNotification();
+      return;
+    }
+    _miseAJourNotificationDifferee = Timer(
+      _intervalleNotification - ecoule,
+      () {
+        _miseAJourNotificationDifferee = null;
+        if (_notificationDemarree) _envoyerMiseAJourNotification();
+      },
+    );
+  }
+
+  /// Envoie l'avancement du moment : chapitres traités sur le total du
+  /// traitement (traités + encore à faire, qui grandit si des chapitres
+  /// sont ajoutés pendant le traitement).
+  void _envoyerMiseAJourNotification() {
+    _dernierEnvoiNotification = _chronoNotification.elapsed;
+    final fait = _chapitresTraitesNotification;
+    final nom = _dernierTitreNotification;
+    _enchainerNotification((notification) async {
+      if (!_notificationAffichee) return;
+      final restants = await _compterChapitresRestants();
+      final total = fait + (restants ?? 0);
+      await notification.mettreAJour(
+        titre: titreNotificationTelechargements,
+        texte: texteNotificationAvancement(fait, total, nom),
+        fait: fait,
+        total: total,
+      );
+    });
+  }
+
+  /// Fin du traitement (file vide, pause, attente du Wi-Fi, arrêt, erreur)
+  /// ou fermeture du service : retire la notification si elle a été
+  /// demandée.
+  void _arreterNotification() {
+    _miseAJourNotificationDifferee?.cancel();
+    _miseAJourNotificationDifferee = null;
+    if (!_notificationDemarree) return;
+    _notificationDemarree = false;
+    _enchainerNotification((notification) async {
+      _notificationAffichee = false;
+      await notification.arreter();
+    });
+  }
+
   /// Refuse la lecture et la suppression d'archives quand elles ont été
   /// déplacées vers un autre dossier pendant cette session : les services
   /// pointent encore sur l'ancien dossier jusqu'au redémarrage.
@@ -1127,6 +1337,7 @@ class ServiceTelechargement {
     _relance = null;
     _surveillanceReseau?.cancel();
     _surveillanceReseau = null;
+    _arreterNotification();
     return _changements.close();
   }
 
@@ -2687,11 +2898,18 @@ class ServiceTelechargement {
   /// est arrivé pendant le précédent (le drapeau est remis à `false` à
   /// chaque recherche d'un chapitre en attente), jamais en boucle seule.
   Future<void> _traiterFileTantQueDemande() async {
-    do {
+    try {
+      do {
+        _relanceDemandee = false;
+        await _traiterFile();
+      } while (_relanceDemandee && !_enPause && !_changements.isClosed);
       _relanceDemandee = false;
-      await _traiterFile();
-    } while (_relanceDemandee && !_enPause && !_changements.isClosed);
-    _relanceDemandee = false;
+    } finally {
+      // Une seule notification pour tout le traitement, passages suivants
+      // compris : retirée quand plus rien ne se télécharge (file vide,
+      // pause, attente du Wi-Fi, dossier perdu, verrou repris, erreur).
+      _arreterNotification();
+    }
   }
 
   Future<void> _traiterFile() async {
@@ -2848,6 +3066,9 @@ class ServiceTelechargement {
               'en même temps${_descriptionPlafond(limite)}',
             );
           }
+          // Premier chapitre réellement commencé : notification affichée
+          // (sans effet si elle l'est déjà, ou sans notification).
+          _demarrerNotification();
           late final Future<void> tache;
           tache =
               _executerChapitre(
@@ -2937,6 +3158,12 @@ class ServiceTelechargement {
         '${telechargement.idChapitre})',
         erreur: erreur,
         pile: pile,
+      );
+    } finally {
+      // Réussi, en échec ou annulé : le chapitre compte comme traité.
+      final id = telechargement.id;
+      _noterChapitreTraiteNotification(
+        id == null ? null : _nomsTitresEnCours.remove(id),
       );
     }
   }
@@ -3227,6 +3454,8 @@ class ServiceTelechargement {
         );
         return true;
       }
+      // Pour la notification, après la fin de ce chapitre.
+      _nomsTitresEnCours[id] = contexte.titre.nom;
       description =
           'chapitre n°$idChapitre (« ${contexte.titre.nom} » '
           'ch. ${_formaterNumero(contexte.chapitre.numero)} '

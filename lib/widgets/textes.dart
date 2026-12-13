@@ -3174,25 +3174,71 @@ abstract final class Textes {
       'Page GitHub ouverte : validez-y le ticket pour le publier. Son texte '
       'est aussi copié : collez-le si la description est vide.';
 
-  // ------------------------------ Télécharger seulement en Wi-Fi (#15)
+  // ------------- Ne pas télécharger sur une connexion limitée (#15, 0.8.0)
 
-  /// Interrupteur des Paramètres (Android seulement).
+  /// Interrupteur des Paramètres (Android, Windows et Linux).
   static const String telechargerWifiSeulement =
-      'Télécharger seulement en Wi-Fi';
+      'Ne pas télécharger sur une connexion limitée';
 
-  /// Sous-titre de l'interrupteur.
+  /// Sous-titre de l'interrupteur sous Android.
   static const String explicationWifiSeulement =
-      'Sur données mobiles, les téléchargements attendent le Wi-Fi.';
+      'Données mobiles et partage de connexion : les téléchargements '
+      'attendent le Wi-Fi.';
+
+  /// Sous-titre de l'interrupteur sur ordinateur (Windows, Linux).
+  static const String explicationConnexionLimiteeOrdinateur =
+      "Partage de connexion d'un téléphone ou connexion marquée « limitée » : "
+      "les téléchargements attendent une autre connexion.";
 
   /// Message après le changement du réglage.
   static String wifiSeulementModifie(bool actif) => actif
-      ? 'Les téléchargements attendront le Wi-Fi sur données mobiles.'
-      : 'Les téléchargements se font aussi sur données mobiles.';
+      ? 'Les téléchargements attendront une connexion non limitée.'
+      : 'Les téléchargements se font aussi sur une connexion limitée.';
 
-  /// Bandeau de l'onglet Téléchargements pendant l'attente du Wi-Fi.
+  /// Bandeau de l'onglet Téléchargements pendant l'attente d'une connexion
+  /// non limitée (téléphone et ordinateur).
   static const String bandeauAttenteWifi =
-      'En attente du Wi-Fi : les téléchargements reprendront sur un réseau '
-      'Wi-Fi.';
+      "En attente d'une connexion non limitée (Wi-Fi ou box) : les "
+      "téléchargements reprendront dès qu'elle sera disponible.";
+
+  // ------------------------------- Notification de progression (0.8.0)
+
+  /// Titre de la petite boîte posée une fois, au premier téléchargement.
+  static const String titreDemandeNotifications = 'Notification';
+
+  /// Question de la petite boîte.
+  static const String questionNotifications =
+      'Afficher la progression des téléchargements dans une notification ?';
+
+  /// Bouton « Autoriser » (boîte et Paramètres).
+  static const String autoriser = 'Autoriser';
+
+  // « Plus tard » : [plusTard], déjà défini (mise à jour de l'application).
+
+  /// Ligne des Paramètres → Téléchargements (Android).
+  static const String notificationProgression = 'Notification de progression';
+
+  /// Valeur de la ligne selon la permission.
+  static String etatNotificationProgression(bool autorisee) =>
+      autorisee ? 'Autorisée' : 'Refusée';
+
+  /// Message quand le système refuse (ou que le client refuse) la
+  /// permission depuis les Paramètres.
+  static const String notificationsToujoursRefusees =
+      "Permission refusée : elle peut aussi être accordée dans les réglages "
+      "Android de l'application.";
+
+  // ------------------------------------ Filtre « Téléchargés » (0.8.0)
+
+  /// Puce de la bibliothèque.
+  static const String filtreTelecharges = 'Téléchargés';
+
+  /// Info-bulle de la puce.
+  static const String aideFiltreTelecharges =
+      'Seulement les titres avec des chapitres lisibles hors ligne';
+
+  /// Bibliothèque filtrée sans aucun titre téléchargé.
+  static const String aucunTitreTelecharge = 'Aucun titre téléchargé.';
 
   // ------------------------------------------ Lus récemment (ticket #19)
 
