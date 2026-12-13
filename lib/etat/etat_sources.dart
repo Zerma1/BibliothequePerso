@@ -2,6 +2,7 @@
 library;
 
 import '../modeles/erreur_base_de_donnees.dart';
+import '../modeles/identifiants_api.dart';
 import '../modeles/journal.dart';
 import '../modeles/source.dart';
 import '../services/erreur_service.dart';
@@ -46,6 +47,11 @@ class EtatSources extends EtatNotifiant {
   final ServiceTelechargement? _serviceTelechargement;
 
   List<Source> _sources = const <Source>[];
+
+  /// Identifiants d'API des sites qui en ont, par identifiant de source. La
+  /// valeur complète ne sort jamais de l'état : l'interface ne reçoit que
+  /// sa forme masquée ([identifiantsMasques]).
+  Map<int, IdentifiantsApi> _identifiants = const <int, IdentifiantsApi>{};
   bool _estEnChargement = false;
   bool _estCharge = false;
   bool _estEnAjout = false;
@@ -81,10 +87,12 @@ class EtatSources extends EtatNotifiant {
     notifier();
     try {
       final sources = await _serviceBibliotheque.chargerSources();
+      final identifiants = await _chargerIdentifiants();
       if (numero != _numeroChargement) {
         return;
       }
       _sources = sources;
+      _identifiants = identifiants;
       _estCharge = true;
     } catch (erreur, pile) {
       if (numero != _numeroChargement) {
@@ -94,6 +102,100 @@ class EtatSources extends EtatNotifiant {
     }
     _estEnChargement = false;
     notifier();
+  }
+
+  /// Identifiants d'API de tous les sites, en une seule lecture. Une erreur
+  /// n'empêche pas d'afficher les sites : elle est journalisée et les
+  /// identifiants sont alors présentés comme absents.
+  Future<Map<int, IdentifiantsApi>> _chargerIdentifiants() async {
+    try {
+      return await _serviceAjoutSite.chargerTousIdentifiantsApi();
+    } catch (erreur, pile) {
+      Journal.actuel.avertissement(
+        CategorieJournal.interface,
+        "Sources : identifiants d'API illisibles",
+        erreur: erreur,
+        pile: pile,
+      );
+      return const <int, IdentifiantsApi>{};
+    }
+  }
+
+  /// Identifiants d'API du site [idSource] sous forme affichable : nom de
+  /// l'en-tête et valeur masquée (`IdentifiantsApi.masquee`), ou `null` si
+  /// le site n'en a pas. La valeur complète n'est jamais exposée.
+  ({String nomEnTete, String valeurMasquee})? identifiantsMasques(
+    int? idSource,
+  ) {
+    final identifiants = idSource == null ? null : _identifiants[idSource];
+    if (identifiants == null) return null;
+    return (
+      nomEnTete: identifiants.nomEnTete,
+      valeurMasquee: identifiants.masquee(),
+    );
+  }
+
+  /// Motif du refus des identifiants [nomEnTete] / [valeur] (même règle que
+  /// le service : en-tête valide et non réservé, valeur sur une ligne), ou
+  /// `null` s'ils sont acceptés. Le message ne contient jamais la valeur.
+  static String? erreurIdentifiantsApi(String nomEnTete, String valeur) {
+    try {
+      ServiceAjoutSite.validerIdentifiantsApi(
+        IdentifiantsApi(nomEnTete: nomEnTete, valeur: valeur),
+      );
+      return null;
+    } on ErreurService catch (erreur) {
+      return erreur.message;
+    }
+  }
+
+  /// Enregistre les identifiants d'API de [source] (remplace les
+  /// précédents). Une [valeur] vide garde la valeur déjà enregistrée (le
+  /// client ne change que le nom de l'en-tête) ; sans valeur enregistrée,
+  /// elle est refusée par le service.
+  Future<ResultatAction<bool>> enregistrerIdentifiantsApi(
+    Source source, {
+    required String nomEnTete,
+    required String valeur,
+  }) async {
+    final idSource = source.id;
+    if (idSource == null) {
+      return const ResultatAction<bool>.echec(
+        DescriptionErreur(NatureErreur.introuvable),
+      );
+    }
+    final actuels = _identifiants[idSource];
+    final valeurFinale = valeur.trim().isEmpty && actuels != null
+        ? actuels.valeur
+        : valeur;
+    try {
+      await _serviceAjoutSite.enregistrerIdentifiantsApi(
+        idSource,
+        IdentifiantsApi(nomEnTete: nomEnTete, valeur: valeurFinale),
+      );
+      await charger();
+      return const ResultatAction<bool>.reussite(true);
+    } catch (erreur, pile) {
+      return ResultatAction<bool>.echec(DescriptionErreur.depuis(erreur, pile));
+    }
+  }
+
+  /// Efface les identifiants d'API de [source] : le site est ensuite lu
+  /// sans eux.
+  Future<ResultatAction<bool>> effacerIdentifiantsApi(Source source) async {
+    final idSource = source.id;
+    if (idSource == null) {
+      return const ResultatAction<bool>.echec(
+        DescriptionErreur(NatureErreur.introuvable),
+      );
+    }
+    try {
+      await _serviceAjoutSite.effacerIdentifiantsApi(idSource);
+      await charger();
+      return const ResultatAction<bool>.reussite(true);
+    } catch (erreur, pile) {
+      return ResultatAction<bool>.echec(DescriptionErreur.depuis(erreur, pile));
+    }
   }
 
   /// Recharge la liste des sites si elle a déjà été chargée : appelé quand
@@ -174,12 +276,17 @@ class EtatSources extends EtatNotifiant {
   /// alors ceux d'un site déjà configuré. Ils sont vérifiés **avant**
   /// l'ajout : un réglage invalide est refusé (message qui nomme le champ)
   /// sans que le site soit ajouté.
+  ///
+  /// [identifiantsApi] (site lu par une API) : vérifiés par le service avant
+  /// toute requête (refus au message clair), envoyés pendant la détection
+  /// puis enregistrés avec le site.
   Future<ResultatAction<SiteAjoute>> ajouterSite(
     String url, {
     String? nom,
     String langueParDefaut = '',
     TypeSource? typeForce,
     Map<String, String> reglagesGeneriques = const <String, String>{},
+    IdentifiantsApi? identifiantsApi,
   }) async {
     if (url.trim().isEmpty) {
       return const ResultatAction<SiteAjoute>.echec(
@@ -210,6 +317,7 @@ class EtatSources extends EtatNotifiant {
         // s'apprête à enregistrer (sans eux, une page lisible grâce à ses
         // sélecteurs serait refusée).
         configurationSelecteurs: json,
+        identifiantsApi: identifiantsApi,
       );
       if (json != null && source.typeSource == TypeSource.generique) {
         // Méthode existante de modification : elle garde le champ

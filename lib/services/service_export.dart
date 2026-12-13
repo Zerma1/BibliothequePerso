@@ -22,6 +22,7 @@ import '../donnees/depot_titres_sources.dart';
 import '../donnees/stockage_telechargements.dart';
 import '../modeles/chapitre.dart';
 import '../modeles/groupe_categories.dart';
+import '../modeles/identifiants_api.dart';
 import '../modeles/journal.dart';
 import '../modeles/lien_titre_source.dart';
 import '../modeles/liste_lecture.dart';
@@ -41,7 +42,14 @@ class ResultatExport {
     required this.cheminMarkdown,
     required this.nombreTitres,
     required this.nombreSites,
+    this.nombreIdentifiantsApi = 0,
   });
+
+  /// Nombre de sites dont les identifiants d'API (secrets) sont écrits dans
+  /// le fichier JSON : 0 sans l'option `inclureIdentifiantsApi` de
+  /// [ServiceExport.exporter]. L'interface peut rappeler au client de ne
+  /// pas partager ce fichier quand il n'est pas nul.
+  final int nombreIdentifiantsApi;
 
   /// Chemin complet du fichier JSON (complet, réimportable).
   final String cheminJson;
@@ -137,7 +145,14 @@ class ContenuExport {
     this.equivalences = const <EquivalenceExportee>[],
     this.archiveComplete = false,
     this.progressionIncluse = true,
+    this.identifiantsApi = const <String, IdentifiantsApi>{},
   });
+
+  /// Identifiants d'API à écrire avec leur site, par adresse de base du site
+  /// (`Source.urlBase`, unique) ; vide sauf si le client a choisi de les
+  /// exporter (`inclureIdentifiantsApi` de [ServiceExport.exporter]). Ils ne
+  /// vont que dans le JSON, jamais dans le Markdown.
+  final Map<String, IdentifiantsApi> identifiantsApi;
 
   /// `false` si le client a choisi d'exporter **sans** sa progression de
   /// lecture (ticket #2) : `TitreExporte.dernierChapitreLu` est alors `null`
@@ -291,6 +306,15 @@ class ServiceExport {
   /// sans la progression de lecture (aucun « dernier chapitre lu », ni dans
   /// le JSON ni dans le Markdown), par exemple pour partager sa liste.
   ///
+  /// [inclureIdentifiantsApi] (exigence du client, **désactivée par
+  /// défaut**) : `true` écrit dans le JSON les identifiants d'API de chaque
+  /// site qui en a (`sources[].identifiantsApi`), pour que l'import les
+  /// restaure sur un autre appareil. Ce sont des secrets en clair :
+  /// l'interface ne propose l'option qu'avec l'avertissement « l'export
+  /// contiendra des identifiants sensibles ». Jamais dans le Markdown (fait
+  /// pour être lu, donc montré), qui signale seulement leur présence dans le
+  /// JSON. Voir [ResultatExport.nombreIdentifiantsApi].
+  ///
   /// Un appel pendant un export en cours reçoit le résultat de celui-ci
   /// (même s'il demandait une autre option : c'est un double clic).
   /// Lève une [ErreurService] si un fichier ne peut pas être écrit (aucun
@@ -299,6 +323,7 @@ class ServiceExport {
   Future<ResultatExport> exporter({
     DateTime? date,
     bool inclureProgression = true,
+    bool inclureIdentifiantsApi = false,
   }) {
     final enCours = _enCours;
     if (enCours != null) return enCours;
@@ -306,22 +331,33 @@ class ServiceExport {
         _exporter(
           date ?? _horloge(),
           inclureProgression: inclureProgression,
+          inclureIdentifiantsApi: inclureIdentifiantsApi,
         ).then(
           (resultat) {
+            // Le nombre seulement, jamais les noms ni les valeurs.
             Journal.actuel.info(
               CategorieJournal.export,
               'Export terminé : ${resultat.nombreTitres} titre(s), '
-              '${resultat.nombreSites} site(s) dans '
-              '${chemins.basename(resultat.cheminJson)}',
+              '${resultat.nombreSites} site(s)'
+              '${resultat.nombreIdentifiantsApi == 0 ? '' : ", identifiants d'API de ${resultat.nombreIdentifiantsApi} site(s) inclus"}'
+              ' dans ${chemins.basename(resultat.cheminJson)}',
             );
             return resultat;
           },
           onError: (Object erreur, StackTrace pile) {
+            // Export avec identifiants : message seul, jamais la cause brute
+            // (une erreur de base ou d'écriture pourrait citer le secret).
             Journal.actuel.erreur(
               CategorieJournal.export,
               'Export impossible',
-              erreur: erreur,
-              pile: pile,
+              erreur: inclureIdentifiantsApi
+                  ? switch (erreur) {
+                      ErreurService(:final message) =>
+                        'ErreurService : $message',
+                      _ => '${erreur.runtimeType}',
+                    }
+                  : erreur,
+              pile: inclureIdentifiantsApi ? null : pile,
             );
             Error.throwWithStackTrace(erreur, pile);
           },
@@ -338,12 +374,19 @@ class ServiceExport {
   Future<ResultatExport> _exporter(
     DateTime date, {
     required bool inclureProgression,
+    required bool inclureIdentifiantsApi,
   }) async {
     final lu = await chargerContenu(date: date);
-    // Option appliquée après la lecture plutôt que dans `chargerContenu` :
+    // Options appliquées après la lecture plutôt que dans `chargerContenu` :
     // sa signature reste celle que l'interface (et ses faux services de
     // test) connaît déjà.
-    final contenu = inclureProgression ? lu : sansProgression(lu);
+    final avecProgression = inclureProgression ? lu : sansProgression(lu);
+    final contenu = inclureIdentifiantsApi
+        ? avecIdentifiantsApi(
+            avecProgression,
+            await _depotSources.chargerTousIdentifiantsApi(),
+          )
+        : avecProgression;
     final json = produireJson(contenu);
     final markdown = produireMarkdown(contenu);
     try {
@@ -361,6 +404,7 @@ class ServiceExport {
         cheminMarkdown: cheminMarkdown,
         nombreTitres: contenu.titres.length,
         nombreSites: contenu.sources.length,
+        nombreIdentifiantsApi: contenu.identifiantsApi.length,
       );
     } on FileSystemException catch (erreur) {
       throw ErreurService(
@@ -552,6 +596,32 @@ class ServiceExport {
     equivalences: contenu.equivalences,
     archiveComplete: contenu.archiveComplete,
     progressionIncluse: false,
+    identifiantsApi: contenu.identifiantsApi,
+  );
+
+  /// Copie de [contenu] avec les identifiants d'API des sites exportés :
+  /// [parIdSource] (lecture groupée `DepotSources.chargerTousIdentifiantsApi`)
+  /// est ramené aux sites de [contenu] et indexé par leur `urlBase`. Les
+  /// identifiants d'un site absent de l'export (« Fichiers locaux ») sont
+  /// écartés. Fonction pure.
+  static ContenuExport avecIdentifiantsApi(
+    ContenuExport contenu,
+    Map<int, IdentifiantsApi> parIdSource,
+  ) => ContenuExport(
+    date: contenu.date,
+    versionApplication: contenu.versionApplication,
+    sources: contenu.sources,
+    titres: contenu.titres,
+    listes: contenu.listes,
+    languesGenerales: contenu.languesGenerales,
+    niveauxContenu: contenu.niveauxContenu,
+    equivalences: contenu.equivalences,
+    archiveComplete: contenu.archiveComplete,
+    progressionIncluse: contenu.progressionIncluse,
+    identifiantsApi: <String, IdentifiantsApi>{
+      for (final source in contenu.sources)
+        source.urlBase: ?parIdSource[source.id],
+    },
   );
 
   /// Chapitre lu de plus grand numéro (à égalité, le plus récemment publié),
@@ -632,6 +702,17 @@ class ServiceExport {
   /// incluse. La version reste 5 parce qu'un lecteur qui ignore ce champ
   /// n'interprète rien de travers (il ne reprend pas la progression) ;
   /// passer à 6 ferait refuser ces fichiers par l'application 0.4.1.
+  ///
+  /// Version 0.7.1 (ajout compatible, **sans changer de version**, même
+  /// raison) : `sources[].identifiantsApi` (`nomEnTete`, `valeur`), présent
+  /// seulement pour les sites de [ContenuExport.identifiantsApi] (option
+  /// de l'export). Un lecteur plus ancien l'ignore : le site est importé
+  /// sans ses identifiants, comme avant.
+  ///
+  /// LIMITE : l'historique « Lus récemment » (date d'ouverture des
+  /// chapitres, ticket #19) n'est pas exporté : il décrit l'usage d'un
+  /// appareil, et l'export ne contient de toute façon pas les chapitres
+  /// (seulement le dernier lu de chaque titre).
   static String produireJson(ContenuExport contenu) {
     Map<String, Object?> versSource(Source source) => <String, Object?>{
       'nom': source.nom,
@@ -644,6 +725,14 @@ class ServiceExport {
       // Format 2 (import R8) : sans ses sélecteurs CSS, un site générique
       // recréé par l'import serait illisible.
       'configurationSelecteurs': source.configurationSelecteurs,
+      // Identifiants d'API (option de l'export, désactivée par défaut) :
+      // champ absent plutôt que `null` quand ils ne sont pas exportés, pour
+      // que le fichier ne laisse même pas deviner quels sites en ont.
+      if (contenu.identifiantsApi[source.urlBase] case final identifiants?)
+        'identifiantsApi': <String, Object?>{
+          'nomEnTete': identifiants.nomEnTete,
+          'valeur': identifiants.valeur,
+        },
     };
 
     Map<String, Object?>? versChapitre(Chapitre? chapitre) => chapitre == null
@@ -781,6 +870,19 @@ class ServiceExport {
         '${_pluriel(contenu.titres.length, 'titre', 'titres')}, '
         '${_pluriel(contenu.sources.length, 'site', 'sites')}.',
       );
+    // Les secrets eux-mêmes ne sont jamais écrits ici (fichier fait pour
+    // être lu et partagé) ; le client est seulement averti que le JSON les
+    // contient.
+    if (contenu.identifiantsApi.isNotEmpty) {
+      tampon
+        ..writeln()
+        ..writeln(
+          "> Attention : le fichier JSON de cet export contient les "
+          "identifiants d'API de "
+          '${_pluriel(contenu.identifiantsApi.length, 'site', 'sites')} '
+          '(données sensibles) : ne le partagez pas.',
+        );
+    }
 
     void section(String nom, List<TitreExporte> titres) {
       tampon

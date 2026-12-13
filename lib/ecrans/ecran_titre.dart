@@ -1228,13 +1228,21 @@ class _LigneChapitre extends StatelessWidget {
             succes: Textes.telechargementAjoute,
           );
         }
+      // Ouvertures dans le navigateur du système : notées dans « Lus
+      // récemment » (ticket #19) avant d'ouvrir la page.
       case _ActionChapitre.ouvrirSite:
-        await ouvrirLienExterne(context, chapitre.urlChapitre);
+        await etat.enregistrerOuverture(chapitre);
+        if (context.mounted) {
+          await ouvrirLienExterne(context, chapitre.urlChapitre);
+        }
       case _ActionChapitre.lireSurSiteExterne:
         await _lireSurSiteExterne(context);
       case _ActionChapitre.ouvrirExterneNavigateur:
         final url = chapitre.urlExterne;
-        if (url != null) await ouvrirLienExterne(context, url);
+        if (url != null) {
+          await etat.enregistrerOuverture(chapitre);
+          if (context.mounted) await ouvrirLienExterne(context, url);
+        }
       case _ActionChapitre.lireEnLigne:
         await _lireDansNavigateur(context, chapitre.urlChapitre);
       case _ActionChapitre.basculerLu:
@@ -1264,6 +1272,10 @@ class _LigneChapitre extends StatelessWidget {
   /// (chapitres lus ou enregistrés depuis le navigateur).
   Future<void> _lireDansNavigateur(BuildContext context, String url) async {
     final integre = EcranNavigateur.estDisponible(context);
+    // Sans navigateur intégré (Linux), la page part dans le navigateur du
+    // système : l'ouverture est notée ici, faute de service de lecture web.
+    if (!integre) await etat.enregistrerOuverture(chapitre);
+    if (!context.mounted) return;
     await EcranNavigateur.ouvrir(context, url, idTitre: etat.idTitre);
     if (integre) await etat.charger();
   }

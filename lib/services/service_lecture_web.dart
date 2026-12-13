@@ -170,7 +170,9 @@ class ServiceLectureWeb {
     required StockageTelechargements stockage,
     required ServiceTelechargement serviceTelechargement,
     bool Function()? estRedemarrageNecessaire,
-  }) : _depotChapitres = depotChapitres,
+    DateTime Function()? horloge,
+  }) : _horloge = horloge ?? DateTime.now,
+       _depotChapitres = depotChapitres,
        _depotTitres = depotTitres,
        _depotTitresSources = depotTitresSources,
        _depotSources = depotSources,
@@ -185,6 +187,10 @@ class ServiceLectureWeb {
   final StockageTelechargements _stockage;
   final ServiceTelechargement _serviceTelechargement;
   final bool Function()? _estRedemarrageNecessaire;
+
+  /// Heure courante (les tests la fixent) : date d'ouverture d'un chapitre
+  /// affiché (« Lus récemment », ticket #19).
+  final DateTime Function() _horloge;
 
   /// Enregistrements de chapitres web en cours, par adresse (et titre) :
   /// la page peut signaler plusieurs fois la même adresse pendant son
@@ -678,7 +684,9 @@ class ServiceLectureWeb {
   /// [nom] : nom du chapitre si l'interface en connaît un (sinon
   /// « Chapitre 12 »). L'enregistrement est idempotent : un chapitre de même
   /// adresse ou, sur ce site, de même numéro est renvoyé sans modification.
-  /// Rien n'est marqué lu ici (voir [quitterChapitre]).
+  /// Rien n'est marqué lu ici (voir [quitterChapitre]) ; la date
+  /// d'ouverture du chapitre (« Lus récemment », ticket #19) est en
+  /// revanche enregistrée à chaque appel qui reconnaît un chapitre.
   ///
   /// Un appel répété pour la même adresse pendant l'enregistrement reçoit le
   /// même résultat. Ne lève jamais d'erreur (appelé à chaque page) : une
@@ -701,13 +709,14 @@ class ServiceLectureWeb {
   Future<Chapitre?> _noter(String url, {int? idTitre, String? nom}) async {
     try {
       final reconnu = await _reconnaitre(url, idTitre: idTitre);
+      final Chapitre chapitre;
       switch (reconnu) {
         case null:
           return null;
-        case ChapitreConnu(:final chapitre):
-          return chapitre;
+        case ChapitreConnu(chapitre: final connu):
+          chapitre = connu;
         case final ChapitreWebPossible possible:
-          final chapitre = await _depotChapitres.enregistrerChapitreWeb(
+          chapitre = await _depotChapitres.enregistrerChapitreWeb(
             possible.idTitre,
             possible.idSource,
             numero: possible.numero,
@@ -721,8 +730,22 @@ class ServiceLectureWeb {
             '${_hoteJournal(url)}'
             '${possible.estLienSeul ? ', lien seul' : ''})',
           );
-          return chapitre;
       }
+      // « Lus récemment » (ticket #19) : un chapitre affiché dans le
+      // navigateur intégré est un chapitre ouvert, comme dans le lecteur.
+      // Chaque passage sur la page (rechargement compris) avance la date :
+      // c'est la dernière ouverture. Un échec est journalisé sans empêcher
+      // la lecture (le chapitre est rendu quand même).
+      final id = chapitre.id;
+      if (id != null) {
+        await ServiceBibliotheque.enregistrerOuvertureSansErreur(
+          _depotChapitres,
+          id,
+          _horloge(),
+          origine: 'ouverture dans le navigateur intégré',
+        );
+      }
+      return chapitre;
     } catch (erreur, pile) {
       Journal.actuel.avertissement(
         CategorieJournal.bibliotheque,

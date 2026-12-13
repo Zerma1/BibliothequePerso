@@ -951,6 +951,15 @@ class EtatTitre extends EtatNotifiant {
     return ResultatAction<int?>.reussite(resultat.donnee);
   }
 
+  /// Note dans « Lus récemment » (ticket #19) que le client ouvre
+  /// [chapitre] hors du lecteur (sur son site, dans le navigateur du
+  /// système). Ne lève jamais : l'historique est un confort.
+  Future<void> enregistrerOuverture(Chapitre chapitre) async {
+    final id = chapitre.id;
+    if (id == null) return;
+    await _service.enregistrerOuvertureChapitre(id);
+  }
+
   /// Crée l'état du lecteur ouvert sur [chapitre], ou `null` si les
   /// téléchargements ne sont pas disponibles.
   ///

@@ -239,7 +239,9 @@ void main() {
   test('base au schéma 16 marquée 6 sans la table progressions_importees : '
       'niveau 15 réparé, puis la migration 16 recrée la table, données '
       'conservées', () async {
-    final v16 = await ouvrir();
+    // Ouverte au schéma 16 : au schéma 17, le marqueur de la migration 17
+    // donnerait le niveau 17.
+    final v16 = await _ouvrirAuSchema(chemin, 16);
     await _insererDonnees(v16);
     await v16.execute('DROP TABLE progressions_importees');
     await v16.close();
@@ -260,7 +262,7 @@ void main() {
 
   test('base au schéma 16 marquée 6 sans la table fichiers_importes : la '
       'réparation la recrée et garde les progressions en attente', () async {
-    final v16 = await ouvrir();
+    final v16 = await _ouvrirAuSchema(chemin, 16);
     final idTitre = await _insererDonnees(v16);
     await v16.insert('progressions_importees', <String, Object?>{
       'id_titre': idTitre,
@@ -283,6 +285,33 @@ void main() {
     final message = avertissementsBase().single.message;
     expect(message, contains('réelle 16'));
     expect(message, contains('table fichiers_importes (migration 15)'));
+  });
+
+  test('base au schéma 17 marquée 6 sans l\'index des ouvertures ni les '
+      'identifiants d\'API : la réparation les recrée et garde les dates '
+      "d'ouverture", () async {
+    final v17 = await _ouvrirAuSchema(chemin, 17);
+    await _insererDonnees(v17);
+    await v17.update('chapitres', <String, Object?>{'date_ouverture': 42});
+    await v17.execute('DROP INDEX index_chapitres_ouverture');
+    await v17.execute('ALTER TABLE sources DROP COLUMN api_valeur');
+    await v17.execute('ALTER TABLE sources DROP COLUMN api_nom_en_tete');
+    await v17.close();
+    await _marquerVersion(chemin, 6);
+
+    final db = await ouvrir();
+    expect(await db.getVersion(), versionSchema);
+    expect(await _objetsSchema(db), objetsReference);
+    expect((await db.query('chapitres')).single['date_ouverture'], 42);
+    final source = (await db.query('sources')).single;
+    expect(source.containsKey('api_nom_en_tete'), isTrue);
+    expect(source['api_valeur'], isNull);
+    await db.close();
+
+    final message = avertissementsBase().single.message;
+    expect(message, contains('réelle 17'));
+    expect(message, contains('index index_chapitres_ouverture (migration 17)'));
+    expect(message, contains('colonne sources.api_valeur (migration 17)'));
   });
 
   test('base réellement au schéma 6 : migrations normales, sans '

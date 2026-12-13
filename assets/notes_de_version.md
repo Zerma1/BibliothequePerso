@@ -1,3 +1,8 @@
+## 0.7.1 (2026-12-08)
+
+- **Lus récemment** (bouton horloge de la Bibliothèque) : les derniers titres ouverts, avec le chapitre et le moment de l'ouverture. Toucher une ligne ouvre la fiche ; le bouton lecture reprend un chapitre téléchargé. Menu pour effacer l'historique.
+- **Sites par API** : à l'ajout d'un site, « Ajouter un site par API (clé ou jeton) » permet de fournir une clé ou un jeton, envoyé seulement à ce site. Dans l'onglet Sources, le bouton clé de chaque site affiche (masqués), modifie ou efface ses identifiants.
+- **Export** : case « Inclure les identifiants d'API », décochée par défaut. Le fichier contient alors vos clés en clair : ne le partagez pas. Elles sont restaurées à l'import.
 ## 0.7.0 (2026-12-08)
 
 - **Télécharger seulement en Wi-Fi** (Android, Paramètres, Téléchargements) : sur données mobiles, les téléchargements attendent le Wi-Fi (bandeau « En attente du Wi-Fi » dans l'onglet Téléchargements) et reprennent seuls dès que le Wi-Fi revient. Les recherches de nouveaux chapitres en arrière-plan attendent aussi un réseau Wi-Fi. Un chapitre déjà commencé se termine même si le Wi-Fi se coupe.

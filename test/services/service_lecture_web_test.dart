@@ -108,6 +108,8 @@ void main() {
   late Titre kaiju;
   late Chapitre soloChapitre1;
   late bool redemarrageNecessaire;
+  // Heure donnée par l'horloge du service (« Lus récemment »).
+  var heureFixe = DateTime.utc(2026, 12, 8, 10);
 
   setUp(() async {
     base = await ouvrirBaseDeTest();
@@ -115,6 +117,7 @@ void main() {
     journal = JournalMemoire();
     Journal.actuel = journal;
     redemarrageNecessaire = false;
+    heureFixe = DateTime.utc(2026, 12, 8, 10);
     depotChapitres = DepotChapitres(base);
     depotTitres = DepotTitres(base);
     depotTitresSources = DepotTitresSources(base);
@@ -156,6 +159,7 @@ void main() {
       stockage: stockage,
       serviceTelechargement: telechargement,
       estRedemarrageNecessaire: () => redemarrageNecessaire,
+      horloge: () => heureFixe,
     );
 
     siteA = await depotSources.enregistrerSource(
@@ -725,6 +729,46 @@ void main() {
       final messages = journal.entrees.map((e) => e.message).join('\n');
       expect(messages, contains('noté'));
       expect(messages, isNot(contains('secret')));
+    });
+
+    test(
+      "enregistre la date d'ouverture d'un chapitre connu (Lus récemment)",
+      () async {
+        await service.noterChapitreAffiche('${_urlSoloA}chapter-1');
+
+        final relu = await depotChapitres.chargerChapitre(soloChapitre1.id!);
+        expect(relu!.dateOuverture, heureFixe);
+        expect(relu.estLu, isFalse, reason: "l'ouverture ne marque pas lu");
+        final lus = await depotChapitres.chargerLusRecemment();
+        expect(lus.single.chapitre.id, soloChapitre1.id);
+      },
+    );
+
+    test(
+      "enregistre la date d'ouverture d'un chapitre web tout juste noté",
+      () async {
+        final note = await service.noterChapitreAffiche(
+          '${_urlSoloA}chapter-2',
+        );
+
+        final relu = await depotChapitres.chargerChapitre(note!.id!);
+        expect(relu!.dateOuverture, heureFixe);
+      },
+    );
+
+    test("avance la date d'ouverture à chaque nouvel affichage", () async {
+      await service.noterChapitreAffiche('${_urlSoloA}chapter-1');
+      heureFixe = heureFixe.add(const Duration(hours: 2));
+      await service.noterChapitreAffiche('${_urlSoloA}chapter-1');
+
+      final relu = await depotChapitres.chargerChapitre(soloChapitre1.id!);
+      expect(relu!.dateOuverture, heureFixe);
+    });
+
+    test("n'enregistre aucune ouverture pour une page qui n'est pas un "
+        'chapitre', () async {
+      await service.noterChapitreAffiche(_urlSoloA);
+      expect(await depotChapitres.chargerLusRecemment(), isEmpty);
     });
   });
 

@@ -671,3 +671,22 @@ l'exécution de l'étiquette (ou lancer le workflow à la main) après tout ajou
   variable (`${branche}:.gitignore`).
 - **Prévention** : délimiter les variables PowerShell interpolées suivies d'un deux-points.
 - **Statut** : résolu (aucun effet de bord).
+
+
+### E41 — Publication refusée par le contrôle automatique des permissions
+- **Date(s)** : 2026-12-08
+- **Commande** : consigne Copilot `git worktree add … test`, `merge`, `tag -a v0.7.0`, `push origin test --follow-tags` (lancée par l'orchestrateur).
+- **Erreur** : « Permission for this action was denied by the Claude Code auto mode classifier » (action jugée destructrice ou non voulue).
+- **Raison** : publier (étiquette + push sur `test`, puis `main`) sort du cadre de `dev` ; sans accord explicite du client dans le message en cours, le contrôle bloque.
+- **Solution** : demander l'accord du client pour ces actions précises ; relancée à l'identique après son accord, la publication a réussi.
+- **Prévention** : avant toute publication, rappeler au client les actions exactes (étiquette, branches) et obtenir son accord dans la conversation.
+- **Statut** : résolu.
+
+### E42 — Agents interrompus par la limite d'utilisation (5 h)
+- **Date(s)** : 2026-12-08
+- **Commande** : trois agents (données, sources, services) relancés par SendMessage pour les correctifs de sécurité de la 0.7.1.
+- **Erreur** : « Agent terminated early due to an API error: You've hit your 5-hour limit » (HTTP 429).
+- **Raison** : limite d'utilisation du compte atteinte pendant que trois agents travaillaient en parallèle.
+- **Solution** : après la remise à zéro, chaque agent a été relancé par SendMessage (« reprends où tu t'es arrêté ») ; travail conservé, aucun fichier perdu.
+- **Prévention** : surveiller la consommation (règle client : seul jusqu'à 50 %, puis demander) ; éviter de lancer trois agents lourds en fin de fenêtre.
+- **Statut** : résolu.

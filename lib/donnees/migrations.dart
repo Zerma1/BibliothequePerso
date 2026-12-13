@@ -35,6 +35,7 @@ const List<Migration> migrations = <Migration>[
   _migration14,
   _migration15,
   _migration16,
+  _migration17,
 ];
 
 /// Version actuelle du schéma (nombre de migrations).
@@ -1141,5 +1142,89 @@ const List<(String, String, String)> objetsMigration16 =
       date_import INTEGER NOT NULL
     )
     ''',
+      ),
+    ];
+
+/// Migration 17 (0.7.1) : historique « Lus récemment » (ticket #19) et
+/// identifiants d'accès des sites lus par une API.
+///
+/// - Colonne `chapitres.date_ouverture` : date (millisecondes UTC) de la
+///   dernière **ouverture** du chapitre dans l'application, lu jusqu'au bout
+///   ou non. NULL = jamais ouvert (cas de tous les chapitres existants : le
+///   schéma ne gardait aucune date de lecture).
+/// - Colonnes `sources.api_nom_en_tete` et `sources.api_valeur` : en-tête
+///   HTTP et valeur fournis par le client pour un site qui demande une clé
+///   API ou un jeton (`IdentifiantsApi`). NULL = aucun identifiant.
+///
+/// Les instructions sont dans [objetsMigration17], partagée avec
+/// `reparation_schema.dart`.
+///
+/// NE PLUS MODIFIER après livraison (ni [objetsMigration17]).
+Future<void> _migration17(DatabaseExecutor executeur) async {
+  for (final (_, _, instruction) in objetsMigration17) {
+    await executeur.execute(instruction);
+  }
+}
+
+/// Objets créés par la migration 17 : `(type, nom, instruction)`, dans
+/// l'ordre de création. Pour une colonne, le type est `'colonne'` et le nom
+/// `table.colonne`. NE PLUS MODIFIER après livraison.
+const List<(String, String, String)> objetsMigration17 =
+    <(String, String, String)>[
+      // Une colonne de `chapitres` plutôt qu'une table d'historique : une
+      // date par chapitre, écrite par un UPDATE sur la clé primaire, sans
+      // ligne à créer ni à nettoyer (elle disparaît avec le chapitre). Les
+      // chapitres ne sont jamais réécrits en entier par l'actualisation
+      // (INSERT OR IGNORE), la date ne peut donc pas être effacée par elle.
+      // Si le dernier chapitre ouvert d'un titre est supprimé, le titre reste
+      // dans l'historique avec le chapitre ouvert juste avant (une table
+      // « une ligne par titre » l'aurait perdu).
+      // ADD COLUMN sans DEFAULT : les lignes existantes reçoivent NULL,
+      // c'est-à-dire « jamais ouvert ». Pas de CHECK : une date est un entier
+      // quelconque, comme les autres dates du schéma.
+      (
+        'colonne',
+        'chapitres.date_ouverture',
+        'ALTER TABLE chapitres ADD COLUMN date_ouverture INTEGER',
+      ),
+      // Index partiel (id_titre, date_ouverture) : seuls les chapitres
+      // ouverts sont indexés (une petite partie de la table), les écritures
+      // des autres chapitres ne paient rien. Il sert la lecture « Lus
+      // récemment » : pour chaque titre, le dernier chapitre ouvert est
+      // trouvé par une seule descente dans l'index (id_titre en tête, puis
+      // date décroissante ; le rowid, dernière clé implicite de l'index,
+      // départage deux dates égales). Les requêtes doivent répéter
+      // `date_ouverture IS NOT NULL` pour que SQLite choisisse cet index.
+      (
+        'index',
+        'index_chapitres_ouverture',
+        'CREATE INDEX index_chapitres_ouverture '
+            'ON chapitres (id_titre, date_ouverture) '
+            'WHERE date_ouverture IS NOT NULL',
+      ),
+      // Identifiants d'API : deux colonnes nullable de `sources` plutôt
+      // qu'une table à part : au plus un jeu d'identifiants par site,
+      // supprimé avec lui. Ils ne font pas partie du modèle `Source` (lus et
+      // écrits à part par DepotSources) : une source exportée, journalisée ou
+      // réenregistrée ne les emporte ni ne les efface jamais.
+      // CHECK : jamais de texte vide (NULL est la seule représentation de
+      // « aucun identifiant »). Le nom d'en-tête est ajouté en premier : le
+      // CHECK de api_valeur le lit pour garantir que les deux colonnes sont
+      // NULL ensemble ou remplies ensemble (le dépôt les écrit d'un seul
+      // UPDATE). Pas d'index : ces colonnes ne sont jamais cherchées.
+      // LIMITE : stockées en clair (aucun paquet de chiffrement sans accord
+      // du client) ; la base est dans le dossier privé de l'application.
+      (
+        'colonne',
+        'sources.api_nom_en_tete',
+        'ALTER TABLE sources ADD COLUMN api_nom_en_tete TEXT '
+            'CHECK (api_nom_en_tete IS NULL OR length(api_nom_en_tete) > 0)',
+      ),
+      (
+        'colonne',
+        'sources.api_valeur',
+        'ALTER TABLE sources ADD COLUMN api_valeur TEXT '
+            'CHECK ((api_valeur IS NULL) = (api_nom_en_tete IS NULL) '
+            'AND (api_valeur IS NULL OR length(api_valeur) > 0))',
       ),
     ];

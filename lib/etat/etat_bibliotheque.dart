@@ -18,6 +18,7 @@ import '../services/service_telechargement.dart';
 import 'constantes_etat.dart';
 import 'description_erreur.dart';
 import 'etat_categories.dart';
+import 'etat_lus_recemment.dart';
 import 'etat_titre.dart';
 
 /// État d'une catégorie dans le filtre de la bibliothèque (trois états,
@@ -701,6 +702,11 @@ class EtatBibliotheque extends EtatNotifiant {
     serviceCategories: _serviceCategories,
     serviceParametres: _serviceParametres,
   );
+
+  /// Crée l'état de l'écran « Lus récemment » (ticket #19) : l'écran n'a
+  /// pas accès aux services.
+  EtatLusRecemment creerEtatLusRecemment() =>
+      EtatLusRecemment(_service, serviceTelechargement: _serviceTelechargement);
 
   @override
   void dispose() {

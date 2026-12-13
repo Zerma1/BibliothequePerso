@@ -61,8 +61,23 @@ class EtatExport extends EtatNotifiant {
     notifier();
   }
 
+  /// `true` si le prochain export écrit les identifiants d'API des sites
+  /// (clés, jetons) en clair. **Décochée par défaut** (exigence du client),
+  /// et à chaque ouverture de l'application : choix gardé pendant la
+  /// session seulement.
+  bool get inclureIdentifiantsApi => _inclureIdentifiantsApi;
+  bool _inclureIdentifiantsApi = false;
+
+  /// Coche ou décoche « Inclure les identifiants d'API ».
+  void modifierInclureIdentifiantsApi(bool inclure) {
+    if (inclure == _inclureIdentifiantsApi) return;
+    _inclureIdentifiantsApi = inclure;
+    notifier();
+  }
+
   /// Exporte les titres et les sites, avec la progression de lecture si
-  /// [inclureProgression]. Une `ErreurService` (fichier non écrit) ou une
+  /// [inclureProgression] et les identifiants d'API si
+  /// [inclureIdentifiantsApi]. Une `ErreurService` (fichier non écrit) ou une
   /// `ErreurBaseDeDonnees` devient un message lisible.
   ///
   /// Un second appel pendant l'export (double clic) reçoit le même résultat :
@@ -74,6 +89,7 @@ class EtatExport extends EtatNotifiant {
     try {
       final resultat = await _service.exporter(
         inclureProgression: _inclureProgression,
+        inclureIdentifiantsApi: _inclureIdentifiantsApi,
       );
       _dernierResultat = resultat;
       return ResultatAction<ResultatExport>.reussite(resultat);

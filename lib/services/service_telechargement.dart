@@ -3235,7 +3235,17 @@ class ServiceTelechargement {
         CategorieJournal.telechargement,
         'Téléchargement du $description : début',
       );
-      final adaptateur = _fabriqueSources.creer(contexte.source);
+      final idSource = contexte.source.id;
+      // Identifiants d'API du site (fournis par le client) : lus par la clé
+      // primaire à chaque chapitre plutôt que gardés en mémoire, pour qu'un
+      // changement fait dans « Sources » serve dès le chapitre suivant (une
+      // requête locale de plus, négligeable à côté du téléchargement).
+      final adaptateur = _fabriqueSources.creer(
+        contexte.source,
+        identifiantsApi: idSource == null
+            ? null
+            : await _depotSources.chargerIdentifiantsApi(idSource),
+      );
       var contenu = await adaptateur.recupererContenu(
         contexte.chapitre.urlChapitre,
       );

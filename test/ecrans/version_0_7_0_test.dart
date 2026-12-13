@@ -1,10 +1,6 @@
 // Version 0.7.0 : réglage « Télécharger seulement en Wi-Fi » (ticket #15,
 // Android seulement), bandeau d'attente du Wi-Fi de l'onglet
-// Téléchargements, et boutons « Bientôt disponible » des fonctions
-// annoncées (lus récemment, ajout d'un site par API). Faux services, aucun
-// réseau.
-import 'package:bibliotheque_perso/ecrans/ecran_ajout_site.dart';
-import 'package:bibliotheque_perso/ecrans/ecran_bibliotheque.dart';
+// Téléchargements. Faux services, aucun réseau.
 import 'package:bibliotheque_perso/ecrans/ecran_parametres.dart';
 import 'package:bibliotheque_perso/ecrans/ecran_telechargements.dart';
 import 'package:bibliotheque_perso/etat/etat_parametres.dart';
@@ -209,35 +205,7 @@ void main() {
     });
   });
 
-  group('Boutons « Bientôt disponible »', () {
-    testWidgets('Bibliothèque : « Lus récemment » affiche le message', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        envelopper(const EcranBibliotheque(), bibliotheque: bibliotheque),
-      );
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.byTooltip(Textes.lusRecemment));
-      await tester.pump();
-      expect(find.text(Textes.bientotDisponible), findsOneWidget);
-    });
-
-    testWidgets('Ajout de site : « Ajouter un site par API » affiche le '
-        'message', (tester) async {
-      agrandirFenetre(tester);
-      await tester.pumpWidget(
-        envelopper(const EcranAjoutSite(), bibliotheque: bibliotheque),
-      );
-      await tester.pumpAndSettle();
-
-      final bouton = find.text(Textes.ajouterSiteParApi);
-      expect(bouton, findsOneWidget);
-      await tester.tap(bouton);
-      await tester.pump();
-      expect(find.text(Textes.bientotDisponible), findsOneWidget);
-      // Rien d'autre : le formulaire reste affiché, aucun site ajouté.
-      expect(find.text(Textes.champUrlSite), findsOneWidget);
-    });
-  });
+  // Les boutons « Bientôt disponible » de la 0.7.0 (lus récemment, ajout
+  // d'un site par API) sont devenus de vraies fonctions en 0.7.1 : leurs
+  // tests sont dans version_0_7_1_test.dart.
 }

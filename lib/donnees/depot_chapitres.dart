@@ -1193,6 +1193,104 @@ class DepotChapitres {
     return <int, ChapitreAvecTitre>{for (final id in ids) id: ?trouves[id]};
   }
 
+  /// Enregistre que le chapitre [idChapitre] a été ouvert à [date]
+  /// (historique « Lus récemment », ticket #19) ; renvoie `false` si le
+  /// chapitre n'existe pas.
+  ///
+  /// À appeler à **chaque** ouverture, que le chapitre soit lu jusqu'au bout
+  /// ou non : seule la colonne `date_ouverture` (migration 17) est écrite,
+  /// l'état lu, téléchargé ou gardé n'est pas touché. La date remplace la
+  /// précédente, même si elle est plus ancienne (horloge de l'appareil
+  /// changée) : c'est la dernière ouverture connue. Écriture par la clé
+  /// primaire.
+  ///
+  /// Lève une [ErreurBaseDeDonnees] si l'écriture échoue.
+  Future<bool> enregistrerOuvertureChapitre(
+    int idChapitre,
+    DateTime date,
+  ) async {
+    try {
+      final modifiees = await _baseDeDonnees.update(
+        'chapitres',
+        <String, Object?>{'date_ouverture': dateVersMillisecondes(date)},
+        where: 'id = ?',
+        whereArgs: <Object?>[idChapitre],
+      );
+      return modifiees > 0;
+    } on DatabaseException catch (erreur) {
+      throw ErreurBaseDeDonnees(
+        "Impossible d'enregistrer l'ouverture du chapitre n°$idChapitre.",
+        cause: erreur,
+      );
+    }
+  }
+
+  /// Historique « Lus récemment » (ticket #19) : pour chaque titre, le
+  /// **dernier chapitre ouvert** (voir [enregistrerOuvertureChapitre]), avec
+  /// le nom du titre ; triés du plus récemment ouvert au plus ancien, au plus
+  /// [limite] titres. La date d'ouverture est dans
+  /// `ChapitreAvecTitre.chapitre.dateOuverture` (jamais `null` ici).
+  ///
+  /// Une seule requête, quelle que soit la taille de la bibliothèque : pour
+  /// chaque titre, une sous-requête trouve son dernier chapitre ouvert par
+  /// une descente dans l'index partiel `index_chapitres_ouverture`
+  /// (id_titre, date_ouverture) de la migration 17 ; à date égale, le
+  /// chapitre d'identifiant le plus grand l'emporte. Les titres sans
+  /// chapitre ouvert ne sont pas renvoyés. Une [limite] nulle ou négative
+  /// renvoie une liste vide.
+  ///
+  /// Lève une [ErreurBaseDeDonnees] si la lecture échoue.
+  Future<List<ChapitreAvecTitre>> chargerLusRecemment({int limite = 50}) async {
+    if (limite <= 0) {
+      return const <ChapitreAvecTitre>[];
+    }
+    try {
+      // La condition `date_ouverture IS NOT NULL` est répétée dans la
+      // sous-requête : elle permet à SQLite d'utiliser l'index partiel.
+      final lignes = await _baseDeDonnees.rawQuery(
+        'SELECT c.*, t.nom AS ${ChapitreAvecTitre.colonneNomTitre} '
+        'FROM titres t JOIN chapitres c ON c.id = ('
+        'SELECT c2.id FROM chapitres c2 '
+        'WHERE c2.id_titre = t.id AND c2.date_ouverture IS NOT NULL '
+        'ORDER BY c2.date_ouverture DESC, c2.id DESC LIMIT 1) '
+        'ORDER BY c.date_ouverture DESC, c.id DESC LIMIT ?',
+        <Object?>[limite],
+      );
+      return lignes.map(ChapitreAvecTitre.depuisMap).toList();
+    } on DatabaseException catch (erreur) {
+      throw ErreurBaseDeDonnees(
+        "Impossible de charger l'historique « Lus récemment ».",
+        cause: erreur,
+      );
+    }
+  }
+
+  /// Efface l'historique « Lus récemment » : la date d'ouverture de tous les
+  /// chapitres, ou seulement de ceux du titre [idTitre] (le titre disparaît
+  /// alors de [chargerLusRecemment]). Renvoie le nombre de chapitres
+  /// modifiés. Rien d'autre n'est touché (état lu, positions de lecture).
+  ///
+  /// Requête servie par l'index partiel `index_chapitres_ouverture`.
+  ///
+  /// Lève une [ErreurBaseDeDonnees] si l'écriture échoue.
+  Future<int> effacerOuvertures({int? idTitre}) async {
+    try {
+      return await _baseDeDonnees.update(
+        'chapitres',
+        <String, Object?>{'date_ouverture': null},
+        where: idTitre == null
+            ? 'date_ouverture IS NOT NULL'
+            : 'id_titre = ? AND date_ouverture IS NOT NULL',
+        whereArgs: <Object?>[?idTitre],
+      );
+    } on DatabaseException catch (erreur) {
+      throw ErreurBaseDeDonnees(
+        "Impossible d'effacer l'historique « Lus récemment ».",
+        cause: erreur,
+      );
+    }
+  }
+
   /// Codes de langue en minuscules, sans espaces, vides et doublons retirés,
   /// au plus [tailleMaxLotParametresSql] (une personne lit bien moins de
   /// langues que cela).

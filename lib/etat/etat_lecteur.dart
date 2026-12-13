@@ -302,6 +302,11 @@ class EtatLecteur extends EtatNotifiant {
         _nature = NatureContenu.texte;
         _noterOuverture(chapitre, 'texte (${_texte.length} caractères)');
       }
+      // « Lus récemment » (ticket #19) : seulement quand le chapitre
+      // s'affiche vraiment. Un chapitre non téléchargé n'est noté que si le
+      // client l'ouvre ensuite sur le site ([noterOuvertureSurSite]) ou
+      // dans le navigateur intégré (noté par son service).
+      _enregistrerOuverture(chapitre.id!);
       notifier();
     } catch (erreur, pile) {
       if (numero != _numeroOuverture) return;
@@ -542,6 +547,20 @@ class EtatLecteur extends EtatNotifiant {
         );
       }
     } while (_relectureFileRedemandee);
+  }
+
+  /// Le client ouvre le chapitre affiché sur son site, dans le navigateur
+  /// du système : noté dans « Lus récemment » (ticket #19).
+  void noterOuvertureSurSite() {
+    final id = _chapitre?.id;
+    if (id != null) _enregistrerOuverture(id);
+  }
+
+  /// Note l'ouverture de [idChapitre] dans l'historique, sans attendre : le
+  /// service ne lève jamais (l'historique est un confort, la lecture n'en
+  /// dépend pas).
+  void _enregistrerOuverture(int idChapitre) {
+    unawaited(_serviceBibliotheque.enregistrerOuvertureChapitre(idChapitre));
   }
 
   /// Note dans le journal le chapitre ouvert et ce que le lecteur affiche

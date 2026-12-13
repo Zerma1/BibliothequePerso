@@ -2,8 +2,7 @@
 
 Release GitHub `v0.7.0`, **publiée directement** (décision du client du 2026-12-08, fonction
 urgente) : ces tests sont une vérification après publication. Ticket #15 (téléchargement en
-Wi-Fi seulement). La 0.7.0 contient aussi les 0.6.0 à 0.6.2 : leurs plans restent à faire
-(`plan_de_tests_v0.6.0.md`, `v0.6.1`, `v0.6.2`).
+Wi-Fi seulement). Elle part de la 0.6.2 validée.
 
 Notez **OK**, **KO** (avec ce qui s'est passé) ou **non testé** dans la colonne Résultat, et
 mettez vos captures dans `testUtilisateur/retour/v0.7.0/`.
