@@ -334,7 +334,10 @@ class _BarreFiltres extends StatelessWidget {
             ),
           ],
         ),
+        // Deuxième ligne : elle passe à la ligne au lieu de défiler, pour
+        // que la case « Téléchargés » reste visible sur téléphone (0.8.2).
         _LignePuces(
+          passeALaLigne: true,
           puces: <Widget>[
             FilterChip(
               label: const Text(Textes.toutesLesCategories),
@@ -454,14 +457,36 @@ Future<void> _afficherMenuListe(
   }
 }
 
-/// Ligne de puces qui défile horizontalement.
+/// Ligne de puces qui défile horizontalement, ou qui passe à la ligne si
+/// [passeALaLigne] est vrai.
 class _LignePuces extends StatelessWidget {
-  const _LignePuces({required this.puces});
+  const _LignePuces({required this.puces, this.passeALaLigne = false});
 
   final List<Widget> puces;
 
+  /// `true` : les puces trop larges pour l'écran passent à la ligne au lieu
+  /// de défiler (0.8.2 : la case « Téléchargés » était coupée au bord droit
+  /// d'un téléphone et le client ne la voyait pas).
+  final bool passeALaLigne;
+
   @override
   Widget build(BuildContext context) {
+    if (passeALaLigne) {
+      // Mêmes marges et mêmes écarts que la version qui défile : sur grand
+      // écran, tout tient sur une ligne et rien ne change visuellement.
+      return Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: espacementMoyen,
+          vertical: espacementPetit / 2,
+        ),
+        child: Wrap(
+          spacing: espacementPetit,
+          runSpacing: espacementPetit / 2,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: puces,
+        ),
+      );
+    }
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.symmetric(

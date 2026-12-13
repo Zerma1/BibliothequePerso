@@ -6,6 +6,15 @@
 > restent telles quelles ; la prochaine version de test est la **0.2.0-test** (règle du client :
 > chaque version de test a son propre numéro `X.Y.Z-test`, Z+1 à chaque nouvelle itération).
 
+## 0.8.2 — version de test (pré-version), Windows, Android et Linux (2026-12-13)
+
+Corrections trouvées par l'essai de la 0.8.1 sur émulateur Android 15. Plan de tests :
+`testUtilisateur/plan_de_tests_v0.8.2.md`.
+- `_LignePuces(passeALaLigne: true)` (Wrap) pour la ligne des catégories : case « Téléchargés »
+  visible sur un téléphone.
+- `EtatParametres.demanderNotificationsAuPremierDemarrage` : demande d'Android
+  (POST_NOTIFICATIONS) une seule fois au premier démarrage Android si le réglage arrière-plan est
+  activé ; mémoire dans `notifications.proposees`.
 ## 0.8.1 — version de test (pré-version), Windows, Android et Linux (2026-12-13)
 
 Retours du client sur la 0.8.0. Plan de tests : `testUtilisateur/plan_de_tests_v0.8.1.md`.
