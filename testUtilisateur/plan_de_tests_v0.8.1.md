@@ -40,7 +40,13 @@ l'application installée et ses données n'ont pas été touchées.
 
 - F1 : OK, la case « Téléchargés » est au bout de la ligne des filtres.
 - F2/F3 (bibliothèque vide) : OK, case cochée → « Aucun titre téléchargé. » ; décochée → retour
-  à la bibliothèque. Le cas avec des chapitres téléchargés reste à essayer.
+  à la bibliothèque.
+- Avec un vrai titre (One Punch-Man, MangaDex, ajouté sans liste) : téléchargement manuel du
+  chapitre 164.2 (83 pages, 85 s) sans aucune fenêtre ; case cochée pendant le téléchargement →
+  « Aucun titre téléchargé. », puis le titre apparaît **tout seul** à la fin (F4 de la 0.8.0 :
+  OK) ; avec la recherche « zzz » → aucun résultat, « punch » → le titre (F3 de la 0.8.0 : OK).
+- Remarque : pendant l'essai, le serveur de statistiques de MangaDex (`api.mangadex.network/report`)
+  répondait HTTP 522 (panne chez MangaDex) ; le téléchargement a quand même abouti.
 - A10 : OK, pas d'interrupteur « arrière-plan » sous Windows ; C1 : OK, « Ne pas télécharger sur
   une connexion limitée » présent avec l'explication pour ordinateur.
 - Non testé : la partie Android (section A) et le partage de connexion d'un téléphone (C2–C4).
