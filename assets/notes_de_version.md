@@ -1,3 +1,7 @@
+## 0.8.1 (2026-12-13)
+
+- **Télécharger automatiquement en arrière-plan** (Android, Paramètres, Téléchargements) : activé par défaut. Les téléchargements continuent quand vous quittez l'application (avec la notification de progression) et pendant les recherches automatiques de nouveaux chapitres. Désactivé, rien ne se télécharge en arrière-plan : les nouveaux chapitres se téléchargent à l'ouverture de l'application. La connexion limitée, la taille maximale et les règles de conservation restent respectées. La fenêtre qui proposait les notifications après le premier téléchargement est retirée.
+- **Filtre « Téléchargés »** : c'est maintenant une case à cocher, sur la même ligne que les autres filtres.
 ## 0.8.0 (2026-12-13)
 
 - **Téléchargements en arrière-plan (Android)** : une notification affiche la progression, et les téléchargements continuent quand vous quittez l'application. Android demande une fois l'autorisation d'afficher les notifications ; les téléchargements marchent aussi si vous refusez. Ils s'arrêtent si vous fermez l'application depuis la liste des applications récentes.

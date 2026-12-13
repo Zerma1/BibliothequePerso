@@ -1607,6 +1607,20 @@ class FauxServiceTelechargement implements ServiceTelechargement {
     return reponseDemandePermission;
   }
 
+  /// Valeur renvoyée par [telechargementArrierePlanAutorise] (0.8.1).
+  bool arrierePlanAutorise = false;
+
+  /// Appels à [appliquerReglageArrierePlan].
+  int nombreApplicationsArrierePlan = 0;
+
+  @override
+  Future<bool> telechargementArrierePlanAutorise() async => arrierePlanAutorise;
+
+  @override
+  Future<void> appliquerReglageArrierePlan() async {
+    nombreApplicationsArrierePlan++;
+  }
+
   /// Protections posées par le lecteur, par chapitre (compteur).
   final Map<int, int> protections = <int, int>{};
 
@@ -2006,7 +2020,31 @@ class FauxServiceParametres implements ServiceParametres {
     telechargementWifiSeulement = actif;
   }
 
-  /// Question de la notification des téléchargements déjà posée (0.8.0).
+  /// Réglage « Télécharger automatiquement en arrière-plan » enregistré
+  /// (faux stockage, 0.8.1 ; même valeur par défaut que le vrai service).
+  bool telechargementArrierePlan =
+      ServiceParametres.telechargementArrierePlanParDefaut;
+
+  /// Valeurs passées à [enregistrerTelechargementArrierePlan], dans l'ordre.
+  final List<bool> enregistrementsArrierePlan = <bool>[];
+
+  @override
+  Future<bool> chargerTelechargementArrierePlan() async =>
+      telechargementArrierePlan;
+
+  /// Appelé au début de [enregistrerTelechargementArrierePlan] (vérifie
+  /// l'ordre des appels, par exemple la permission demandée avant).
+  void Function()? avantEnregistrementArrierePlan;
+
+  @override
+  Future<void> enregistrerTelechargementArrierePlan(bool autorise) async {
+    avantEnregistrementArrierePlan?.call();
+    enregistrementsArrierePlan.add(autorise);
+    telechargementArrierePlan = autorise;
+  }
+
+  // Question de la notification (0.8.0) : plus utilisée par l'interface
+  // depuis la 0.8.1, gardée tant que le service l'expose.
   bool notificationsProposees = false;
 
   @override

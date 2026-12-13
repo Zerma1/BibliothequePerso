@@ -345,12 +345,66 @@ class ServiceParametres {
     );
   }
 
+  // ------------------------------------- Téléchargement en arrière-plan
+
+  /// Clé : « Télécharger automatiquement en arrière-plan » (0.8.1, retour
+  /// du client sur la 0.8.0), entier 1 (autorisé) ou 0 (refusé). Remplace la
+  /// question posée après le premier téléchargement : autorisé, la file
+  /// garde l'application en vie (service de premier plan Android, avec sa
+  /// notification) et la tâche de fond Android télécharge aussi ; refusé, on
+  /// ne télécharge que tant que l'application est ouverte. Dans les deux
+  /// cas, les réglages de stockage et de données (Wi-Fi seulement, taille
+  /// maximale, conservation, téléchargements simultanés) restent appliqués.
+  static const String cleTelechargementArrierePlan =
+      'telechargement.arriere_plan';
+
+  /// Autorisé tant que le client n'a rien choisi (décision du client,
+  /// 2026-12-13) : les téléchargements automatiques continuent comme avant
+  /// la 0.8.1 ; le client peut les couper dans les Paramètres.
+  static const bool telechargementArrierePlanParDefaut = true;
+
+  /// `true` si le client autorise le téléchargement automatique en
+  /// arrière-plan ([cleTelechargementArrierePlan]). Une valeur illisible
+  /// vaut [telechargementArrierePlanParDefaut].
+  ///
+  /// Sans cache : la tâche de fond Android (autre isolat) voit aussi le
+  /// choix du client.
+  Future<bool> chargerTelechargementArrierePlan() async {
+    final valeur = await _depot.chargerEntier(cleTelechargementArrierePlan);
+    // Lecture stricte, comme les autres réglages oui/non : seule une valeur
+    // écrite par l'application compte.
+    if (valeur == 1) return true;
+    if (valeur == 0) return false;
+    return telechargementArrierePlanParDefaut;
+  }
+
+  /// Autorise ou refuse le téléchargement automatique en arrière-plan
+  /// ([cleTelechargementArrierePlan]).
+  ///
+  /// N'agit pas sur la file : l'appelant lance ensuite
+  /// `ServiceTelechargement.appliquerReglageArrierePlan` pour qu'une file en
+  /// cours en tienne compte tout de suite.
+  Future<void> enregistrerTelechargementArrierePlan(bool autorise) async {
+    await _depot.enregistrerEntier(
+      cleTelechargementArrierePlan,
+      autorise ? 1 : 0,
+    );
+    _journaliser(
+      'Téléchargement automatique en arrière-plan '
+      '${autorise ? 'autorisé' : 'refusé'}',
+    );
+  }
+
   // ------------------------------------------- Notification des téléchargements
+  // Plus utilisée depuis la 0.8.1 : la question est remplacée par le réglage
+  // [cleTelechargementArrierePlan]. Gardée pour ne pas casser une base qui
+  // contient déjà la clé.
 
   /// Clé : `true` une fois la question « Afficher la progression des
   /// téléchargements dans une notification ? » posée au client (0.8.0),
   /// quelle que soit sa réponse. Elle n'est ainsi jamais reposée à chaque
   /// lancement.
+  // Plus utilisée depuis la 0.8.1
   static const String cleNotificationsProposees = 'notifications.proposees';
 
   /// Question pas encore posée tant que rien n'est enregistré.
@@ -359,6 +413,7 @@ class ServiceParametres {
   /// `true` si la question de la notification a déjà été posée
   /// ([cleNotificationsProposees]). Une valeur illisible vaut
   /// [notificationsProposeesParDefaut].
+  // Plus utilisée depuis la 0.8.1
   Future<bool> chargerNotificationsProposees() async {
     final valeur = await _depot.chargerEntier(cleNotificationsProposees);
     // Lecture stricte, comme les autres réglages oui/non : seule une valeur
@@ -370,6 +425,7 @@ class ServiceParametres {
 
   /// Retient que la question de la notification a été posée ([proposees]
   /// `true`), ou l'oublie pour la reposer (`false`).
+  // Plus utilisée depuis la 0.8.1
   Future<void> enregistrerNotificationsProposees(bool proposees) async {
     await _depot.enregistrerEntier(
       cleNotificationsProposees,

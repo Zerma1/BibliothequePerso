@@ -6,6 +6,15 @@
 > restent telles quelles ; la prochaine version de test est la **0.2.0-test** (règle du client :
 > chaque version de test a son propre numéro `X.Y.Z-test`, Z+1 à chaque nouvelle itération).
 
+## 0.8.1 — version de test (pré-version), Windows, Android et Linux (2026-12-13)
+
+Retours du client sur la 0.8.0. Plan de tests : `testUtilisateur/plan_de_tests_v0.8.1.md`.
+- Réglage `telechargement.arriere_plan` (vrai par défaut, décision du client) : service de
+  premier plan Android et téléchargements de la tâche de fond seulement s'il est vrai ;
+  `appliquerReglageArrierePlan` l'applique à la file en cours. La boîte
+  `proposition_notifications.dart` est supprimée (`notifications.proposees` n'est plus lue).
+- Filtre « Téléchargés » : case à cocher au lieu d'une puce.
+- E45 (recopie `/MIR` d'un paquet de test qui efface un bouchon).
 ## 0.8.0 — version de test (pré-version), Windows, Android et Linux (2026-12-13)
 
 Suggestions du client du 2026-12-13. Plan de tests : `testUtilisateur/plan_de_tests_v0.8.0.md`.

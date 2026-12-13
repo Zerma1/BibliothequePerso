@@ -2,6 +2,7 @@
 /// téléchargements et les paramètres.
 library;
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -16,7 +17,6 @@ import '../widgets/bandeau_nouveautes.dart';
 import '../widgets/bandeaux_dossier_chapitres.dart';
 import '../widgets/constantes_interface.dart';
 import '../widgets/mise_a_jour_application.dart';
-import '../widgets/proposition_notifications.dart';
 import '../widgets/textes.dart';
 import 'ecran_bibliotheque.dart';
 import 'ecran_mises_a_jour.dart';
@@ -109,7 +109,9 @@ class _EtatEcranAccueil extends State<EcranAccueil> {
         // Android : la permission des notifications a pu être accordée (ou
         // retirée) dans les réglages du téléphone pendant l'absence ; la
         // ligne des Paramètres suit sans relecture manuelle.
-        if (estAndroidPourNotifications) {
+        // `defaultTargetPlatform` plutôt que la plateforme du thème, figée
+        // d'un test à l'autre (E33/E34 du journal des erreurs).
+        if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
           context.read<EtatParametres?>()?.chargerNotifications();
         }
       },

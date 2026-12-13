@@ -3203,17 +3203,8 @@ abstract final class Textes {
 
   // ------------------------------- Notification de progression (0.8.0)
 
-  /// Titre de la petite boîte posée une fois, au premier téléchargement.
-  static const String titreDemandeNotifications = 'Notification';
-
-  /// Question de la petite boîte.
-  static const String questionNotifications =
-      'Afficher la progression des téléchargements dans une notification ?';
-
-  /// Bouton « Autoriser » (boîte et Paramètres).
+  /// Bouton « Autoriser » de la ligne des Paramètres.
   static const String autoriser = 'Autoriser';
-
-  // « Plus tard » : [plusTard], déjà défini (mise à jour de l'application).
 
   /// Ligne des Paramètres → Téléchargements (Android).
   static const String notificationProgression = 'Notification de progression';
@@ -3228,12 +3219,36 @@ abstract final class Textes {
       "Permission refusée : elle peut aussi être accordée dans les réglages "
       "Android de l'application.";
 
+  // -------- Téléchargement automatique en arrière-plan (Android, 0.8.1)
+
+  /// Interrupteur des Paramètres → Téléchargements (Android).
+  static const String telechargementArrierePlan =
+      'Télécharger automatiquement en arrière-plan';
+
+  /// Sous-titre de l'interrupteur.
+  static const String explicationTelechargementArrierePlan =
+      "Continue les téléchargements quand l'application passe en arrière-plan "
+      "(avec une notification de progression) et lors des vérifications "
+      "automatiques, même application fermée. Respecte la connexion limitée et "
+      "les limites de stockage.";
+
+  /// Message après le changement du réglage.
+  static String telechargementArrierePlanModifie(bool autorise) => autorise
+      ? 'Téléchargement en arrière-plan activé.'
+      : 'Téléchargement en arrière-plan désactivé.';
+
+  /// Message quand le réglage est activé mais la notification refusée.
+  static const String arrierePlanSansNotification =
+      "Téléchargement en arrière-plan activé, mais la progression ne "
+      "s'affichera pas : les notifications peuvent être autorisées dans les "
+      "réglages Android de l'application.";
+
   // ------------------------------------ Filtre « Téléchargés » (0.8.0)
 
-  /// Puce de la bibliothèque.
+  /// Case à cocher de la bibliothèque (une puce dans la 0.8.0).
   static const String filtreTelecharges = 'Téléchargés';
 
-  /// Info-bulle de la puce.
+  /// Info-bulle de la case à cocher.
   static const String aideFiltreTelecharges =
       'Seulement les titres avec des chapitres lisibles hors ligne';
 

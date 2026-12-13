@@ -16,7 +16,6 @@ import '../widgets/constantes_interface.dart';
 import '../widgets/indicateur_hors_ligne.dart';
 import '../widgets/messages.dart';
 import '../widgets/mode_plein_ecran.dart';
-import '../widgets/proposition_notifications.dart';
 import '../widgets/textes.dart';
 import '../widgets/vues_etat.dart';
 import 'ecran_navigateur.dart';
@@ -343,11 +342,6 @@ class _VueNonTelecharge extends StatelessWidget {
                   resultat,
                   succes: Textes.telechargementAjoute,
                 );
-                // Premier téléchargement de la session (Android) : propose
-                // la notification de progression, une seule fois.
-                if (resultat.estReussi) {
-                  await proposerNotificationsTelechargement(context);
-                }
               },
               icon: const Icon(Icons.download),
               label: Text(

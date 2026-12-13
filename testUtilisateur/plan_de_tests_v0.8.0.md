@@ -44,6 +44,8 @@ mettez vos captures dans `testUtilisateur/retour/v0.8.0/`.
 
 - Place de la puce « Téléchargés » : en fin de la ligne des catégories. La préférez-vous en tête
   de la ligne des listes (plus visible) ?
+  **Réponse du client (2026-12-13) : une case à cocher sur la même ligne que les filtres** (fait
+  sur `dev`, pour la prochaine version de test).
 - La boîte de notification apparaît après votre premier téléchargement lancé à la main (pas à
   l'ouverture de l'application). Cela vous va-t-il ?
 

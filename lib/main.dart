@@ -625,9 +625,12 @@ Future<void> _verifierEtTelechargerEnFond(ServicesApplication services) async {
       pile: pile,
     );
   }
-  // Téléchargements après la vérification, même si elle a échoué : les
-  // règles mettent en file les nouveaux chapitres des favoris et suivis, puis
-  // on attend la fin de la file avant de rendre la main à WorkManager.
+  // Téléchargements après la vérification, même si elle a échoué, et
+  // seulement si le client les autorise en arrière-plan (réglage, faux par
+  // défaut ; la vérification des mises à jour, elle, est toujours faite) :
+  // les règles mettent en file les nouveaux chapitres des favoris et suivis
+  // (stockage et consommation de données toujours respectés), puis on attend
+  // la fin de la file avant de rendre la main à WorkManager.
   // LIMITE : Android interrompt une tâche WorkManager au bout d'environ
   // 10 minutes ; les chapitres restants seront repris au passage suivant ou
   // à l'ouverture de l'application (reprise après interruption).
@@ -636,12 +639,20 @@ Future<void> _verifierEtTelechargerEnFond(ServicesApplication services) async {
   // d'unicité de la file évite les doublons de lignes, mais un chapitre peut
   // être téléchargé deux fois.
   try {
-    await services.serviceTelechargement.appliquerReglesATous();
-    await services.serviceTelechargement.lancerTraitement();
-    Journal.actuel.info(
-      CategorieJournal.telechargement,
-      'Tâche de fond : file de téléchargement traitée',
-    );
+    if (await services.serviceTelechargement
+        .telechargementArrierePlanAutorise()) {
+      await services.serviceTelechargement.appliquerReglesATous();
+      await services.serviceTelechargement.lancerTraitement();
+      Journal.actuel.info(
+        CategorieJournal.telechargement,
+        'Tâche de fond : file de téléchargement traitée',
+      );
+    } else {
+      Journal.actuel.info(
+        CategorieJournal.telechargement,
+        'Tâche de fond : téléchargements non autorisés (réglage)',
+      );
+    }
   } catch (erreur, pile) {
     Journal.actuel.erreur(
       CategorieJournal.telechargement,

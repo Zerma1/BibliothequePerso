@@ -310,6 +310,13 @@ void main() {
 
   testWidgets('À propos : version et crédit MangaDex', (tester) async {
     await afficher(tester);
+    // Liste construite à la demande : « À propos », en bas, peut être hors
+    // de la vue (réglages propres à Android en plus depuis la 0.8.1).
+    await tester.scrollUntilVisible(
+      find.text(Textes.creditMangaDexComplet),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
 
     expect(
       find.text(Textes.versionComplete(versionApplication)),

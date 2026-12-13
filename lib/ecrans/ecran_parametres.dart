@@ -441,6 +441,32 @@ class _SectionTelechargements extends StatelessWidget {
     }
   }
 
+  /// Interrupteur « Télécharger automatiquement en arrière-plan » (Android) :
+  /// l'état demande d'abord la permission des notifications puis enregistre
+  /// le réglage, même si elle est refusée ; dans ce cas, le message explique
+  /// que la progression ne s'affichera pas.
+  Future<void> _basculerArrierePlan(
+    BuildContext context,
+    EtatParametres etat,
+    bool autorise,
+  ) async {
+    final resultat = await etat.modifierTelechargementArrierePlan(autorise);
+    if (!context.mounted) return;
+    if (resultat.estReussi &&
+        resultat.donnee == true &&
+        etat.notificationsPermises == false) {
+      afficherMessage(context, Textes.arrierePlanSansNotification);
+      return;
+    }
+    afficherResultat(
+      context,
+      resultat,
+      succes: Textes.telechargementArrierePlanModifie(
+        resultat.donnee ?? autorise,
+      ),
+    );
+  }
+
   /// Interrupteur « Ne pas télécharger sur une connexion limitée » :
   /// enregistré, puis la
   /// tâche de fond Android reprend la contrainte réseau, puis la file est
@@ -530,6 +556,23 @@ class _SectionTelechargements extends StatelessWidget {
             onChanged: etat.estEnEnregistrementWifi
                 ? null
                 : (actif) => _basculerWifi(context, etat, actif),
+          ),
+          const Divider(),
+        ],
+        // Téléchargement en arrière-plan : Android seulement (service de
+        // premier plan avec notification). Placé avant la ligne de la
+        // notification, qui en montre la permission juste en dessous.
+        if (_estAndroid) ...<Widget>[
+          SwitchListTile(
+            key: const ValueKey<String>('interrupteur.arrierePlan'),
+            contentPadding: EdgeInsets.zero,
+            secondary: const Icon(Icons.download_for_offline_outlined),
+            title: const Text(Textes.telechargementArrierePlan),
+            subtitle: const Text(Textes.explicationTelechargementArrierePlan),
+            value: etat.telechargementArrierePlan,
+            onChanged: etat.estEnEnregistrementArrierePlan
+                ? null
+                : (autorise) => _basculerArrierePlan(context, etat, autorise),
           ),
           const Divider(),
         ],

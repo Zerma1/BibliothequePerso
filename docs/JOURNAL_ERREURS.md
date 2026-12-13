@@ -707,4 +707,13 @@ l'exécution de l'étiquette (ou lancer le workflow à la main) après tout ajou
 - **Cause racine** : sans Flutter en cache, l'action télécharge le .zip de Flutter et l'ouvre avec `unzip`. Depuis l'image 20261207.335 (windows-2025-vs2026 et windows-2022), Git for Windows 2.56.1.windows.2 ne fournit plus `C:\Program Files\Git\usr\bin\unzip.exe` (actions/runner-images#15504, subosito/flutter-action#408). La v0.7.1 avait sans doute trouvé Flutter en cache ; un lancement sur `dev` ne voit pas le cache de l'étiquette (cache propre à chaque ref) et télécharge.
 - **Solution appliquée** : étape « Remplacer unzip absent (tar.exe de Windows) » avant « Installer Flutter » : si `unzip` manque, un petit script `unzip` (accepte seulement `[-q] [-o] ARCHIVE -d DOSSIER`) confie l'extraction au `tar.exe` de Windows (bsdtar), comme le correctif proposé en amont (flutter-action#409). Rien n'est téléchargé. Écartés : ajouter `Git\usr\bin` au PATH (unzip n'y est plus), épingler `windows-2022`/`windows-2025` (images touchées aussi), `choco install unzip` (paquet tiers non épinglé).
 - **Prévention** : retirer l'étape quand l'action épinglée sait se passer d'unzip (#409 fusionné, SHA mis à jour). Une compilation verte peut venir d'un cache : un changement d'image du runner ne se voit qu'au premier téléchargement sans cache.
-- **Statut** : contourné (à confirmer par la relance du workflow sur `dev`).
+- **Statut** : contourné, confirmé le 2026-12-13 (exécution 49103574173 sur `dev` : Windows, Linux et Android compilés).
+
+### E45 — Tests locaux : Error when reading 'lib/stub_natif.dart' après une recopie
+- **Date(s)** : 2026-12-13 (0.8.1).
+- **Commande** : `robocopy <projet>\lib <scratchpad>\paquet_test_interface\lib /MIR /XF main.dart` puis `flutter test`.
+- **Erreur** : tous les fichiers de test échouent au chargement : `lib/main.dart:18:8: Error: Error when reading 'lib/stub_natif.dart'`.
+- **Cause racine** : dans le paquet de test, la copie de `main.dart` importe un bouchon `lib/stub_natif.dart` (à la place de tray_manager et launch_at_startup, contournement d'E16). `/MIR` supprime dans la cible tout fichier absent de la source : le bouchon, qui n'existe pas dans le projet, a été effacé. `/XF` protégeait `main.dart` mais pas le bouchon.
+- **Solution appliquée** : bouchon recopié depuis `scratchpad\stub_natif.dart` et recopie avec `/XF main.dart stub_natif.dart` ; 2795 tests réussis.
+- **Prévention** : dans un paquet de test qui a des fichiers propres (bouchons), toujours les lister dans `/XF` de la recopie `/MIR`.
+- **Statut** : résolu.
