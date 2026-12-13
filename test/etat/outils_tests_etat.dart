@@ -769,6 +769,16 @@ class FauxServiceBibliotheque implements ServiceBibliotheque {
   }
 
   @override
+  Future<Set<int>> chargerIdsTitresAvecChapitresTelecharges() async {
+    await _lire();
+    return Set<int>.of(idsTitresTelecharges);
+  }
+
+  /// Titres renvoyés par [chargerIdsTitresAvecChapitresTelecharges]
+  /// (filtre « Téléchargés », 0.8.0).
+  Set<int> idsTitresTelecharges = <int>{};
+
+  @override
   Future<Map<int, ChapitreAvecTitre>> chargerChapitresAvecTitre(
     Iterable<int> idsChapitres,
   ) async {
@@ -1575,6 +1585,26 @@ class FauxServiceTelechargement implements ServiceTelechargement {
   @override
   Future<void> reprendreSiReseauPermis() async {
     nombreReprisesReseau++;
+  }
+
+  /// Valeur renvoyée par [notificationsPermises] (0.8.0).
+  bool notificationsAutorisees = true;
+
+  /// Valeur renvoyée par [demanderPermissionNotifications] (et nouvelle
+  /// valeur de [notificationsAutorisees] après la demande).
+  bool reponseDemandePermission = true;
+
+  /// Appels à [demanderPermissionNotifications].
+  int nombreDemandesPermission = 0;
+
+  @override
+  Future<bool> notificationsPermises() async => notificationsAutorisees;
+
+  @override
+  Future<bool> demanderPermissionNotifications() async {
+    nombreDemandesPermission++;
+    notificationsAutorisees = reponseDemandePermission;
+    return reponseDemandePermission;
   }
 
   /// Protections posées par le lecteur, par chapitre (compteur).

@@ -153,6 +153,18 @@ const Duration attenteNouvelEssaiDossierInaccessible = Duration(minutes: 2);
 /// peu après le retour du Wi-Fi sans réveiller le téléphone sans cesse.
 const Duration intervalleVerificationReseau = Duration(seconds: 30);
 
+/// Linux (0.8.0) : délai maximal de la lecture du type de réseau par
+/// `nmcli` (deux commandes locales). La file attend cette réponse avant
+/// chaque chapitre : au-delà, le réseau est « inconnu » et le téléchargement
+/// permis.
+const Duration delaiLectureReseauLinux = Duration(seconds: 2);
+
+/// Notification des téléchargements (service de premier plan Android,
+/// 0.8.0) : écart minimal entre deux mises à jour. Le système limite de
+/// toute façon la fréquence des notifications ; une par seconde suffit à
+/// suivre l'avancement sans réveiller l'interface du système sans cesse.
+const Duration intervalleMiseAJourNotification = Duration(seconds: 1);
+
 /// Contrôle des archives manquantes sur un dossier choisi par le client
 /// (lecteur réseau, NAS) : au-delà de ce nombre d'archives manquantes
 /// d'affilée, le contrôle s'arrête sans rien remettre à « non téléchargé ».

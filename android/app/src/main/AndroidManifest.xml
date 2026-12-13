@@ -12,6 +12,19 @@
          Permission normale, accordée à l'installation. Déjà apportée par WorkManager, déclarée
          ici aussi car le code de l'application l'utilise directement. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <!-- FOREGROUND_SERVICE : téléchargements en arrière-plan (version 0.8.0). Le service de
+         premier plan ServiceTelechargementPremierPlan (NotificationTelechargement.kt) garde
+         l'application en vie pendant les téléchargements quand elle n'est plus à l'écran.
+         Permission normale, accordée à l'installation (exigée depuis Android 9). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <!-- FOREGROUND_SERVICE_DATA_SYNC : même service ; Android 14+ exige la permission
+         correspondant au type déclaré (foregroundServiceType="dataSync"), sinon le démarrage
+         échoue (SecurityException). Permission normale, accordée à l'installation. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <!-- POST_NOTIFICATIONS : notification « Téléchargements » (progression) du même service.
+         Android 13+ la demande à l'utilisateur (demanderPermissionNotifications) ; refusée,
+         les téléchargements continuent, seule la notification est cachée par le système. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application
         android:label="Bibliothèque perso"
         android:name="${applicationName}"
@@ -51,6 +64,14 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/fichiers_mise_a_jour" />
         </provider>
+        <!-- Service de premier plan des téléchargements (NotificationTelechargement.kt). Non
+             exporté : seule l'application le démarre. stopWithTask : arrêté si l'application
+             est retirée des applications récentes (le moteur Flutter disparaît avec elle). -->
+        <service
+            android:name=".ServiceTelechargementPremierPlan"
+            android:exported="false"
+            android:stopWithTask="true"
+            android:foregroundServiceType="dataSync" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

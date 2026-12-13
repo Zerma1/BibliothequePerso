@@ -12,5 +12,27 @@ class MainActivity : FlutterActivity() {
         // Réglage « Télécharger seulement en Wi-Fi » : type du réseau actif
         // (canal bibliotheque_perso/reseau, voir EtatReseau.kt).
         EtatReseau.enregistrer(flutterEngine.dartExecutor.binaryMessenger, this)
+        // Téléchargements en arrière-plan : service de premier plan et notification
+        // (canal bibliotheque_perso/notification_telechargement, voir
+        // NotificationTelechargement.kt).
+        NotificationTelechargement.enregistrer(flutterEngine.dartExecutor.binaryMessenger, this)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        // Réponse à la demande POST_NOTIFICATIONS ; les autres codes vont aux plugins.
+        if (!NotificationTelechargement.recevoirResultatPermission(requestCode, grantResults)) {
+            super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        }
+    }
+
+    override fun onDestroy() {
+        // Le moteur Flutter de l'activité (et donc les téléchargements) disparaît avec elle :
+        // le service de premier plan et sa notification ne doivent pas lui survivre.
+        NotificationTelechargement.arreterService(this)
+        super.onDestroy()
     }
 }

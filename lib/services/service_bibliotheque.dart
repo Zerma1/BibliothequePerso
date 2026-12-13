@@ -449,6 +449,14 @@ class ServiceBibliotheque {
     Iterable<int> idsChapitres,
   ) => _depotChapitres.chargerChapitresAvecTitre(idsChapitres);
 
+  /// Identifiants des titres qui ont au moins un chapitre lisible hors
+  /// ligne (archive téléchargée ou fichier importé), pour le filtre
+  /// « Téléchargés » de la bibliothèque (0.8.0). Une seule requête, sans
+  /// réseau ; comme les autres lectures, une erreur de la base remonte à
+  /// l'appelant (l'état de l'interface l'affiche).
+  Future<Set<int>> chargerIdsTitresAvecChapitresTelecharges() =>
+      _depotChapitres.chargerIdsTitresAvecChapitresTelecharges();
+
   /// Langues préférées d'un site (codes ISO 639-1, par ordre de préférence) :
   /// celles réglées pour [source], sinon [general] (le réglage général du
   /// client, `ServiceParametres.chargerLangues`), sinon [languesParDefaut].

@@ -62,7 +62,9 @@ import 'services/constantes_services.dart'
     show nomDossierRapports, codeSortieDesinstallationEchec;
 import 'services/service_ajout_site.dart';
 import 'services/service_bibliotheque.dart';
-import 'services/canal_reseau.dart' show CanalReseauAndroid;
+import 'services/canal_reseau.dart' show CanalReseauLinux, CanalReseauNatif;
+import 'services/notification_telechargement.dart'
+    show NotificationTelechargementAndroid;
 import 'donnees/constantes_donnees.dart' show nomFichierInstallationWindows;
 import 'services/service_categories.dart';
 import 'services/service_desinstallation.dart';
@@ -337,11 +339,21 @@ ServicesApplication assemblerServices(
     // (le chapitre ouvert dans le lecteur n'est connu que de l'application).
     estTacheDeFond: estTacheDeFond,
     // Réglage « Télécharger seulement en Wi-Fi » (ticket #15) : type du réseau
-    // lu par le canal de MainActivity (EtatReseau.kt). Ce canal n'existe pas
-    // dans la tâche de fond (pas d'activité) : la contrainte workmanager
-    // `NetworkType.unmetered` y prend le relais (planifierMisesAJourAndroid).
-    canalReseau: Platform.isAndroid && !estTacheDeFond
-        ? const CanalReseauAndroid()
+    // lu par le canal natif (Android : EtatReseau.kt de MainActivity ;
+    // Windows : windows/runner/etat_reseau.cpp), ou par NetworkManager sous
+    // Linux. Le canal Android n'existe pas dans la tâche de fond (pas
+    // d'activité) : la contrainte workmanager `NetworkType.unmetered` y prend
+    // le relais (planifierMisesAJourAndroid).
+    canalReseau: (Platform.isAndroid || Platform.isWindows) && !estTacheDeFond
+        ? const CanalReseauNatif()
+        : (Platform.isLinux && !estTacheDeFond
+              ? const CanalReseauLinux()
+              : null),
+    // Android : service de premier plan et notification « Téléchargements »
+    // pendant les téléchargements (NotificationTelechargement.kt de
+    // MainActivity), absent de la tâche de fond (pas d'activité).
+    notificationTelechargement: Platform.isAndroid && !estTacheDeFond
+        ? const NotificationTelechargementAndroid()
         : null,
   );
   final serviceDossierChapitres = ServiceDossierChapitres(

@@ -305,7 +305,8 @@ class ServiceParametres {
   /// Clé : « Télécharger seulement en Wi-Fi » (ticket #15, Android), entier
   /// 1 (activé) ou 0 (désactivé). Activé, la file de téléchargement attend
   /// un réseau non facturé avant de commencer chaque chapitre
-  /// (`ServiceTelechargement`, `CanalReseau`). Sans effet hors Android.
+  /// (`ServiceTelechargement`, `CanalReseau`). Android, Windows et Linux
+  /// (0.8.0) ; sans effet si le type de réseau est inconnu.
   static const String cleTelechargementWifiSeulement =
       'telechargement.wifi_seulement';
 

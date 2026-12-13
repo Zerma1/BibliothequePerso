@@ -47,6 +47,15 @@ Choix du client : **sans nouveau paquet**.
 - [x] Tâche de fond : `NetworkType.unmetered` (paquet `workmanager` déjà présent) quand le
   réglage est actif, sinon `NetworkType.connected` (`lib/main.dart`).
 
+### 0.8.0 — suggestions du client (2026-12-13, à valider)
+- [ ] Android : téléchargements qui continuent en arrière-plan avec une notification de
+  progression (service de premier plan Kotlin, type `dataSync`, sans nouveau paquet ;
+  permissions `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `POST_NOTIFICATIONS`
+  demandée à Android 13+). Accord du client attendu sur les permissions.
+- [ ] Windows et Linux : « Télécharger seulement en Wi-Fi » étendu aux PC : connexion
+  facturée à l'usage (partage de connexion d'un téléphone) détectée par le même canal
+  `bibliotheque_perso/reseau` (Windows : coût de la connexion WinRT ; Linux : propriété
+  « Metered » de NetworkManager via `nmcli`), repli « inconnu ».
 ### Version 1.y.z
 - [ ] Supprimer les sources préinscrites à l'installation sans supprimer leur prise en charge :
   l'utilisateur doit pouvoir ajouter lui-même les sites compatibles, dont ceux nécessitant une
