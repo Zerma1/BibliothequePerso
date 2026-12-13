@@ -2021,8 +2021,9 @@ class FauxServiceParametres implements ServiceParametres {
   }
 
   /// Réglage « Télécharger automatiquement en arrière-plan » enregistré
-  /// (faux stockage, 0.8.1 ; faux par défaut).
-  bool telechargementArrierePlan = false;
+  /// (faux stockage, 0.8.1 ; même valeur par défaut que le vrai service).
+  bool telechargementArrierePlan =
+      ServiceParametres.telechargementArrierePlanParDefaut;
 
   /// Valeurs passées à [enregistrerTelechargementArrierePlan], dans l'ordre.
   final List<bool> enregistrementsArrierePlan = <bool>[];

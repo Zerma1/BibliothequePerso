@@ -358,9 +358,10 @@ class ServiceParametres {
   static const String cleTelechargementArrierePlan =
       'telechargement.arriere_plan';
 
-  /// Refusé tant que le client n'a rien choisi (décision du client : une
-  /// autorisation explicite dans les Paramètres).
-  static const bool telechargementArrierePlanParDefaut = false;
+  /// Autorisé tant que le client n'a rien choisi (décision du client,
+  /// 2026-12-13) : les téléchargements automatiques continuent comme avant
+  /// la 0.8.1 ; le client peut les couper dans les Paramètres.
+  static const bool telechargementArrierePlanParDefaut = true;
 
   /// `true` si le client autorise le téléchargement automatique en
   /// arrière-plan ([cleTelechargementArrierePlan]). Une valeur illisible

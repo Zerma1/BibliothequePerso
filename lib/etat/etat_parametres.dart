@@ -754,7 +754,7 @@ class EtatParametres extends EtatNotifiant {
 
   /// `true` si le client autorise les téléchargements en arrière-plan
   /// (notification de premier plan) et pendant la tâche de fond Android
-  /// (faux par défaut). La connexion limitée et les
+  /// (vrai par défaut, décision du client). La connexion limitée et les
   /// limites de stockage restent appliquées par le service.
   bool get telechargementArrierePlan => _telechargementArrierePlan;
 

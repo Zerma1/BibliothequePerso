@@ -18,10 +18,10 @@ void main() {
 
   tearDown(() => base.close());
 
-  test("le téléchargement en arrière-plan est refusé tant que rien n'est "
-      'enregistré', () async {
-    expect(ServiceParametres.telechargementArrierePlanParDefaut, isFalse);
-    expect(await parametres.chargerTelechargementArrierePlan(), isFalse);
+  test("le téléchargement en arrière-plan est autorisé tant que rien n'est "
+      'enregistré (décision du client)', () async {
+    expect(ServiceParametres.telechargementArrierePlanParDefaut, isTrue);
+    expect(await parametres.chargerTelechargementArrierePlan(), isTrue);
   });
 
   test(
@@ -45,10 +45,13 @@ void main() {
     },
   );
 
-  test('une valeur illisible en base vaut « refusé »', () async {
+  test('une valeur illisible en base vaut la valeur par défaut', () async {
     await DepotParametres(base)
         .enregistrerEntier(ServiceParametres.cleTelechargementArrierePlan, 7);
-    expect(await parametres.chargerTelechargementArrierePlan(), isFalse);
+    expect(
+      await parametres.chargerTelechargementArrierePlan(),
+      ServiceParametres.telechargementArrierePlanParDefaut,
+    );
   });
 
   test('la clé du réglage est celle convenue avec la tâche de fond', () {

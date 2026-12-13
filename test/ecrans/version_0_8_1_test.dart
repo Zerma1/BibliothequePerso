@@ -32,16 +32,16 @@ void main() {
   // ------------------------------------------------------------------ État
 
   group('EtatParametres (téléchargement en arrière-plan)', () {
-    test('faux par défaut, lu au chargement', () async {
+    test('vrai par défaut (décision du client), lu au chargement', () async {
       final etat = EtatParametres(parametres, telechargement);
       addTearDown(etat.dispose);
-      expect(etat.telechargementArrierePlan, isFalse);
-      await etat.charger();
-      expect(etat.telechargementArrierePlan, isFalse);
-
-      parametres.telechargementArrierePlan = true;
+      expect(etat.telechargementArrierePlan, isTrue);
       await etat.charger();
       expect(etat.telechargementArrierePlan, isTrue);
+
+      parametres.telechargementArrierePlan = false;
+      await etat.charger();
+      expect(etat.telechargementArrierePlan, isFalse);
     });
 
     test('activation : permission demandée puis réglage enregistré', () async {
@@ -145,7 +145,7 @@ void main() {
       });
     }
 
-    testWidgets('sous Android : interrupteur visible, éteint par défaut, '
+    testWidgets('sous Android : interrupteur visible, allumé par défaut, '
         'avec son explication', (tester) async {
       simulerPlateforme(TargetPlatform.android);
       await afficherParametres(tester);
@@ -155,12 +155,13 @@ void main() {
         find.text(Textes.explicationTelechargementArrierePlan),
         findsOneWidget,
       );
-      expect(valeurInterrupteur(tester), isFalse);
+      expect(valeurInterrupteur(tester), isTrue);
     });
 
     testWidgets('sous Android : activation → permission demandée puis '
         'réglage enregistré', (tester) async {
       simulerPlateforme(TargetPlatform.android);
+      parametres.telechargementArrierePlan = false;
       telechargement
         ..notificationsAutorisees = false
         ..reponseDemandePermission = true;
@@ -183,6 +184,7 @@ void main() {
     testWidgets('sous Android : permission refusée → réglage vrai et message '
         'vers les réglages Android', (tester) async {
       simulerPlateforme(TargetPlatform.android);
+      parametres.telechargementArrierePlan = false;
       telechargement
         ..notificationsAutorisees = false
         ..reponseDemandePermission = false;
