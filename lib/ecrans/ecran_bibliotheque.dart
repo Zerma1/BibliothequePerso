@@ -262,7 +262,7 @@ class _EtatEcranBibliotheque extends State<EcranBibliotheque> {
 /// nombreuses), puis la ligne des catégories, réduite à « Toutes les
 /// catégories » et un entonnoir (retour du client : la rangée de toutes les
 /// catégories débordait), suivie du filtre de niveau de contenu et de la
-/// puce « Téléchargés ».
+/// case « Téléchargés ».
 class _BarreFiltres extends StatelessWidget {
   const _BarreFiltres({required this.etat});
 
@@ -368,14 +368,30 @@ class _BarreFiltres extends StatelessWidget {
             // « Téléchargés » (0.8.0) : se combine avec la liste, les
             // catégories et la recherche ; sert à retrouver de quoi lire
             // quand la connexion manque (lecture en base seulement).
-            FilterChip(
-              key: const ValueKey<String>('puce.telecharges'),
-              avatar: const Icon(Icons.offline_pin_outlined),
-              label: const Text(Textes.filtreTelecharges),
-              tooltip: Textes.aideFiltreTelecharges,
-              selected: etat.filtreTelecharges,
-              showCheckmark: false,
-              onSelected: etat.choisirFiltreTelecharges,
+            // Case à cocher plutôt que puce (choix du client, test 0.8.0) :
+            // toute la zone (case et texte) est cliquable.
+            Tooltip(
+              message: Textes.aideFiltreTelecharges,
+              child: InkWell(
+                key: const ValueKey<String>('case.telecharges'),
+                borderRadius: BorderRadius.circular(8),
+                onTap: () =>
+                    etat.choisirFiltreTelecharges(!etat.filtreTelecharges),
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Checkbox(
+                        value: etat.filtreTelecharges,
+                        onChanged: (cochee) =>
+                            etat.choisirFiltreTelecharges(cochee ?? false),
+                      ),
+                      const Text(Textes.filtreTelecharges),
+                    ],
+                  ),
+                ),
+              ),
             ),
           ],
         ),

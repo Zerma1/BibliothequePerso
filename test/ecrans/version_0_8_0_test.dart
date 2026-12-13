@@ -569,7 +569,7 @@ void main() {
       await tester.pump();
     }
 
-    final puce = find.byKey(const ValueKey<String>('puce.telecharges'));
+    final puce = find.byKey(const ValueKey<String>('case.telecharges'));
 
     testWidgets('n\'affiche que les titres téléchargés, se combine avec la '
         'recherche et se retire', (tester) async {
@@ -585,7 +585,14 @@ void main() {
 
       await tester.tap(puce);
       await tester.pumpAndSettle();
-      expect(tester.widget<FilterChip>(puce).selected, isTrue);
+      expect(
+        tester
+            .widget<Checkbox>(
+              find.descendant(of: puce, matching: find.byType(Checkbox)),
+            )
+            .value,
+        isTrue,
+      );
       expect(find.byType(CarteTitre), findsNWidgets(2));
       expect(find.text('Solo Leveling'), findsNothing);
 
