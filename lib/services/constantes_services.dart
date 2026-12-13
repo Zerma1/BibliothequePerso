@@ -165,6 +165,31 @@ const Duration delaiLectureReseauLinux = Duration(seconds: 2);
 /// suivre l'avancement sans réveiller l'interface du système sans cesse.
 const Duration intervalleMiseAJourNotification = Duration(seconds: 1);
 
+// Textes de la notification des téléchargements. Exception à la règle
+// « tout texte affiché dans lib/widgets/textes.dart » (PLAYBOOK.md
+// section 8) : la notification est remplie par ServiceTelechargement, et un
+// service ne peut pas importer lib/widgets/ (sens des dépendances, section
+// 4). Ils sont regroupés ici pour rester faciles à retrouver et à traduire.
+
+/// Titre de la notification des téléchargements.
+const String titreNotificationTelechargements = 'Téléchargements en cours';
+
+/// Texte de démarrage quand le nombre de chapitres est illisible.
+const String texteNotificationPreparation = 'Préparation des chapitres';
+
+/// Texte de démarrage : « 3 chapitres en attente ».
+String texteNotificationEnAttente(int restants) =>
+    '$restants chapitre${restants > 1 ? 's' : ''} en attente';
+
+/// Texte d'avancement : « « Titre » : 2 sur 5 chapitres traités » (sans le
+/// titre si [nomTitre] est `null`).
+String texteNotificationAvancement(int fait, int total, String? nomTitre) {
+  final avancement =
+      '$fait sur $total chapitre${total > 1 ? 's' : ''} '
+      'traité${fait > 1 ? 's' : ''}';
+  return nomTitre == null ? avancement : '« $nomTitre » : $avancement';
+}
+
 /// Contrôle des archives manquantes sur un dossier choisi par le client
 /// (lecteur réseau, NAS) : au-delà de ce nombre d'archives manquantes
 /// d'affilée, le contrôle s'arrête sans rien remettre à « non téléchargé ».

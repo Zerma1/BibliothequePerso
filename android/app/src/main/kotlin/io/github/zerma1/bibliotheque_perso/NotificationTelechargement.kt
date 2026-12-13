@@ -37,15 +37,17 @@ import io.flutter.plugin.common.MethodChannel
  *   (barre de progression fait/total, indéterminée si total == 0). false si le service ne
  *   tourne pas (aucune notification orpheline n'est créée).
  * - `arreter` -> Boolean (true) : service arrêté, notification retirée.
- * - `notificationsPermises` -> Boolean : POST_NOTIFICATIONS accordée (true sous Android 13).
+ * - `notificationsPermises` -> Boolean : POST_NOTIFICATIONS accordée (toujours true avant
+ *   Android 13, API < 33, où cette permission n'existe pas).
  * - `demanderPermissionNotifications` -> Boolean : demande POST_NOTIFICATIONS par l'activité
- *   et renvoie la réponse (true sous Android 13 ou si déjà accordée). Erreur
- *   `demande_en_cours` si une demande attend déjà la réponse de l'utilisateur.
+ *   et renvoie la réponse (true avant Android 13, API < 33, ou si déjà accordée ; false si
+ *   l'activité se termine avant la réponse). Erreur `demande_en_cours` si une demande attend
+ *   déjà la réponse de l'utilisateur.
  *
  * Sans POST_NOTIFICATIONS (Android 13+), le service tourne quand même : le système cache
  * seulement sa notification.
  */
-class NotificationTelechargement(private val activite: Activity) :
+class NotificationTelechargement(val activite: Activity) :
     MethodChannel.MethodCallHandler {
 
     companion object {
@@ -73,18 +75,39 @@ class NotificationTelechargement(private val activite: Activity) :
         }
 
         /**
-         * Arrête le service s'il tourne (fin de MainActivity : le moteur Flutter, donc les
-         * téléchargements, disparaissent avec elle ; la notification ne doit pas rester).
+         * Arrête le service s'il tourne (méthode `arreter`, fin de MainActivity : le moteur
+         * Flutter, donc les téléchargements, disparaissent avec elle ; la notification ne doit
+         * pas rester).
+         *
+         * Démarrage demandé mais onStartCommand pas encore appelé : surtout pas de
+         * stopService, qui ferait planter l'application (« Context.startForegroundService()
+         * did not then call Service.startForeground() »). L'arrêt est seulement noté
+         * ([ServiceTelechargementPremierPlan.arretDemande]) : onStartCommand passe d'abord en
+         * premier plan, comme Android l'exige, puis s'arrête aussitôt.
          */
         fun arreterService(contexte: Context) {
-            if (ServiceTelechargementPremierPlan.enCours ||
-                ServiceTelechargementPremierPlan.demarrageDemande
-            ) {
-                ServiceTelechargementPremierPlan.demarrageDemande = false
-                contexte.stopService(
-                    Intent(contexte, ServiceTelechargementPremierPlan::class.java),
-                )
+            val service = ServiceTelechargementPremierPlan
+            if (service.demarrageDemande && !service.enCours) {
+                service.arretDemande = true
+                return
             }
+            if (service.enCours) {
+                // Tout de suite (et non dans onDestroy, appelé plus tard) : un `demarrer`
+                // immédiatement après doit redemander un démarrage.
+                service.enCours = false
+                contexte.stopService(Intent(contexte, ServiceTelechargementPremierPlan::class.java))
+            }
+        }
+
+        /**
+         * Fin de MainActivity : le gestionnaire n'est plus utilisable et une demande de
+         * permission en attente ne recevra jamais de réponse (réponse false).
+         */
+        fun liberer(activite: Activity) {
+            val actuel = gestionnaire ?: return
+            if (actuel.activite !== activite) return
+            actuel.repondreDemande(false)
+            gestionnaire = null
         }
     }
 
@@ -112,11 +135,12 @@ class NotificationTelechargement(private val activite: Activity) :
             resultat.error("argument_invalide", "Arguments « titre » et « texte » attendus.", null)
             return
         }
+        val service = ServiceTelechargementPremierPlan
+        // Un arrêt noté pendant un démarrage en cours est annulé : le service reste.
+        service.arretDemande = false
         // Le service lit ce contenu au démarrage (onStartCommand).
-        ServiceTelechargementPremierPlan.afficher(activite, titre, texte, 0, 0)
-        if (ServiceTelechargementPremierPlan.enCours ||
-            ServiceTelechargementPremierPlan.demarrageDemande
-        ) {
+        service.afficher(activite, titre, texte, 0, 0)
+        if (service.enCours || service.demarrageDemande) {
             // Déjà en premier plan (ou en cours de démarrage) : pas de nouveau démarrage, qui
             // pourrait être refusé si l'application est en arrière-plan.
             resultat.success(true)
@@ -125,7 +149,10 @@ class NotificationTelechargement(private val activite: Activity) :
         val intention = Intent(activite, ServiceTelechargementPremierPlan::class.java)
         try {
             ContextCompat.startForegroundService(activite, intention)
-            ServiceTelechargementPremierPlan.demarrageDemande = true
+            service.demarrageDemande = true
+            // Nouvelle génération : le onDestroy d'une instance précédente (arrêt juste
+            // avant) ne remet plus les repères à zéro.
+            service.generation++
             resultat.success(true)
         } catch (e: IllegalStateException) {
             // Android 12+ : ForegroundServiceStartNotAllowedException (sous-classe de
@@ -181,7 +208,10 @@ class NotificationTelechargement(private val activite: Activity) :
     }
 }
 
-/** POST_NOTIFICATIONS accordée (toujours vrai sous Android 13, où elle n'existe pas). */
+/**
+ * POST_NOTIFICATIONS accordée (toujours vrai avant Android 13, API < 33, où cette permission
+ * n'existe pas).
+ */
 fun notificationsPermises(contexte: Context): Boolean =
     Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
         ContextCompat.checkSelfPermission(contexte, Manifest.permission.POST_NOTIFICATIONS) ==
@@ -205,10 +235,15 @@ class ServiceTelechargementPremierPlan : Service() {
         private const val ID_NOTIFICATION = 0xB1B3
         private const val ETIQUETTE = "BibliothequePerso"
 
-        /** Le service tourne en premier plan (entre onStartCommand et onDestroy). */
+        // Repères partagés entre le canal et le service. Tous sont lus et écrits sur le fil
+        // principal (appels du canal et cycle de vie du service) ; @Volatile par prudence.
+
+        /**
+         * Le service tourne en premier plan (de onStartCommand réussi jusqu'à `arreter` ou
+         * onDestroy). Remis à false tout de suite par `arreter` (voir arreterService).
+         */
         @Volatile
         var enCours = false
-            private set
 
         /**
          * Démarrage demandé (startForegroundService) mais onStartCommand pas encore appelé :
@@ -216,6 +251,21 @@ class ServiceTelechargementPremierPlan : Service() {
          */
         @Volatile
         var demarrageDemande = false
+
+        /**
+         * Arrêt demandé pendant [demarrageDemande] : onStartCommand passe en premier plan
+         * (obligatoire) puis s'arrête aussitôt. Remis à false par `demarrer`.
+         */
+        @Volatile
+        var arretDemande = false
+
+        /**
+         * Numéro du dernier démarrage demandé. Une instance ne remet les repères à zéro dans
+         * onDestroy que si elle correspond au dernier démarrage : le onDestroy tardif d'une
+         * instance arrêtée juste avant un nouveau `demarrer` ne doit pas effacer ce dernier.
+         */
+        @Volatile
+        var generation = 0
 
         /** Dernier contenu demandé par Dart, repris par onStartCommand. */
         @Volatile
@@ -307,13 +357,20 @@ class ServiceTelechargementPremierPlan : Service() {
         }
     }
 
+    /** Démarrage ([generation]) auquel cette instance correspond ; -1 avant onStartCommand. */
+    private var generationInstance = -1
+
     override fun onBind(intention: Intent?): IBinder? = null
 
     override fun onStartCommand(intention: Intent?, drapeaux: Int, idDemarrage: Int): Int {
+        generationInstance = generation
         demarrageDemande = false
         // Contenu le plus récent : une mise à jour a pu arriver depuis « demarrer ».
         val actuel = contenu
         val notification = construire(this, actuel.titre, actuel.texte, actuel.fait, actuel.total)
+        // Toujours appeler startForeground d'abord, même si un arrêt est déjà demandé : un
+        // service lancé par startForegroundService puis arrêté sans startForeground fait
+        // planter l'application.
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(
@@ -324,21 +381,49 @@ class ServiceTelechargementPremierPlan : Service() {
             } else {
                 startForeground(ID_NOTIFICATION, notification)
             }
-            enCours = true
         } catch (e: IllegalStateException) {
-            // Android 12+ : ForegroundServiceStartNotAllowedException (démarrage tardif,
-            // quota dataSync d'Android 15 épuisé…). Le côté Dart continue sans service.
-            Log.w(ETIQUETTE, "Service de premier plan refusé : ${e.message}")
-            stopSelf()
+            // Android 12+ : ForegroundServiceStartNotAllowedException (quota dataSync
+            // d'Android 15 épuisé…). Le côté Dart continue sans service.
+            refuser(e)
             return START_NOT_STICKY
         } catch (e: SecurityException) {
-            Log.w(ETIQUETTE, "Service de premier plan refusé : ${e.message}")
+            // Permission de type absente (ne devrait pas arriver : déclarée au manifeste).
+            refuser(e)
+            return START_NOT_STICKY
+        }
+        if (arretDemande) {
+            // `arreter` (ou fin de l'activité) pendant le démarrage : arrêt immédiat, une fois
+            // l'obligation de premier plan remplie.
+            arretDemande = false
+            arreterPremierPlan()
             stopSelf()
             return START_NOT_STICKY
         }
+        enCours = true
         // Pas de redémarrage automatique : sans le moteur Flutter de l'activité, il n'y a
         // rien à télécharger.
         return START_NOT_STICKY
+    }
+
+    /**
+     * startForeground a levé une exception : le service s'arrête.
+     *
+     * Choix le plus sûr : startForeground a bien été appelé avant stopSelf. D'après le code
+     * d'Android (ActiveServices.setServiceForegroundInnerLocked), l'attente « premier plan
+     * exigé » du système est levée au début de cet appel, avant le contrôle qui refuse le
+     * premier plan ; stopSelf ne déclenche donc plus le plantage « did not then call
+     * Service.startForeground() ». Ne pas appeler stopSelf laisserait un service ordinaire
+     * qu'Android arrête de toute façon en arrière-plan.
+     * LIMITE : comportement lu dans le code d'Android, non reproduit sur un appareil (quota
+     * dataSync d'Android 15 difficile à épuiser en test).
+     */
+    private fun refuser(e: RuntimeException) {
+        Log.w(ETIQUETTE, "Service de premier plan refusé : ${e.message}")
+        if (generationInstance == generation) {
+            enCours = false
+            arretDemande = false
+        }
+        stopSelf()
     }
 
     /** Android 15+ : quota dataSync atteint (voir LIMITE plus haut). */
@@ -348,7 +433,11 @@ class ServiceTelechargementPremierPlan : Service() {
         stopSelf()
     }
 
-    /** Application retirée des applications récentes : le moteur Flutter disparaît. */
+    /**
+     * Filet de sécurité : avec stopWithTask="true" (manifeste), Android arrête lui-même le
+     * service quand l'application est retirée des applications récentes, et cette méthode
+     * n'est normalement pas appelée.
+     */
     override fun onTaskRemoved(intentionRacine: Intent?) {
         arreterPremierPlan()
         stopSelf()
@@ -360,9 +449,16 @@ class ServiceTelechargementPremierPlan : Service() {
         super.onDestroy()
     }
 
+    /**
+     * Retire la notification et quitte le premier plan. Les repères partagés ne sont remis à
+     * zéro que si cette instance correspond au dernier démarrage demandé ([generation]).
+     */
     private fun arreterPremierPlan() {
-        enCours = false
-        demarrageDemande = false
+        if (generationInstance == generation) {
+            enCours = false
+            demarrageDemande = false
+            arretDemande = false
+        }
         // minSdk 24 : stopForeground(Int) toujours disponible.
         stopForeground(STOP_FOREGROUND_REMOVE)
     }

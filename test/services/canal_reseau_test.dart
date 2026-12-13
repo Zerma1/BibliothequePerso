@@ -241,6 +241,25 @@ void main() {
       );
     });
 
+    test('une sortie qui n\'est pas de l\'UTF-8 valide est lue sans erreur, '
+        'les octets fautifs remplacés', () async {
+      // 0xFF et 0xC3 seul ne sont jamais de l'UTF-8 valide.
+      final texte = await lireSortieCommande(
+        Stream<List<int>>.fromIterable(<List<int>>[
+          <int>[0x6E, 0x6F, 0xFF],
+          <int>[0xC3],
+        ]),
+      );
+      expect(texte, startsWith('no'));
+      expect(texte, contains('�'));
+      // Sortie abîmée : le type de réseau reste lisible ou devient inconnu,
+      // jamais une exception.
+      expect(
+        CanalReseauLinux.typeDepuisFacturation('GENERAL.METERED:$texte'),
+        isA<TypeReseau>(),
+      );
+    });
+
     test('la première connexion activée hors bouclage est retenue', () {
       expect(CanalReseauLinux.interfacePrincipale(_wifiActif), 'wlp2s0');
       expect(

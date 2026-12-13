@@ -23,8 +23,9 @@ void main() {
     WidgetTester tester, {
     bool avecJournal = true,
     double largeur = 900,
+    double hauteur = 5000,
   }) async {
-    tester.view.physicalSize = Size(largeur, 5000);
+    tester.view.physicalSize = Size(largeur, hauteur);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
@@ -173,7 +174,9 @@ void main() {
   testWidgets('écran étroit : la section tient sans débordement', (
     tester,
   ) async {
-    await afficher(tester, largeur: 360);
+    // Plus haute : à 360 px, les sections dépliées au-dessus (0.8.0 : ligne
+    // « Notification de progression ») repoussent le journal plus bas.
+    await afficher(tester, largeur: 360, hauteur: 8000);
 
     expect(find.text(Textes.exporterJournalSemaine), findsOneWidget);
     expect(tester.takeException(), isNull);

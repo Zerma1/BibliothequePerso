@@ -331,14 +331,31 @@ Future<ProcessResult> executerCommandeSysteme(
     arguments,
     environment: const <String, String>{'LC_ALL': 'C', 'LANG': 'C'},
   );
-  final sortie = processus.stdout.transform(utf8.decoder).join();
-  final erreurs = processus.stderr.transform(utf8.decoder).join();
+  final sortie = lireSortieCommande(processus.stdout);
+  final erreurs = lireSortieCommande(processus.stderr);
   try {
     final code = await processus.exitCode.timeout(delai);
-    return ProcessResult(processus.pid, code, await sortie, await erreurs);
+    // Les deux lectures sont attendues ensemble : si l'une échoue, l'autre
+    // n'est pas laissée sans écouteur (erreur asynchrone orpheline).
+    final textes = await Future.wait<String>(<Future<String>>[
+      sortie,
+      erreurs,
+    ], eagerError: false);
+    return ProcessResult(processus.pid, code, textes[0], textes[1]);
   } on TimeoutException {
     // Une commande bloquée (D-Bus muet) ne doit pas rester en mémoire.
     processus.kill();
+    // Lectures abandonnées : leurs erreurs éventuelles (flux coupé par
+    // l'arrêt du processus) sont absorbées au lieu de remonter comme
+    // erreurs non attrapées de la zone.
+    unawaited(sortie.then((_) {}, onError: (_) {}));
+    unawaited(erreurs.then((_) {}, onError: (_) {}));
     rethrow;
   }
 }
+
+/// Lit tout le texte d'une sortie de commande. Les octets qui ne sont pas
+/// de l'UTF-8 valide sont remplacés par U+FFFD au lieu de faire échouer la
+/// lecture : la sortie devient au pire illisible (réseau « inconnu »).
+Future<String> lireSortieCommande(Stream<List<int>> flux) =>
+    flux.transform(const Utf8Decoder(allowMalformed: true)).join();

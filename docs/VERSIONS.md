@@ -6,6 +6,19 @@
 > restent telles quelles ; la prochaine version de test est la **0.2.0-test** (règle du client :
 > chaque version de test a son propre numéro `X.Y.Z-test`, Z+1 à chaque nouvelle itération).
 
+## 0.8.0 — version de test (pré-version), Windows, Android et Linux (2026-12-13)
+
+Suggestions du client du 2026-12-13. Plan de tests : `testUtilisateur/plan_de_tests_v0.8.0.md`.
+- Android : service de premier plan `dataSync` (`NotificationTelechargement.kt`, canal
+  `bibliotheque_perso/notification_telechargement`), permissions `FOREGROUND_SERVICE`,
+  `FOREGROUND_SERVICE_DATA_SYNC`, `POST_NOTIFICATIONS` (accord du client) ; notification mise
+  à jour au plus une fois par seconde ; proposée une seule fois (`notifications.proposees`).
+- Réseau facturé : canal `bibliotheque_perso/reseau` implémenté sous Windows (C++/WinRT,
+  `etat_reseau.cpp`) ; Linux par `nmcli` (`CanalReseauLinux`) ; réglage visible sur les trois
+  plateformes.
+- Filtre « Téléchargés » : `chargerIdsTitresAvecChapitresTelecharges` (une requête :
+  `est_telecharge` UNION fichiers importés).
+- CI : étape « Remplacer unzip absent (tar.exe de Windows) » (E44).
 ## 0.7.1 — version de test (pré-version), Windows, Android et Linux (2026-12-08)
 
 Fonctions prévues pour la 0.7.0, livrées en 0.7.1 (dérogation unique du client à la règle Y+1,

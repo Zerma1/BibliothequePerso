@@ -373,7 +373,8 @@ class ServiceTelechargement {
   /// Voir le paramètre `estTacheDeFond` du constructeur.
   final bool? _estTacheDeFondImpose;
 
-  /// Type du réseau actif (Android), ou `null` : « Télécharger seulement en
+  /// Type du réseau actif (Android, Windows et Linux), ou `null` :
+  /// « Télécharger seulement en
   /// Wi-Fi » est alors sans effet.
   final CanalReseau? _canalReseau;
 
@@ -1177,9 +1178,6 @@ class ServiceTelechargement {
     }
   }
 
-  /// Titre de la notification des téléchargements.
-  static const String _titreNotification = 'Téléchargements en cours';
-
   /// Ajoute un appel à la notification, après ceux déjà demandés. Jamais
   /// attendu par la file et ne lève jamais : un échec de la notification ne
   /// change rien aux téléchargements.
@@ -1229,10 +1227,10 @@ class ServiceTelechargement {
     _enchainerNotification((notification) async {
       final restants = await _compterChapitresRestants();
       _notificationAffichee = await notification.demarrer(
-        titre: _titreNotification,
+        titre: titreNotificationTelechargements,
         texte: restants == null
-            ? 'Préparation des chapitres'
-            : '$restants chapitre${restants > 1 ? 's' : ''} en attente',
+            ? texteNotificationPreparation
+            : texteNotificationEnAttente(restants),
       );
     });
   }
@@ -1274,12 +1272,9 @@ class ServiceTelechargement {
       if (!_notificationAffichee) return;
       final restants = await _compterChapitresRestants();
       final total = fait + (restants ?? 0);
-      final avancement =
-          '$fait sur $total chapitre${total > 1 ? 's' : ''} '
-          'traité${fait > 1 ? 's' : ''}';
       await notification.mettreAJour(
-        titre: _titreNotification,
-        texte: nom == null ? avancement : '« $nom » : $avancement',
+        titre: titreNotificationTelechargements,
+        texte: texteNotificationAvancement(fait, total, nom),
         fait: fait,
         total: total,
       );

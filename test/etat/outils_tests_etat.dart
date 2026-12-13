@@ -2006,6 +2006,17 @@ class FauxServiceParametres implements ServiceParametres {
     telechargementWifiSeulement = actif;
   }
 
+  /// Question de la notification des téléchargements déjà posée (0.8.0).
+  bool notificationsProposees = false;
+
+  @override
+  Future<bool> chargerNotificationsProposees() async => notificationsProposees;
+
+  @override
+  Future<void> enregistrerNotificationsProposees(bool proposees) async {
+    notificationsProposees = proposees;
+  }
+
   /// Nombre de téléchargements simultanés « enregistré ».
   int telechargementsSimultanes =
       ServiceParametres.telechargementsSimultanesParDefautClient;

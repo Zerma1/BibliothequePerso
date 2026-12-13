@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 
 import '../etat/etat_dossier_chapitres.dart';
 import '../etat/etat_mises_a_jour.dart';
+import '../etat/etat_parametres.dart';
 import '../etat/etat_parutions.dart';
 import '../etat/etat_telechargements.dart';
 import '../etat/etat_tickets.dart';
@@ -15,6 +16,7 @@ import '../widgets/bandeau_nouveautes.dart';
 import '../widgets/bandeaux_dossier_chapitres.dart';
 import '../widgets/constantes_interface.dart';
 import '../widgets/mise_a_jour_application.dart';
+import '../widgets/proposition_notifications.dart';
 import '../widgets/textes.dart';
 import 'ecran_bibliotheque.dart';
 import 'ecran_mises_a_jour.dart';
@@ -104,6 +106,12 @@ class _EtatEcranAccueil extends State<EcranAccueil> {
         // Le NAS a pu être rallumé (ou éteint) pendant la veille : le
         // bandeau suit tout de suite. Absent dans les tests sans service.
         context.read<EtatDossierChapitres?>()?.verifierAcces();
+        // Android : la permission des notifications a pu être accordée (ou
+        // retirée) dans les réglages du téléphone pendant l'absence ; la
+        // ligne des Paramètres suit sans relecture manuelle.
+        if (estAndroidPourNotifications) {
+          context.read<EtatParametres?>()?.chargerNotifications();
+        }
       },
     );
   }

@@ -20,6 +20,7 @@ import 'description_erreur.dart';
 import 'etat_categories.dart';
 import 'etat_lus_recemment.dart';
 import 'etat_titre.dart';
+import 'limiteur_relectures.dart';
 
 /// État d'une catégorie dans le filtre de la bibliothèque (trois états,
 /// demande du client) : sans effet, exigée, ou interdite.
@@ -95,6 +96,125 @@ class EtatBibliotheque extends EtatNotifiant {
 
   /// Promesse rendue aux appels de [modifierRecherche] en attente.
   Completer<void>? _rechercheEnAttente;
+
+  // ------------------------------------------- Filtre « Téléchargés » (0.8.0)
+
+  bool _filtreTelecharges = false;
+
+  /// Titres ayant au moins un chapitre lisible hors ligne, lus en une
+  /// requête à chaque chargement tant que le filtre est actif.
+  Set<int> _idsTelecharges = const <int>{};
+
+  /// Titres de la dernière lecture avant le filtre « Téléchargés » : après
+  /// un téléchargement, le filtre est réappliqué sans relire la
+  /// bibliothèque.
+  List<Titre> _titresAvantFiltreTelecharges = const <Titre>[];
+
+  /// Abonnement aux changements de la file, seulement pendant que le filtre
+  /// est actif (une fin de téléchargement fait apparaître le titre).
+  StreamSubscription<void>? _abonnementTelechargements;
+  LimiteurRelectures? _limiteurTelecharges;
+
+  /// `true` si seuls les titres ayant un chapitre téléchargé (ou enregistré
+  /// depuis le navigateur) sont affichés.
+  bool get filtreTelecharges => _filtreTelecharges;
+
+  /// `true` si le filtre « Téléchargés » est actif et qu'aucun titre n'a de
+  /// chapitre lisible hors ligne.
+  bool get aucunTitreTelecharge =>
+      _filtreTelecharges && _idsTelecharges.isEmpty;
+
+  /// Active ou retire le filtre « Téléchargés », puis recharge (une seule
+  /// requête de plus, en base : marche hors ligne).
+  Future<void> choisirFiltreTelecharges(bool actif) {
+    _filtreTelecharges = actif;
+    if (actif) {
+      _suivreTelechargements();
+    } else {
+      _arreterSuiviTelechargements();
+      _idsTelecharges = const <int>{};
+    }
+    return charger();
+  }
+
+  void _suivreTelechargements() {
+    final service = _serviceTelechargement;
+    if (service == null || _abonnementTelechargements != null) return;
+    final limiteur = LimiteurRelectures(
+      relire: () => unawaited(_relireIdsTelecharges()),
+      estActif: () => service.estEnCours,
+      intervalle: intervalleRelectureFile,
+    );
+    _limiteurTelecharges = limiteur;
+    _abonnementTelechargements = service.changements.listen(
+      (_) => limiteur.demander(),
+    );
+  }
+
+  void _arreterSuiviTelechargements() {
+    _limiteurTelecharges?.annuler();
+    _limiteurTelecharges = null;
+    unawaited(_abonnementTelechargements?.cancel());
+    _abonnementTelechargements = null;
+  }
+
+  /// Après un changement de la file : relit seulement les identifiants et
+  /// réapplique le filtre sur la dernière lecture (pas de relecture des
+  /// titres, aucune lecture par titre).
+  ///
+  /// Pendant un [charger] (ou si un chargement a commencé pendant la
+  /// lecture), la relecture est reportée à la fin de ce chargement : elle
+  /// filtrerait sinon l'ancienne lecture et pourrait écraser le résultat du
+  /// chargement, ou être écrasée par lui avec des identifiants plus anciens.
+  Future<void> _relireIdsTelecharges() async {
+    if (!_filtreTelecharges || estLibere) return;
+    if (_estEnChargement) {
+      _relectureIdsReportee = true;
+      return;
+    }
+    final numero = _numeroChargement;
+    try {
+      final ids = await _service.chargerIdsTitresAvecChapitresTelecharges();
+      if (!_filtreTelecharges || estLibere) return;
+      if (_estEnChargement || numero != _numeroChargement) {
+        _relectureIdsReportee = true;
+        if (!_estEnChargement) unawaited(_relireIdsReportee());
+        return;
+      }
+      if (ids.length == _idsTelecharges.length &&
+          ids.containsAll(_idsTelecharges)) {
+        return;
+      }
+      _idsTelecharges = ids;
+      _titres = _filtrerTelecharges(_titresAvantFiltreTelecharges);
+      notifier();
+    } catch (erreur, pile) {
+      // Le prochain chargement relira les identifiants.
+      Journal.actuel.avertissement(
+        CategorieJournal.telechargement,
+        'Titres téléchargés illisibles',
+        erreur: erreur,
+        pile: pile,
+      );
+    }
+  }
+
+  /// Relecture des identifiants demandée pendant un chargement.
+  bool _relectureIdsReportee = false;
+
+  /// Fait la relecture reportée, s'il y en a une (fin d'un chargement).
+  Future<void> _relireIdsReportee() async {
+    if (!_relectureIdsReportee) return;
+    _relectureIdsReportee = false;
+    await _relireIdsTelecharges();
+  }
+
+  List<Titre> _filtrerTelecharges(List<Titre> titres) => !_filtreTelecharges
+      ? titres
+      : <Titre>[
+          for (final titre in titres)
+            if (_idsTelecharges.contains(titre.id)) titre,
+        ];
 
   /// Titres qui correspondent aux filtres.
   List<Titre> get titres => _titres;
@@ -195,6 +315,7 @@ class EtatBibliotheque extends EtatNotifiant {
       _idsCategories.isNotEmpty ||
       _idsExclues.isNotEmpty ||
       !estNiveauxParDefaut ||
+      _filtreTelecharges ||
       _recherche.trim().isNotEmpty;
 
   /// `true` si le chargement a abouti sans aucun titre à afficher.
@@ -440,9 +561,17 @@ class EtatBibliotheque extends EtatNotifiant {
         exclues: exclues,
         niveaux: niveaux,
       );
+      // Filtre « Téléchargés » : une requête qui renvoie tous les titres
+      // concernés, relue à chaque chargement (retour d'une fiche, fin d'un
+      // téléchargement, suppression), jamais une lecture par titre.
+      final idsTelecharges = _filtreTelecharges
+          ? await _service.chargerIdsTitresAvecChapitresTelecharges()
+          : const <int>{};
       if (numero != _numeroChargement) {
         return;
       }
+      _idsTelecharges = idsTelecharges;
+      _titresAvantFiltreTelecharges = titres;
       _listes = listes;
       _categories = categories;
       _autresNoms = autresNoms;
@@ -450,7 +579,7 @@ class EtatBibliotheque extends EtatNotifiant {
       _idListe = idListe;
       _idsCategories = incluses;
       _idsExclues = exclues;
-      _titres = titres;
+      _titres = _filtrerTelecharges(titres);
       _estCharge = true;
     } catch (erreur, pile) {
       if (numero == _numeroChargement) {
@@ -460,6 +589,9 @@ class EtatBibliotheque extends EtatNotifiant {
     if (numero == _numeroChargement) {
       _estEnChargement = false;
       notifier();
+      // Un changement de la file arrivé pendant ce chargement : ses
+      // identifiants ont pu être lus avant lui.
+      unawaited(_relireIdsReportee());
     }
   }
 
@@ -712,6 +844,7 @@ class EtatBibliotheque extends EtatNotifiant {
   void dispose() {
     _etatCategories?.dispose();
     _etatCategories = null;
+    _arreterSuiviTelechargements();
     _minuterieRecherche?.cancel();
     // Personne ne doit rester bloqué sur une recherche qui n'aura pas lieu.
     final attente = _rechercheEnAttente;

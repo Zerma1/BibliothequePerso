@@ -31,8 +31,11 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         // Le moteur Flutter de l'activité (et donc les téléchargements) disparaît avec elle :
-        // le service de premier plan et sa notification ne doivent pas lui survivre.
+        // le service de premier plan et sa notification ne doivent pas lui survivre (arrêt
+        // différé si le service est en train de démarrer : voir arreterService).
         NotificationTelechargement.arreterService(this)
+        // Gestionnaire du canal oublié ; une demande de permission en attente reçoit false.
+        NotificationTelechargement.liberer(this)
         super.onDestroy()
     }
 }

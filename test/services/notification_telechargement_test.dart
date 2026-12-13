@@ -21,6 +21,7 @@ import 'package:bibliotheque_perso/modeles/source.dart';
 import 'package:bibliotheque_perso/modeles/telechargement.dart';
 import 'package:bibliotheque_perso/modeles/titre.dart';
 import 'package:bibliotheque_perso/services/canal_reseau.dart';
+import 'package:bibliotheque_perso/services/constantes_services.dart';
 import 'package:bibliotheque_perso/services/erreur_service.dart';
 import 'package:bibliotheque_perso/services/notification_telechargement.dart';
 import 'package:bibliotheque_perso/services/service_parametres.dart';
@@ -219,6 +220,24 @@ void main() {
       // Réponse inattendue : seule `true` vaut une réussite.
       messager.setMockMethodCallHandler(canal, (MethodCall appel) async => 1);
       expect(await notification.notificationsPermises(), isFalse);
+    });
+  });
+
+  group('textes de la notification', () {
+    test('le nombre de chapitres en attente est accordé', () {
+      expect(texteNotificationEnAttente(1), '1 chapitre en attente');
+      expect(texteNotificationEnAttente(3), '3 chapitres en attente');
+    });
+
+    test("l'avancement donne le titre et le nombre de chapitres traités", () {
+      expect(
+        texteNotificationAvancement(1, 1, null),
+        '1 sur 1 chapitre traité',
+      );
+      expect(
+        texteNotificationAvancement(2, 5, 'Titre A'),
+        '« Titre A » : 2 sur 5 chapitres traités',
+      );
     });
   });
 

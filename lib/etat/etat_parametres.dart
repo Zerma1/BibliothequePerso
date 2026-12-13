@@ -669,8 +669,9 @@ class EtatParametres extends EtatNotifiant {
       ServiceParametres.telechargementWifiSeulementParDefaut;
   bool _estEnEnregistrementWifi = false;
 
-  /// `true` si les téléchargements attendent le Wi-Fi sur données mobiles
-  /// (réglage proposé sous Android seulement).
+  /// `true` si les téléchargements attendent une connexion non limitée
+  /// (données mobiles ou partage de connexion sous Android, connexion
+  /// facturée ou partagée sous Windows et Linux).
   bool get telechargementWifiSeulement => _telechargementWifiSeulement;
 
   /// `true` pendant l'enregistrement du réglage « Wi-Fi seulement ».
@@ -705,6 +706,97 @@ class EtatParametres extends EtatNotifiant {
   /// permettent, sinon elle attend le Wi-Fi. Ne lève jamais.
   Future<void> reprendreTelechargementsSiReseauPermis() =>
       _serviceTelechargement.reprendreSiReseauPermis();
+
+  // ------------------------------- Notification de progression (0.8.0)
+
+  bool? _notificationsPermises;
+  bool _estEnDemandeNotifications = false;
+
+  /// Boîte « Afficher la progression… » déjà proposée (copie en mémoire du
+  /// réglage `ServiceParametres.chargerNotificationsProposees`, gardée
+  /// pour la session même si l'enregistrement échoue).
+  bool _notificationsProposees = false;
+
+  /// Permission d'afficher la notification des téléchargements (`true` hors
+  /// Android), ou `null` tant qu'elle n'a pas été lue.
+  bool? get notificationsPermises => _notificationsPermises;
+
+  /// `true` pendant la demande de permission au système.
+  bool get estEnDemandeNotifications => _estEnDemandeNotifications;
+
+  /// Relit la permission des notifications (ligne des Paramètres). Ne lève
+  /// jamais (le service renvoie `false` en cas d'erreur).
+  Future<void> chargerNotifications() async {
+    final permises = await _serviceTelechargement.notificationsPermises();
+    if (estLibere) return;
+    if (permises != _notificationsPermises) {
+      _notificationsPermises = permises;
+      notifier();
+    }
+  }
+
+  /// `true` si la boîte d'explication doit être montrée avant le premier
+  /// téléchargement : permission absente et boîte jamais proposée, même
+  /// lors d'un lancement précédent (réglage enregistré). La première
+  /// proposition est enregistrée aussitôt : la boîte ne revient plus, même
+  /// si deux téléchargements partent ensemble ou après un redémarrage. Ne
+  /// lève jamais.
+  Future<bool> doitProposerNotifications() async {
+    if (_notificationsProposees) return false;
+    // Marqué avant toute attente : un second appel simultané s'arrête là.
+    _notificationsProposees = true;
+    try {
+      if (await _serviceParametres.chargerNotificationsProposees()) {
+        return false;
+      }
+    } catch (erreur, pile) {
+      // Réglage illisible : on propose quand même (une fois par session).
+      Journal.actuel.avertissement(
+        CategorieJournal.parametres,
+        'Réglage « notification déjà proposée » illisible',
+        erreur: erreur,
+        pile: pile,
+      );
+    }
+    await chargerNotifications();
+    if (_notificationsPermises != false) return false;
+    await _retenirNotificationsProposees();
+    return true;
+  }
+
+  /// Enregistre que la boîte a été proposée ; un échec est journalisé (la
+  /// mémoire de la session évite tout de même une seconde boîte).
+  Future<void> _retenirNotificationsProposees() async {
+    _notificationsProposees = true;
+    try {
+      await _serviceParametres.enregistrerNotificationsProposees(true);
+    } catch (erreur, pile) {
+      Journal.actuel.avertissement(
+        CategorieJournal.parametres,
+        'Réglage « notification déjà proposée » non enregistré',
+        erreur: erreur,
+        pile: pile,
+      );
+    }
+  }
+
+  /// Demande la permission au système (Android 13 et suivants) et renvoie
+  /// la réponse. Vaut aussi proposition (réglage enregistré). Ne lève
+  /// jamais.
+  Future<bool> demanderPermissionNotifications() async {
+    await _retenirNotificationsProposees();
+    _estEnDemandeNotifications = true;
+    notifier();
+    try {
+      final accordee = await _serviceTelechargement
+          .demanderPermissionNotifications();
+      _notificationsPermises = accordee;
+      return accordee;
+    } finally {
+      _estEnDemandeNotifications = false;
+      if (!estLibere) notifier();
+    }
+  }
 
   // ------------------------------------------------- Démarrer avec Windows
 
@@ -801,6 +893,10 @@ class EtatParametres extends EtatNotifiant {
       _modeDemarrage = await _serviceParametres.chargerModeDemarrage();
       _telechargementWifiSeulement = await _serviceParametres
           .chargerTelechargementWifiSeulement();
+      // Ne lève jamais (`true` hors Android) : ligne « Notification de
+      // progression » de la section Téléchargements.
+      _notificationsPermises = await _serviceTelechargement
+          .notificationsPermises();
       _enregistres = reglages;
       _brouillon = reglages;
       _estCharge = true;

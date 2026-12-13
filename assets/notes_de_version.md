@@ -1,3 +1,8 @@
+## 0.8.0 (2026-12-13)
+
+- **Téléchargements en arrière-plan (Android)** : une notification affiche la progression, et les téléchargements continuent quand vous quittez l'application. Android demande une fois l'autorisation d'afficher les notifications ; les téléchargements marchent aussi si vous refusez. Ils s'arrêtent si vous fermez l'application depuis la liste des applications récentes.
+- **Connexion limitée, aussi sur PC** : le réglage « Ne pas télécharger sur une connexion limitée » existe maintenant sous Windows et Linux. Le partage de connexion d'un téléphone (ou un réseau marqué « limité » dans Windows) met les téléchargements en attente d'une autre connexion.
+- **Filtre « Téléchargés »** dans la Bibliothèque : seulement les titres qui ont des chapitres lisibles sans connexion.
 ## 0.7.1 (2026-12-08)
 
 - **Lus récemment** (bouton horloge de la Bibliothèque) : les derniers titres ouverts, avec le chapitre et le moment de l'ouverture. Toucher une ligne ouvre la fiche ; le bouton lecture reprend un chapitre téléchargé. Menu pour effacer l'historique.
