@@ -181,7 +181,7 @@ void main() {
     });
   });
 
-  // ---------------------------------------- Notification : état et boîte
+  // ------------------------------------- Notification : état de la permission
 
   group('EtatParametres (notification de progression)', () {
     test('lue au chargement', () async {
@@ -193,44 +193,6 @@ void main() {
       expect(etat.notificationsPermises, isFalse);
     });
 
-    test('proposée une seule fois, seulement si refusée ; la proposition est '
-        'enregistrée', () async {
-      telechargement.notificationsAutorisees = false;
-      final etat = EtatParametres(parametres, telechargement);
-      addTearDown(etat.dispose);
-      expect(await etat.doitProposerNotifications(), isTrue);
-      expect(parametres.notificationsProposees, isTrue);
-      expect(await etat.doitProposerNotifications(), isFalse);
-      expect(telechargement.nombreDemandesPermission, 0);
-    });
-
-    test('nouvelle instance (redémarrage) : plus jamais proposée', () async {
-      telechargement.notificationsAutorisees = false;
-      final premier = EtatParametres(parametres, telechargement);
-      addTearDown(premier.dispose);
-      expect(await premier.doitProposerNotifications(), isTrue);
-
-      final apresRedemarrage = EtatParametres(parametres, telechargement);
-      addTearDown(apresRedemarrage.dispose);
-      await apresRedemarrage.charger();
-      expect(await apresRedemarrage.doitProposerNotifications(), isFalse);
-    });
-
-    test('réglage déjà enregistré : rien à proposer', () async {
-      telechargement.notificationsAutorisees = false;
-      parametres.notificationsProposees = true;
-      final etat = EtatParametres(parametres, telechargement);
-      addTearDown(etat.dispose);
-      expect(await etat.doitProposerNotifications(), isFalse);
-    });
-
-    test('déjà autorisée : rien à proposer ni à enregistrer', () async {
-      final etat = EtatParametres(parametres, telechargement);
-      addTearDown(etat.dispose);
-      expect(await etat.doitProposerNotifications(), isFalse);
-      expect(parametres.notificationsProposees, isFalse);
-    });
-
     test('demande : réponse du système gardée', () async {
       telechargement
         ..notificationsAutorisees = false
@@ -240,153 +202,98 @@ void main() {
       expect(await etat.demanderPermissionNotifications(), isTrue);
       expect(etat.notificationsPermises, isTrue);
       expect(etat.estEnDemandeNotifications, isFalse);
-      // Une demande compte comme une proposition : pas de boîte ensuite.
-      expect(parametres.notificationsProposees, isTrue);
-      expect(await etat.doitProposerNotifications(), isFalse);
     });
   });
 
-  group(
-    'Fiche du titre : boîte « notification » au premier téléchargement',
-    () {
-      void preparer() {
-        bibliotheque.sources.add(
-          const Source(
+  // La boîte « Afficher la progression… » du premier téléchargement a été
+  // retirée en 0.8.1 (remplacée par le réglage « Télécharger
+  // automatiquement en arrière-plan ») : plus aucune boîte ni demande.
+  group('Fiche du titre : aucune boîte « notification » au téléchargement '
+      '(0.8.1)', () {
+    void preparer() {
+      bibliotheque.sources.add(
+        const Source(
+          id: 1,
+          nom: 'Site de test',
+          urlBase: 'https://mangadex.org',
+          typeSource: TypeSource.mangaDex,
+        ),
+      );
+      bibliotheque.ajouterTitreDeTest(
+        'Shinigami',
+        idSource: 1,
+        idsListes: <int>{1},
+        chapitres: <Chapitre>[
+          const Chapitre(
             id: 1,
-            nom: 'Site de test',
-            urlBase: 'https://mangadex.org',
-            typeSource: TypeSource.mangaDex,
+            urlChapitre: 'https://mangadex.org/chapter/1',
+            nom: 'Le début',
+            numero: 1,
+            langue: 'en',
           ),
-        );
-        bibliotheque.ajouterTitreDeTest(
-          'Shinigami',
-          idSource: 1,
-          idsListes: <int>{1},
-          chapitres: <Chapitre>[
-            const Chapitre(
-              id: 1,
-              urlChapitre: 'https://mangadex.org/chapter/1',
-              nom: 'Le début',
-              numero: 1,
-              langue: 'en',
-            ),
-            const Chapitre(
-              id: 2,
-              urlChapitre: 'https://mangadex.org/chapter/2',
-              nom: 'La suite',
-              numero: 2,
-              langue: 'en',
-            ),
-          ],
-        );
-      }
-
-      Future<void> afficherFiche(WidgetTester tester) async {
-        tester.view.physicalSize = const Size(1200, 2400);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.reset);
-        await tester.pumpWidget(
-          envelopper(
-            ChangeNotifierProvider<EtatTitre>(
-              create: (_) => EtatTitre(
-                bibliotheque,
-                1,
-                serviceTelechargement: telechargement,
-              )..charger(),
-              child: const EcranTitre(),
-            ),
-            bibliotheque: bibliotheque,
-            parametres: parametres,
-            telechargement: telechargement,
+          const Chapitre(
+            id: 2,
+            urlChapitre: 'https://mangadex.org/chapter/2',
+            nom: 'La suite',
+            numero: 2,
+            langue: 'en',
           ),
-        );
-        await tester.pump();
-        await tester.pumpAndSettle();
-      }
+        ],
+      );
+    }
 
-      /// Télécharge le chapitre [nom] par le menu d'appui sur sa ligne.
-      Future<void> telechargerPar(WidgetTester tester, String nom) async {
-        await tester.tap(find.text(nom));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text(Textes.telecharger));
-        await tester.pumpAndSettle();
-      }
+    Future<void> afficherFiche(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1200, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        envelopper(
+          ChangeNotifierProvider<EtatTitre>(
+            create: (_) => EtatTitre(
+              bibliotheque,
+              1,
+              serviceTelechargement: telechargement,
+            )..charger(),
+            child: const EcranTitre(),
+          ),
+          bibliotheque: bibliotheque,
+          parametres: parametres,
+          telechargement: telechargement,
+        ),
+      );
+      await tester.pump();
+      await tester.pumpAndSettle();
+    }
 
-      testWidgets('Android, refusée : boîte, « Autoriser » demande la '
-          'permission ; plus de boîte au téléchargement suivant', (
+    /// Télécharge le chapitre [nom] par le menu d'appui sur sa ligne.
+    Future<void> telechargerPar(WidgetTester tester, String nom) async {
+      await tester.tap(find.text(nom));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(Textes.telecharger));
+      await tester.pumpAndSettle();
+    }
+
+    for (final plateforme in <TargetPlatform>[
+      TargetPlatform.android,
+      TargetPlatform.windows,
+    ]) {
+      testWidgets('${plateforme.name}, notification refusée : le '
+          'téléchargement part sans boîte ni demande de permission', (
         tester,
       ) async {
-        simulerPlateforme(TargetPlatform.android);
+        simulerPlateforme(plateforme);
         telechargement.notificationsAutorisees = false;
         preparer();
         await afficherFiche(tester);
 
         await telechargerPar(tester, 'Le début');
         expect(telechargement.journal, contains('telecharger:1'));
-        expect(find.text(Textes.questionNotifications), findsOneWidget);
-        await tester.tap(find.text(Textes.autoriser));
-        await tester.pumpAndSettle();
-        expect(telechargement.nombreDemandesPermission, 1);
-        expect(find.text(Textes.questionNotifications), findsNothing);
-
-        telechargement.notificationsAutorisees = false;
-        await telechargerPar(tester, 'La suite');
-        expect(find.text(Textes.questionNotifications), findsNothing);
-        expect(telechargement.nombreDemandesPermission, 1);
-      });
-
-      testWidgets('Android : « Plus tard » ne demande rien et ne repose pas la '
-          'question', (tester) async {
-        simulerPlateforme(TargetPlatform.android);
-        telechargement.notificationsAutorisees = false;
-        preparer();
-        await afficherFiche(tester);
-
-        await telechargerPar(tester, 'Le début');
-        await tester.tap(find.text(Textes.plusTard));
-        await tester.pumpAndSettle();
-        expect(telechargement.nombreDemandesPermission, 0);
-
-        await telechargerPar(tester, 'La suite');
-        expect(find.text(Textes.questionNotifications), findsNothing);
-      });
-
-      testWidgets('Android, déjà autorisée : aucune boîte', (tester) async {
-        simulerPlateforme(TargetPlatform.android);
-        preparer();
-        await afficherFiche(tester);
-
-        await telechargerPar(tester, 'Le début');
-        expect(find.text(Textes.questionNotifications), findsNothing);
-      });
-
-      testWidgets('Android : déjà proposée lors d\'un lancement précédent, '
-          'aucune boîte', (tester) async {
-        simulerPlateforme(TargetPlatform.android);
-        telechargement.notificationsAutorisees = false;
-        parametres.notificationsProposees = true;
-        preparer();
-        await afficherFiche(tester);
-
-        await telechargerPar(tester, 'Le début');
-        expect(telechargement.journal, contains('telecharger:1'));
-        expect(find.text(Textes.questionNotifications), findsNothing);
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(find.text(Textes.telechargementAjoute), findsOneWidget);
         expect(telechargement.nombreDemandesPermission, 0);
       });
-
-      testWidgets('Windows : jamais de boîte', (tester) async {
-        simulerPlateforme(TargetPlatform.windows);
-        telechargement.notificationsAutorisees = false;
-        preparer();
-        await afficherFiche(tester);
-
-        await telechargerPar(tester, 'Le début');
-        expect(telechargement.journal, contains('telecharger:1'));
-        expect(find.text(Textes.questionNotifications), findsNothing);
-        expect(telechargement.nombreDemandesPermission, 0);
-      });
-    },
-  );
+    }
+  });
 
   // ------------------------------------------------ Filtre « Téléchargés »
 

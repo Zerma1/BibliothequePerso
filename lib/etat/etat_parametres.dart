@@ -712,11 +712,6 @@ class EtatParametres extends EtatNotifiant {
   bool? _notificationsPermises;
   bool _estEnDemandeNotifications = false;
 
-  /// Boîte « Afficher la progression… » déjà proposée (copie en mémoire du
-  /// réglage `ServiceParametres.chargerNotificationsProposees`, gardée
-  /// pour la session même si l'enregistrement échoue).
-  bool _notificationsProposees = false;
-
   /// Permission d'afficher la notification des téléchargements (`true` hors
   /// Android), ou `null` tant qu'elle n'a pas été lue.
   bool? get notificationsPermises => _notificationsPermises;
@@ -735,56 +730,9 @@ class EtatParametres extends EtatNotifiant {
     }
   }
 
-  /// `true` si la boîte d'explication doit être montrée avant le premier
-  /// téléchargement : permission absente et boîte jamais proposée, même
-  /// lors d'un lancement précédent (réglage enregistré). La première
-  /// proposition est enregistrée aussitôt : la boîte ne revient plus, même
-  /// si deux téléchargements partent ensemble ou après un redémarrage. Ne
-  /// lève jamais.
-  Future<bool> doitProposerNotifications() async {
-    if (_notificationsProposees) return false;
-    // Marqué avant toute attente : un second appel simultané s'arrête là.
-    _notificationsProposees = true;
-    try {
-      if (await _serviceParametres.chargerNotificationsProposees()) {
-        return false;
-      }
-    } catch (erreur, pile) {
-      // Réglage illisible : on propose quand même (une fois par session).
-      Journal.actuel.avertissement(
-        CategorieJournal.parametres,
-        'Réglage « notification déjà proposée » illisible',
-        erreur: erreur,
-        pile: pile,
-      );
-    }
-    await chargerNotifications();
-    if (_notificationsPermises != false) return false;
-    await _retenirNotificationsProposees();
-    return true;
-  }
-
-  /// Enregistre que la boîte a été proposée ; un échec est journalisé (la
-  /// mémoire de la session évite tout de même une seconde boîte).
-  Future<void> _retenirNotificationsProposees() async {
-    _notificationsProposees = true;
-    try {
-      await _serviceParametres.enregistrerNotificationsProposees(true);
-    } catch (erreur, pile) {
-      Journal.actuel.avertissement(
-        CategorieJournal.parametres,
-        'Réglage « notification déjà proposée » non enregistré',
-        erreur: erreur,
-        pile: pile,
-      );
-    }
-  }
-
   /// Demande la permission au système (Android 13 et suivants) et renvoie
-  /// la réponse. Vaut aussi proposition (réglage enregistré). Ne lève
-  /// jamais.
+  /// la réponse. Ne lève jamais.
   Future<bool> demanderPermissionNotifications() async {
-    await _retenirNotificationsProposees();
     _estEnDemandeNotifications = true;
     notifier();
     try {
@@ -794,6 +742,56 @@ class EtatParametres extends EtatNotifiant {
       return accordee;
     } finally {
       _estEnDemandeNotifications = false;
+      if (!estLibere) notifier();
+    }
+  }
+
+  // ------------- Téléchargement automatique en arrière-plan (Android, 0.8.1)
+
+  bool _telechargementArrierePlan =
+      ServiceParametres.telechargementArrierePlanParDefaut;
+  bool _estEnEnregistrementArrierePlan = false;
+
+  /// `true` si le client autorise les téléchargements en arrière-plan
+  /// (notification de premier plan) et pendant la tâche de fond Android
+  /// (faux par défaut). La connexion limitée et les
+  /// limites de stockage restent appliquées par le service.
+  bool get telechargementArrierePlan => _telechargementArrierePlan;
+
+  /// `true` pendant la demande de permission et l'enregistrement du réglage.
+  bool get estEnEnregistrementArrierePlan => _estEnEnregistrementArrierePlan;
+
+  /// Enregistre l'autorisation de télécharger en arrière-plan.
+  ///
+  /// À l'activation, la permission des notifications est demandée d'abord ;
+  /// le réglage est enregistré vrai même si elle est refusée (Android
+  /// télécharge quand même, seule la progression n'est pas visible) :
+  /// l'écran lit alors [notificationsPermises] pour prévenir le client. La
+  /// désactivation enregistre faux sans autre question. Le réglage est
+  /// ensuite appliqué à la file en cours
+  /// (`ServiceTelechargement.appliquerReglageArrierePlan`).
+  Future<ResultatAction<bool>> modifierTelechargementArrierePlan(
+    bool autorise,
+  ) async {
+    final ancien = _telechargementArrierePlan;
+    _estEnEnregistrementArrierePlan = true;
+    // L'interrupteur bascule aussitôt (pas d'attente visible).
+    _telechargementArrierePlan = autorise;
+    notifier();
+    try {
+      if (autorise) await demanderPermissionNotifications();
+      await _serviceParametres.enregistrerTelechargementArrierePlan(autorise);
+      _telechargementArrierePlan = await _serviceParametres
+          .chargerTelechargementArrierePlan();
+      // Une file en cours en tient compte tout de suite (notification
+      // démarrée ou retirée). Ne lève jamais.
+      await _serviceTelechargement.appliquerReglageArrierePlan();
+      return ResultatAction<bool>.reussite(_telechargementArrierePlan);
+    } catch (erreur, pile) {
+      _telechargementArrierePlan = ancien;
+      return ResultatAction<bool>.echec(DescriptionErreur.depuis(erreur, pile));
+    } finally {
+      _estEnEnregistrementArrierePlan = false;
       if (!estLibere) notifier();
     }
   }
@@ -893,6 +891,8 @@ class EtatParametres extends EtatNotifiant {
       _modeDemarrage = await _serviceParametres.chargerModeDemarrage();
       _telechargementWifiSeulement = await _serviceParametres
           .chargerTelechargementWifiSeulement();
+      _telechargementArrierePlan = await _serviceParametres
+          .chargerTelechargementArrierePlan();
       // Ne lève jamais (`true` hors Android) : ligne « Notification de
       // progression » de la section Téléchargements.
       _notificationsPermises = await _serviceTelechargement

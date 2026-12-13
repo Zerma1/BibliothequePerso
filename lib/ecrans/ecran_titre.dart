@@ -26,7 +26,6 @@ import '../widgets/image_couverture.dart';
 import '../widgets/indicateur_hors_ligne.dart';
 import '../widgets/messages.dart';
 import '../widgets/pastille_categorie.dart';
-import '../widgets/proposition_notifications.dart';
 import '../widgets/section_sites_titre.dart';
 import '../widgets/textes.dart';
 import '../widgets/vues_etat.dart';
@@ -1304,15 +1303,11 @@ class _LigneChapitre extends StatelessWidget {
     }
   }
 
-  /// Ajoute le chapitre à la file ; au premier téléchargement de la
-  /// session, propose ensuite la notification de progression (Android).
+  /// Ajoute le chapitre à la file et confirme par un message.
   Future<void> _lancerTelechargement(BuildContext context) async {
     final resultat = await etat.telecharger(chapitre);
     if (!context.mounted) return;
     afficherResultat(context, resultat, succes: Textes.telechargementAjoute);
-    // Après le message : le téléchargement est déjà parti, la boîte ne le
-    // retarde pas.
-    if (resultat.estReussi) await proposerNotificationsTelechargement(context);
   }
 
   @override

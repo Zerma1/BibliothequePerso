@@ -174,7 +174,9 @@ class ServiceTelechargement {
   ///
   /// [notificationTelechargement] : notification de l'avancement (service
   /// de premier plan Android, 0.8.0). `null` hors Android et dans la tâche
-  /// de fond : aucune notification. [intervalleNotification] : écart
+  /// de fond : aucune notification. Depuis la 0.8.1, elle ne démarre que si
+  /// le client autorise le téléchargement en arrière-plan
+  /// ([telechargementArrierePlanAutorise]). [intervalleNotification] : écart
   /// minimal entre deux mises à jour de la notification (réglable dans les
   /// tests).
   ServiceTelechargement({
@@ -440,6 +442,17 @@ class ServiceTelechargement {
   /// Mise à jour retardée par la limite de fréquence : elle enverra l'état
   /// du moment où elle part.
   Timer? _miseAJourNotificationDifferee;
+
+  /// Réglage « Télécharger automatiquement en arrière-plan » lu pour le
+  /// traitement en cours (`null` : pas encore lu). Lu une fois par
+  /// traitement, au premier chapitre commencé, puis remplacé par
+  /// [appliquerReglageArrierePlan] : pas de lecture en base par chapitre.
+  bool? _arrierePlanDuTraitement;
+
+  /// `true` entre le premier chapitre commencé d'un traitement et la fin de
+  /// ce traitement, notification autorisée ou non : sert à
+  /// [appliquerReglageArrierePlan] pour savoir si une file télécharge.
+  bool _chapitreCommenceDuTraitement = false;
 
   /// Nom du titre de chaque ligne de file en cours de téléchargement, pour
   /// la notification.
@@ -1214,9 +1227,72 @@ class ServiceTelechargement {
     }
   }
 
-  /// Au premier chapitre commencé d'un traitement : affiche la notification
-  /// (« 3 chapitres en attente »). Jamais dans la tâche de fond Android
-  /// (elle n'a pas d'activité pour démarrer un service de premier plan).
+  /// `true` si le client autorise le téléchargement automatique en
+  /// arrière-plan (`ServiceParametres.chargerTelechargementArrierePlan`).
+  /// Ne lève jamais : `false` en cas d'erreur (dans le doute, rien ne se
+  /// télécharge sans l'accord du client).
+  ///
+  /// La tâche de fond Android (`lib/main.dart`) l'appelle avant
+  /// [appliquerReglesATous] et [lancerTraitement] : refusé, elle ne fait que
+  /// la vérification des mises à jour.
+  Future<bool> telechargementArrierePlanAutorise() async {
+    try {
+      return await _serviceParametres.chargerTelechargementArrierePlan();
+    } catch (erreur) {
+      Journal.actuel.avertissement(
+        CategorieJournal.parametres,
+        '« Télécharger automatiquement en arrière-plan » illisible',
+        erreur: erreur,
+      );
+      return false;
+    }
+  }
+
+  /// Applique tout de suite le réglage « Télécharger automatiquement en
+  /// arrière-plan » à la file en cours : l'interface l'appelle après
+  /// `ServiceParametres.enregistrerTelechargementArrierePlan`. Autorisé
+  /// pendant un téléchargement, la notification (service de premier plan
+  /// Android) démarre ; refusé, elle est retirée et les téléchargements
+  /// continuent tant que l'application est ouverte. Sans file en cours, ne
+  /// fait rien : le traitement suivant relit le réglage. Ne lève jamais.
+  Future<void> appliquerReglageArrierePlan() async {
+    if (_notification == null || _estTacheDeFond()) return;
+    final autorise = await telechargementArrierePlanAutorise();
+    // Vérifié après la lecture : le traitement a pu finir pendant ce temps
+    // (le drapeau est remis à `false` dans son `finally`).
+    if (!_chapitreCommenceDuTraitement || _changements.isClosed) return;
+    _arrierePlanDuTraitement = autorise;
+    if (autorise) {
+      _demarrerNotification();
+    } else {
+      _arreterNotification();
+    }
+  }
+
+  /// Au premier chapitre commencé d'un traitement : lit le réglage de
+  /// l'arrière-plan (une fois par traitement) et ne démarre la notification
+  /// que s'il est autorisé. Refusé : aucun service de premier plan, la file
+  /// télécharge tant que l'application est ouverte et reprend à l'ouverture
+  /// suivante (`_reprendreApresInterruption`). Ne lève jamais.
+  Future<void> _demarrerNotificationSiAutorisee() async {
+    _chapitreCommenceDuTraitement = true;
+    if (_notification == null || _notificationDemarree) return;
+    if (_estTacheDeFond()) return;
+    var autorise = _arrierePlanDuTraitement;
+    if (autorise == null) {
+      final lu = await telechargementArrierePlanAutorise();
+      // Une valeur posée pendant la lecture par [appliquerReglageArrierePlan]
+      // est plus récente : elle gagne.
+      autorise = _arrierePlanDuTraitement ??= lu;
+      // Service fermé pendant la lecture : ne plus rien démarrer.
+      if (_changements.isClosed) return;
+    }
+    if (autorise && !_notificationDemarree) _demarrerNotification();
+  }
+
+  /// Affiche la notification (« 3 chapitres en attente »). Jamais dans la
+  /// tâche de fond Android (elle n'a pas d'activité pour démarrer un service
+  /// de premier plan).
   void _demarrerNotification() {
     if (_notification == null || _notificationDemarree) return;
     if (_estTacheDeFond()) return;
@@ -2908,6 +2984,12 @@ class ServiceTelechargement {
       // Une seule notification pour tout le traitement, passages suivants
       // compris : retirée quand plus rien ne se télécharge (file vide,
       // pause, attente du Wi-Fi, dossier perdu, verrou repris, erreur).
+      // Réglage de l'arrière-plan oublié : relu au traitement suivant.
+      // Remis à zéro ici, de façon synchrone, avant que `_traitement` ne
+      // repasse à `null` : un [appliquerReglageArrierePlan] arrivé entre les
+      // deux ne redémarre pas une notification que plus rien n'arrêterait.
+      _chapitreCommenceDuTraitement = false;
+      _arrierePlanDuTraitement = null;
       _arreterNotification();
     }
   }
@@ -3066,9 +3148,10 @@ class ServiceTelechargement {
               'en même temps${_descriptionPlafond(limite)}',
             );
           }
-          // Premier chapitre réellement commencé : notification affichée
-          // (sans effet si elle l'est déjà, ou sans notification).
-          _demarrerNotification();
+          // Premier chapitre réellement commencé : notification affichée si
+          // le client autorise le téléchargement en arrière-plan (sans effet
+          // si elle l'est déjà, ou sans notification).
+          await _demarrerNotificationSiAutorisee();
           late final Future<void> tache;
           tache =
               _executerChapitre(

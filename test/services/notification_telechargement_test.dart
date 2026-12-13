@@ -102,6 +102,16 @@ class _FausseNotification implements NotificationTelechargement {
   }
 }
 
+/// Paramètres dont le réglage de l'arrière-plan ne peut pas être lu (base
+/// abîmée ou occupée).
+class _ParametresIllisibles extends ServiceParametres {
+  _ParametresIllisibles(super.depot);
+
+  @override
+  Future<bool> chargerTelechargementArrierePlan() =>
+      Future<bool>.error(StateError('base illisible'));
+}
+
 /// Faux canal du réseau, modifiable pendant le test.
 class _FauxCanal implements CanalReseau {
   _FauxCanal(this.type);
@@ -297,6 +307,10 @@ void main() {
       parametres = ServiceParametres(DepotParametres(base));
       // Un chapitre à la fois : ordre des appels prévisible.
       await parametres.enregistrerTelechargementsSimultanes(1);
+      // Depuis la 0.8.1, la notification ne démarre qu'avec l'autorisation
+      // du téléchargement en arrière-plan : donnée ici pour les tests du
+      // cycle de vie, retirée dans ceux qui vérifient le refus.
+      await parametres.enregistrerTelechargementArrierePlan(true);
     });
 
     tearDown(() async {
@@ -571,6 +585,113 @@ void main() {
       expect(await tousTermines(ids), isTrue);
       expect(await telechargement.notificationsPermises(), isTrue);
       expect(await telechargement.demanderPermissionNotifications(), isTrue);
+    });
+
+    test("sans l'autorisation du téléchargement en arrière-plan, aucune "
+        'notification ne démarre et les chapitres se téléchargent quand '
+        'même', () async {
+      await parametres.enregistrerTelechargementArrierePlan(false);
+      final ids = await mettreEnFile(3);
+      final notification = _FausseNotification();
+      final telechargement = creerService(notification);
+
+      await telechargement.lancerTraitement();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      expect(await tousTermines(ids), isTrue);
+      expect(notification.appels, isEmpty);
+    });
+
+    test("avec l'autorisation du téléchargement en arrière-plan, la "
+        'notification démarre au premier chapitre', () async {
+      final ids = await mettreEnFile(1);
+      final notification = _FausseNotification();
+      final telechargement = creerService(notification);
+
+      expect(await telechargement.telechargementArrierePlanAutorise(), isTrue);
+      await telechargement.lancerTraitement();
+      await attendreQue(() => notification.appels.contains('arreter'));
+
+      expect(await tousTermines(ids), isTrue);
+      expect(notification.appels.first, 'demarrer');
+    });
+
+    test("l'autorisation donnée pendant un téléchargement démarre la "
+        'notification tout de suite', () async {
+      await parametres.enregistrerTelechargementArrierePlan(false);
+      final ids = await mettreEnFile(2);
+      final notification = _FausseNotification();
+      final porte = portesParChapitre['1'] = Completer<void>();
+      final telechargement = creerService(notification);
+
+      final traitement = telechargement.lancerTraitement();
+      await attendreQue(() => chapitresBloques.contains('1'));
+      expect(notification.appels, isEmpty);
+
+      await parametres.enregistrerTelechargementArrierePlan(true);
+      await telechargement.appliquerReglageArrierePlan();
+      await attendreQue(() => notification.appels.contains('demarrer'));
+
+      porte.complete();
+      await traitement;
+      await attendreQue(() => notification.appels.contains('arreter'));
+      expect(await tousTermines(ids), isTrue);
+      expect(notification.appels.first, 'demarrer');
+      expect(notification.appels.last, 'arreter');
+    });
+
+    test("le refus donné pendant un téléchargement retire la notification "
+        'sans arrêter les chapitres', () async {
+      final ids = await mettreEnFile(2);
+      final notification = _FausseNotification();
+      final porte = portesParChapitre['1'] = Completer<void>();
+      final telechargement = creerService(notification);
+
+      final traitement = telechargement.lancerTraitement();
+      await attendreQue(() => chapitresBloques.contains('1'));
+      await attendreQue(() => notification.appels.contains('demarrer'));
+
+      await parametres.enregistrerTelechargementArrierePlan(false);
+      await telechargement.appliquerReglageArrierePlan();
+      await attendreQue(() => notification.appels.contains('arreter'));
+
+      porte.complete();
+      await traitement;
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(await tousTermines(ids), isTrue);
+      // Plus aucun appel après le retrait : ni mise à jour ni redémarrage
+      // au chapitre suivant.
+      expect(notification.appels, <String>['demarrer', 'arreter']);
+    });
+
+    test('appliquer le réglage sans file en cours ne démarre rien', () async {
+      final notification = _FausseNotification();
+      final telechargement = creerService(notification);
+
+      await telechargement.appliquerReglageArrierePlan();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      expect(notification.appels, isEmpty);
+    });
+
+    test("l'autorisation de l'arrière-plan vaut faux si le réglage est "
+        'illisible', () async {
+      final telechargement = ServiceTelechargement(
+        depotTelechargements: depot,
+        depotChapitres: depotChapitres,
+        depotTitres: depotTitres,
+        depotListes: DepotListes(base),
+        depotSources: depotSources,
+        stockage: StockageTelechargements(dossier.path),
+        fabriqueSources: _FausseFabrique(client),
+        client: client,
+        serviceParametres: _ParametresIllisibles(DepotParametres(base)),
+        identifiantVerrou: 'application',
+        estTacheDeFond: false,
+      );
+      service = telechargement;
+
+      expect(await telechargement.telechargementArrierePlanAutorise(), isFalse);
     });
 
     test(

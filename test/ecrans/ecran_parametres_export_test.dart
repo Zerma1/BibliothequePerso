@@ -52,6 +52,13 @@ void main() {
     await afficher(tester, avecExport: false);
 
     expect(find.text(Textes.sectionSauvegardeExport), findsNothing);
+    // Liste construite à la demande : « À propos », en bas, peut être hors
+    // de la vue (réglages propres à Android en plus depuis la 0.8.1).
+    await tester.scrollUntilVisible(
+      find.text(Textes.sectionAPropos),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text(Textes.sectionAPropos), findsOneWidget);
   });
 
@@ -250,10 +257,7 @@ void main() {
       expect(find.textContaining(Textes.envoiImpossible), findsOneWidget);
       // Erreur imprévue : le détail technique reste au journal, il n'est pas
       // affiché (texte souvent en anglais, parfois avec un chemin privé).
-      expect(
-        find.textContaining('emplacement en lecture seule'),
-        findsNothing,
-      );
+      expect(find.textContaining('emplacement en lecture seule'), findsNothing);
       expect(find.text(Textes.exportPret), findsOneWidget);
     });
 
