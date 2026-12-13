@@ -33,5 +33,17 @@ mettez vos captures dans `testUtilisateur/retour/v0.8.1/`.
 | F2 | Cocher la case (ou toucher le mot) | Seulement les titres avec des chapitres lisibles sans connexion | |
 | F3 | Décocher | Tous les titres reviennent | |
 
+## Essai de l'orchestrateur (2026-12-13, Windows)
+
+Copie d'essai de la release `v0.8.1` (fichier `windows.zip`), lancée avec une base vide séparée :
+l'application installée et ses données n'ont pas été touchées.
+
+- F1 : OK, la case « Téléchargés » est au bout de la ligne des filtres.
+- F2/F3 (bibliothèque vide) : OK, case cochée → « Aucun titre téléchargé. » ; décochée → retour
+  à la bibliothèque. Le cas avec des chapitres téléchargés reste à essayer.
+- A10 : OK, pas d'interrupteur « arrière-plan » sous Windows ; C1 : OK, « Ne pas télécharger sur
+  une connexion limitée » présent avec l'explication pour ordinateur.
+- Non testé : la partie Android (section A) et le partage de connexion d'un téléphone (C2–C4).
+
 ## Remarques libres
 
