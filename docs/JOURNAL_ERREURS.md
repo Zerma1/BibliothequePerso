@@ -717,3 +717,12 @@ l'exécution de l'étiquette (ou lancer le workflow à la main) après tout ajou
 - **Solution appliquée** : bouchon recopié depuis `scratchpad\stub_natif.dart` et recopie avec `/XF main.dart stub_natif.dart` ; 2795 tests réussis.
 - **Prévention** : dans un paquet de test qui a des fichiers propres (bouchons), toujours les lister dans `/XF` de la recopie `/MIR`.
 - **Statut** : résolu.
+
+### E46 — Copilot CLI : « Permission denied because no interactive user response was available »
+- **Date(s)** : 2026-12-13 (publication de la v0.8.1).
+- **Commande** : `copilot -p … -s --no-ask-user --allow-tool='shell(git:*)' --deny-tool='write' --add-dir <scratchpad>`, étape `git rev-parse v0.8.1^{commit}^2` puis, dans deux nouveaux appels, `git log -1 --format=%P v0.8.1`, `git worktree remove …`, `git show -s --pretty=parents v0.8.1`.
+- **Erreur** : Copilot refuse d'exécuter la commande (« Permission denied because no interactive user response was available ») ; les étapes 1 à 6 du même appel (fetch, worktree add, fusions, étiquette, push) avaient réussi.
+- **Cause racine** : non établie. Piste : Copilot ne reconnaît pas comme `git` une commande contenant `^{…}`, `%` ou `;` (enchaînement de plusieurs commandes dans une seule ligne) et demande alors une approbation, impossible avec `--no-ask-user`.
+- **Solution appliquée** : vérification en lecture seule (`git rev-parse`, `git worktree list`) et `git worktree remove` du dossier temporaire faits directement par l'orchestrateur (aucune écriture dans le dépôt). Étiquette vérifiée : v0.8.1^2 = b8a2915.
+- **Prévention** : dans les consignes à Copilot, une seule commande par étape, sans `^{}`, `%` ni `;` ; pour vérifier le 2e parent, `git rev-parse v0.8.1^2` suffit (étiquette annotée déréférencée par `^2`).
+- **Statut** : contourné.
